@@ -11,6 +11,8 @@
 
 الملفات الحالية تمهيدية وليست تطبيقاً قابلاً للتشغيل؛ ستُضاف `pubspec.yaml` ونقطة التشغيل والاختبارات عند إنشاء مشروع Flutter الفعلي.
 
+تتضمن طبقة البيانات الحالية نماذج `UserModel` و`EventModel` و`SessionModel` و`RegistrationModel` و`TicketModel` و`SessionRatingModel` و`BusinessContactModel`. تحول هذه النماذج صفوف SQLite إلى كيانات المجال والعكس. كما تتضمن مستودعات محلية للمستخدمين والفعاليات والتسجيلات والتذاكر والتقييمات وجهات الاتصال، وتفرض ملكية جهة الاتصال عبر `owner_id` في شروط التعديل والحذف.
+
 ## التقنية
 Flutter 3.47.0 وDart 3.13.0، Android 14 للاختبار، `sqflite`، `flutter_secure_storage`، `mobile_scanner`، `google_mlkit_text_recognition`، ومكتبات PDF/QR مناسبة. لا يعتمد التشغيل الأساسي على Firebase.
 
