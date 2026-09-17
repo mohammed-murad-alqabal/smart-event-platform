@@ -1,0 +1,9 @@
+flowchart TD
+  START[Local bootstrap] --> AUTH[Local session]
+  AUTH --> ROLE{Role}
+  ROLE --> P[Participant]
+  ROLE --> O[Organizer]
+  ROLE --> A[Admin]
+  P --> PE[Events / Ticket / Program / Ratings / Contacts]
+  O --> OE[Events / Program / Scan / Attendance / Reports]
+  A --> AE[Users / Roles / Local reports]

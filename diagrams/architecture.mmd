@@ -1,0 +1,9 @@
+flowchart LR
+  UI[Presentation\nRTL Flutter] --> UC[Domain\nUse Cases]
+  UC --> R[Repository Contracts]
+  R --> RI[Data Repository Implementations]
+  RI --> DS[Local Data Sources]
+  DS --> DB[(SQLite)]
+  C[Core\nValidation / Errors / Security] --> UI
+  C --> UC
+  C --> RI

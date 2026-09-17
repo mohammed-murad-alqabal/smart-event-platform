@@ -1,6 +1,6 @@
 # فهرس وثائق ما قبل التطوير
 
-تصف هذه الوثائق النظام قبل كتابة كود Flutter، وتعمل معاً كمرجع تسليم أكاديمي قابل للمراجعة.
+تصف هذه الوثائق النظام قبل استكمال كود Flutter، وتعمل معاً كمرجع تسليم أكاديمي قابل للمراجعة وباسلائن تنفيذ واضح. يحتوي المستودع أيضاً على skeleton لطبقات SQLite والنماذج والمستودعات والاختبارات الأولية.
 
 | الرقم | الوثيقة | الغرض |
 |---|---|---|
@@ -22,6 +22,19 @@
 | 16 | [خارطة الطريق](16-roadmap-and-eight-phase-plan.md) | ثماني مراحل مرتبة |
 | 17 | [Backlog وMVP](17-backlog-and-mvp-definition.md) | الأولويات والاعتماديات |
 | 18 | [المسرد](18-glossary.md) | المصطلحات |
+| 19 | [تدقيق الجاهزية](19-pre-development-readiness-audit.md) | الفجوات وقرار الانتقال |
+| 20 | [المخطط الأصلي والمعمارية](20-system-blueprint-and-architecture.md) | الحدود وحقن الاعتمادات ودورة التشغيل |
+| 21 | [مخططات التسلسل](21-sequence-diagrams.md) | التسجيل وQR والتقييم |
+| 22 | [مواصفات الشاشات](22-ui-screen-specification.md) | الشاشات وحالات العرض وقواعد RTL |
+| 23 | [مصفوفة الصلاحيات والحالات](23-rbac-domain-state-matrix.md) | RBAC وانتقالات المجال |
+| 24 | [دورة حياة البيانات](24-data-lifecycle-and-migration-plan.md) | schema وmigrations والنسخ المحلي |
+| 25 | [كتالوج القبول](25-acceptance-test-catalog.md) | حالات الاختبار ومعايير الخروج |
+| 26 | [خطة الانتقال إلى التطوير](26-development-readiness-plan.md) | حزم التنفيذ وDefinition of Done |
+| 27 | [نموذج التشغيل والتحليل](27-product-operating-model-and-swot.md) | Personas وSWOT والسيناريوهات |
+
+## المخططات القابلة لإعادة الاستخدام
+
+توجد مصادر Mermaid ومعايناتها في [مجلد المخططات](../diagrams/README.md)، وتشمل المعمارية، وتسلسل التسجيل، وتنقل الأدوار.
 
 ## قرارات ADR
 - [ADR-0001: Offline-First وSQLite](adr/0001-offline-first-with-sqlite.md)

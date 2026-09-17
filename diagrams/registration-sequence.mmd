@@ -1,0 +1,16 @@
+sequenceDiagram
+  actor P as Participant
+  participant UI as Presentation
+  participant UC as RegisterForEvent
+  participant R as Repositories
+  participant DB as SQLite
+  P->>UI: Submit registration
+  UI->>UC: execute(eventId, userId)
+  UC->>R: Validate event and duplicate
+  R->>DB: Read event and registration
+  DB-->>R: Local records
+  UC->>DB: BEGIN
+  UC->>R: Save registration and ticket
+  R->>DB: INSERT registration, ticket
+  UC->>DB: COMMIT
+  UI-->>P: Local ticket and QR
