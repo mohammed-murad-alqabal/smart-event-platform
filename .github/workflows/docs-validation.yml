@@ -31,8 +31,6 @@ jobs:
                   target = (p.parent / ref).resolve()
                   if not target.exists(): missing.append(f'{p}: {ref}')
           if missing:
-              raise SystemExit('روابط محلية مفقودة:
-' + '
-'.join(missing))
+              raise SystemExit('روابط محلية مفقودة:\n' + '\n'.join(missing))
           print('تم التحقق من الملفات والروابط المحلية.')
           PY
