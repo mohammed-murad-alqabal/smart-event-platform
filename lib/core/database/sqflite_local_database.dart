@@ -1,0 +1,119 @@
+import 'package:path/path.dart' as path;
+import 'package:sqflite/sqflite.dart';
+
+import 'database_constants.dart';
+import 'database_schema.dart';
+import 'local_database.dart';
+
+/// تنفيذ SQLite المحلي. لا ينفذ أي قراءة أو كتابة عبر الشبكة.
+final class SqfliteLocalDatabase implements LocalDatabase {
+  SqfliteLocalDatabase({String? databasePath}) : _databasePath = databasePath;
+
+  final String? _databasePath;
+  Database? _database;
+
+  Database get _db {
+    final database = _database;
+    if (database == null) {
+      throw StateError('قاعدة البيانات غير مفتوحة. استدعِ open() أولاً.');
+    }
+    return database;
+  }
+
+  @override
+  Future<void> open() async {
+    if (_database != null) return;
+
+    final filePath = _databasePath ?? path.join(
+      await getDatabasesPath(),
+      DatabaseConstants.databaseName,
+    );
+
+    _database = await openDatabase(
+      filePath,
+      version: DatabaseConstants.databaseVersion,
+      onConfigure: (db) async {
+        await db.execute('PRAGMA foreign_keys = ON');
+      },
+      onCreate: (db, version) => DatabaseSchema.create(db),
+      onUpgrade: (db, oldVersion, newVersion) async {
+        await DatabaseMigrations.run(db, oldVersion, newVersion);
+      },
+    );
+  }
+
+  @override
+  Future<void> close() async {
+    final database = _database;
+    _database = null;
+    await database?.close();
+  }
+
+  @override
+  Future<int> insert(
+    String table,
+    Map<String, Object?> values, {
+    ConflictAlgorithm conflictAlgorithm = ConflictAlgorithm.abort,
+  }) => _db.insert(table, values, conflictAlgorithm: conflictAlgorithm);
+
+  @override
+  Future<int> update(
+    String table,
+    Map<String, Object?> values, {
+    required String where,
+    required List<Object?> whereArgs,
+  }) => _db.update(table, values, where: where, whereArgs: whereArgs);
+
+  @override
+  Future<int> delete(
+    String table, {
+    required String where,
+    required List<Object?> whereArgs,
+  }) => _db.delete(table, where: where, whereArgs: whereArgs);
+
+  @override
+  Future<List<Map<String, Object?>>> query(
+    String table, {
+    List<String>? columns,
+    String? where,
+    List<Object?>? whereArgs,
+    String? orderBy,
+    int? limit,
+    int? offset,
+  }) => _db.query(
+        table,
+        columns: columns,
+        where: where,
+        whereArgs: whereArgs,
+        orderBy: orderBy,
+        limit: limit,
+        offset: offset,
+      );
+
+  @override
+  Future<Map<String, Object?>?> findById(String table, String id) async {
+    final rows = await query(table, where: 'id = ?', whereArgs: [id], limit: 1);
+    return rows.isEmpty ? null : rows.first;
+  }
+
+  @override
+  Future<T> transaction<T>(Future<T> Function(Transaction tx) action) =>
+      _db.transaction(action);
+}
+
+abstract final class DatabaseMigrations {
+  static Future<void> run(
+    DatabaseExecutor db,
+    int oldVersion,
+    int newVersion,
+  ) async {
+    // أضف migration غير مدمرة لكل إصدار جديد. لا تحذف جداول أو بيانات هنا.
+    for (var version = oldVersion + 1; version <= newVersion; version++) {
+      switch (version) {
+        case 2:
+          // مثال مستقبلي: await db.execute('ALTER TABLE events ADD COLUMN ...');
+          break;
+      }
+    }
+  }
+}

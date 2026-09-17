@@ -1,0 +1,27 @@
+name: smart_event_platform
+description: تطبيق عربي لإدارة الفعاليات بأسلوب Offline-First.
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: '>=3.13.0 <4.0.0'
+  flutter: '>=3.47.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  path: ^1.9.1
+  sqflite: ^2.4.2
+  flutter_secure_storage: ^9.2.4
+  mobile_scanner: ^7.0.1
+  google_mlkit_text_recognition: ^0.15.0
+
+  # ستضاف مكتبات PDF وQR عند تنفيذ التذاكر.
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
