@@ -1,0 +1,38 @@
+name: التحقق من الوثائق
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: تحقق من الملفات الأساسية والروابط المحلية
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s README.md
+          test -s LICENSE
+          test -s docs/README.md
+          test -s docs/05-software-requirements-specification.md
+          test -s docs/14-test-strategy-and-requirements-traceability.md
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          root = Path('.')
+          missing = []
+          for p in root.rglob('*.md'):
+              for ref in re.findall(r'\]\(([^)#]+)(?:#[^)]+)?\)', p.read_text(encoding='utf-8')):
+                  if ref.startswith(('http://','https://','mailto:')): continue
+                  target = (p.parent / ref).resolve()
+                  if not target.exists(): missing.append(f'{p}: {ref}')
+          if missing:
+              raise SystemExit('روابط محلية مفقودة:
+' + '
+'.join(missing))
+          print('تم التحقق من الملفات والروابط المحلية.')
+          PY
