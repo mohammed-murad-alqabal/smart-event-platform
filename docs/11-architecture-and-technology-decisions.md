@@ -7,6 +7,10 @@
 4. **Services:** QR، PDF، OCR، التوصيات، الجلسة الآمنة.
 5. **Database:** SQLite عبر `sqflite` مع migrations وفهارس ومعاملات.
 
+يُطبّق هذا التقسيم في الهيكل المبدئي داخل [`lib/`](../lib/README.md). يحتوي `lib/features/` على سياقات الأعمال التالية: `auth`, `events`, `program`, `tickets`, `attendance`, `recommendations`, `ratings`, `contacts`, `admin`, و`reports`. ولكل سياق مجلدات `data`, `domain`, و`presentation`، مع إبقاء الاعتماد متجهاً من العرض إلى المجال ثم إلى تنفيذ البيانات.
+
+الملفات الحالية تمهيدية وليست تطبيقاً قابلاً للتشغيل؛ ستُضاف `pubspec.yaml` ونقطة التشغيل والاختبارات عند إنشاء مشروع Flutter الفعلي.
+
 ## التقنية
 Flutter 3.47.0 وDart 3.13.0، Android 14 للاختبار، `sqflite`، `flutter_secure_storage`، `mobile_scanner`، `google_mlkit_text_recognition`، ومكتبات PDF/QR مناسبة. لا يعتمد التشغيل الأساسي على Firebase.
 
