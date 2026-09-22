@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'app_providers.dart';
 import 'app_theme.dart';
-import 'local_app_data.dart';
 import 'local_data_scope.dart';
 import 'router/app_routes.dart';
 import '../features/auth/presentation/pages/login_page.dart';
@@ -11,24 +12,18 @@ import '../features/organizer/presentation/pages/organizer_dashboard_page.dart';
 import '../features/program/presentation/pages/sessions_page.dart';
 import '../features/tickets/presentation/pages/my_tickets_page.dart';
 
-class SmartEventApp extends StatefulWidget {
+class SmartEventApp extends ConsumerWidget {
   const SmartEventApp({super.key});
 
   @override
-  State<SmartEventApp> createState() => _SmartEventAppState();
-}
-
-class _SmartEventAppState extends State<SmartEventApp> {
-  late final Future<LocalAppData> _data = LocalAppData.open();
-
-  @override
-  Widget build(BuildContext context) => FutureBuilder<LocalAppData>(
-        future: _data,
-        builder: (context, snapshot) {
-          if (!snapshot.hasData) return const _BootstrapView();
-          return LocalDataScope(data: snapshot.data!, child: _materialApp());
-        },
-      );
+  Widget build(BuildContext context, WidgetRef ref) {
+    final data = ref.watch(localAppDataProvider);
+    return data.when(
+      loading: () => MaterialApp(theme: AppTheme.light(), home: const _BootstrapView()),
+      error: (error, _) => MaterialApp(theme: AppTheme.light(), home: _BootstrapError(message: error.toString())),
+      data: (localData) => LocalDataScope(data: localData, child: _materialApp()),
+    );
+  }
 
   MaterialApp _materialApp() => MaterialApp(
         title: 'نظام إدارة الفعاليات الذكي',
@@ -60,5 +55,12 @@ class _SmartEventAppState extends State<SmartEventApp> {
 class _BootstrapView extends StatelessWidget {
   const _BootstrapView();
   @override
-  Widget build(BuildContext context) => MaterialApp(theme: AppTheme.light(), home: const Scaffold(body: Center(child: CircularProgressIndicator())));
+  Widget build(BuildContext context) => const Scaffold(body: Center(child: CircularProgressIndicator()));
+}
+
+class _BootstrapError extends StatelessWidget {
+  const _BootstrapError({required this.message});
+  final String message;
+  @override
+  Widget build(BuildContext context) => Scaffold(body: Center(child: Padding(padding: const EdgeInsets.all(24), child: Text('تعذر تهيئة قاعدة البيانات المحلية.\n$message', textAlign: TextAlign.center))));
 }

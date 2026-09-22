@@ -1,18 +1,19 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../app/app_providers.dart';
 import '../../../../app/app_theme.dart';
-import '../../../../app/local_data_scope.dart';
 import '../../../../app/router/app_routes.dart';
 import '../../../../shared/widgets/ui_components.dart';
 import '../../domain/entities/event.dart';
 
-class HomePage extends StatefulWidget {
+class HomePage extends ConsumerStatefulWidget {
   const HomePage({super.key});
   @override
-  State<HomePage> createState() => _HomePageState();
+  ConsumerState<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class _HomePageState extends ConsumerState<HomePage> {
   int index = 0;
   @override
   Widget build(BuildContext context) {
@@ -21,16 +22,14 @@ class _HomePageState extends State<HomePage> {
   }
 }
 
-class _HomeContent extends StatelessWidget {
+class _HomeContent extends ConsumerWidget {
   const _HomeContent();
   @override
-  Widget build(BuildContext context) => FutureBuilder<List<Event>>(future: LocalDataScope.of(context).data.listEvents(), builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
-        if (snapshot.hasError) return const EmptyStateView(title: 'تعذر تحميل الفعاليات', message: 'حدث خطأ أثناء قراءة البيانات المحلية.', icon: Icons.error_outline);
-        final events = snapshot.data ?? const <Event>[];
-        if (events.isEmpty) return const EmptyStateView(title: 'لا توجد فعاليات', message: 'ستظهر الفعاليات عند توفرها في قاعدة البيانات المحلية.');
-        return ListView(padding: const EdgeInsets.all(16), children: [Text('أهلاً بك، محمد', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)), const SizedBox(height: 6), const Text('اكتشف الفعاليات القادمة وسجّل حضورك بسهولة.'), const SizedBox(height: 20), Text('الفعاليات القادمة', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)), const SizedBox(height: 12), ...events.map((event) => Padding(padding: const EdgeInsets.only(bottom: 12), child: EventCard(event: event, onTap: () => Navigator.pushNamed(context, AppRoutes.eventDetails, arguments: event.id))))]);
-      });
+  Widget build(BuildContext context, WidgetRef ref) => ref.watch(eventsProvider).when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (_, __) => const EmptyStateView(title: 'تعذر تحميل الفعاليات', message: 'حدث خطأ أثناء قراءة البيانات المحلية.', icon: Icons.error_outline),
+        data: (events) => events.isEmpty ? const EmptyStateView(title: 'لا توجد فعاليات', message: 'ستظهر الفعاليات عند توفرها في قاعدة البيانات المحلية.') : ListView(padding: const EdgeInsets.all(16), children: [Text('أهلاً بك، محمد', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)), const SizedBox(height: 6), const Text('اكتشف الفعاليات القادمة وسجّل حضورك بسهولة.'), const SizedBox(height: 20), Text('الفعاليات القادمة', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)), const SizedBox(height: 12), ...events.map((event) => Padding(padding: const EdgeInsets.only(bottom: 12), child: EventCard(event: event, onTap: () => Navigator.pushNamed(context, AppRoutes.eventDetails, arguments: event.id))))]),
+      );
 }
 
 class _ProfileContent extends StatelessWidget {
