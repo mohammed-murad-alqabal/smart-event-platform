@@ -15,6 +15,12 @@
 - `features/organizer/presentation/pages/organizer_dashboard_page.dart`: لوحة المنظم والتنقل الإداري.
 - `shared/widgets/ui_components.dart`: البطاقات وحالات الفراغ ومؤشر Offline.
 
+## مسار البيانات الحالي
+
+تبدأ التهيئة من `app/local_app_data.dart`، حيث تُفتح `SqfliteLocalDatabase` مرة واحدة ويُزرع سجل عرض محلي عند خلو القاعدة. تمر القراءة والكتابة عبر `EventRepositoryImpl` و`SessionRepositoryImpl` و`RegistrationRepositoryImpl` و`TicketRepositoryImpl`، ثم تصل إلى الواجهات عبر `LocalDataScope`. لا تنفذ الواجهة SQL مباشرة.
+
+تستخدم شاشة الفعاليات كيان `Event`، وتستخدم شاشة الجلسات كيان `Session`. يؤدي التسجيل إلى إنشاء `RegistrationModel` ثم `TicketModel` داخل SQLite، بينما يحفظ زر الجلسة سجل `saved_sessions`. البيانات المعروضة ليست `DemoEvent`؛ بل بيانات محلية مزروعة في SQLite عند أول تشغيل فقط.
+
 ## حد المرحلة
 
-البيانات في هذه الشاشات تجريبية وموجودة داخل `app/app_models.dart`. لا تنفذ الواجهة SQL مباشرة. الخطوة التالية هي إنشاء حالات الاستخدام ومزودات الحالة وربطها بعقود المستودعات المحلية، ثم استبدال `DemoEvent` بكيانات المجال.
+هذا الربط يثبت مسار Offline-First الأساسي للعرض والتسجيل والتذكرة والبرنامج. ما يزال مطلوباً في المراحل التالية إضافة حالات استخدام مستقلة كاملة، ومزود حالة مخصص، والتحقق الفعلي من QR، والاختبارات المرئية، وإدارة المدير، مع الإبقاء على قاعدة البيانات المحلية مصدر الحقيقة.
