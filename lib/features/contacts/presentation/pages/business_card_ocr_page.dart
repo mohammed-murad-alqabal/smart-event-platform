@@ -1,0 +1,224 @@
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+
+import '../../../../app/app_providers.dart';
+import '../../../../app/app_theme.dart';
+import '../../../../app/local_data_scope.dart';
+import '../../../../shared/widgets/design_system.dart';
+import '../../data/models/business_contact_model.dart';
+import '../../data/services/business_card_ocr_service.dart';
+
+class BusinessCardOcrPage extends StatefulWidget {
+  const BusinessCardOcrPage({super.key});
+  @override
+  State<BusinessCardOcrPage> createState() => _BusinessCardOcrPageState();
+}
+
+class _BusinessCardOcrPageState extends State<BusinessCardOcrPage> {
+  final picker = ImagePicker();
+  final ocr = BusinessCardOcrService();
+  final name = TextEditingController();
+  final company = TextEditingController();
+  final email = TextEditingController();
+  final phone = TextEditingController();
+  String? imagePath;
+  String? rawText;
+  String? errorMessage;
+  bool processing = false;
+
+  @override
+  void dispose() {
+    ocr.close();
+    name.dispose();
+    company.dispose();
+    email.dispose();
+    phone.dispose();
+    super.dispose();
+  }
+
+  Future<void> _capture() async {
+    setState(() {
+      processing = true;
+      errorMessage = null;
+    });
+    try {
+      final image = await picker.pickImage(
+        source: ImageSource.camera,
+        imageQuality: 92,
+      );
+      if (image == null) return;
+      final draft = await ocr.recognizeFile(image.path);
+      imagePath = image.path;
+      rawText = draft.rawText;
+      name.text = draft.name;
+      company.text = draft.company;
+      email.text = draft.email;
+      phone.text = draft.phone;
+    } catch (_) {
+      errorMessage =
+          'تعذر فتح الكاميرا أو قراءة البطاقة. يمكنك إدخال البيانات يدوياً.';
+    } finally {
+      if (mounted) setState(() => processing = false);
+    }
+  }
+
+  Future<void> _save() async {
+    if (name.text.trim().isEmpty) {
+      setState(() => errorMessage = 'اكتب اسم جهة الاتصال قبل الحفظ.');
+      return;
+    }
+    final now = DateTime.now().toUtc();
+    final contact = BusinessContactModel(
+      id: 'contact-$currentUserId-${now.microsecondsSinceEpoch}',
+      ownerId: currentUserId,
+      name: name.text.trim(),
+      company: company.text.trim(),
+      email: email.text.trim(),
+      phone: phone.text.trim(),
+      source: 'ocr',
+      consentedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    );
+    await LocalDataScope.of(context).contacts.save(contact);
+    if (mounted) {
+      _notice('تم حفظ جهة الاتصال بعد المراجعة');
+      Navigator.pop(context);
+    }
+  }
+
+  void _notice(String message) =>
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('مسح بطاقة العمل')),
+    body: ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        DesignCard(
+          child: Column(
+            children: [
+              Container(
+                height: 220,
+                width: double.infinity,
+                decoration: BoxDecoration(
+                  color: AppColors.brand.withValues(alpha: .08),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: AppColors.accent, width: 2),
+                ),
+                child: imagePath == null
+                    ? const Center(
+                        child: Icon(
+                          Icons.document_scanner_outlined,
+                          size: 76,
+                          color: AppColors.brand,
+                        ),
+                      )
+                    : const Center(
+                        child: Icon(
+                          Icons.check_circle,
+                          size: 76,
+                          color: AppColors.success,
+                        ),
+                      ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                imagePath == null
+                    ? 'التقط بطاقة العمل ليتم تحليلها على الجهاز'
+                    : 'تمت القراءة؛ راجع الحقول قبل الحفظ',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: AppColors.muted),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        if (errorMessage case final message?)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Text(
+              message,
+              style: const TextStyle(color: AppColors.danger),
+            ),
+          ),
+        ElevatedButton.icon(
+          onPressed: processing ? null : _capture,
+          icon: processing
+              ? const SizedBox.square(
+                  dimension: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : const Icon(Icons.camera_alt_outlined),
+          label: Text(
+            processing ? 'جارٍ تحليل البطاقة...' : 'التقاط وتحليل البطاقة',
+          ),
+        ),
+        if (rawText != null) ...[
+          const SizedBox(height: 18),
+          const DesignSectionTitle('مراجعة البيانات المستخرجة'),
+          const SizedBox(height: 10),
+          TextField(
+            controller: name,
+            decoration: const InputDecoration(
+              labelText: 'الاسم',
+              prefixIcon: Icon(Icons.person_outline),
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: company,
+            decoration: const InputDecoration(
+              labelText: 'الشركة / الجهة',
+              prefixIcon: Icon(Icons.business_outlined),
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: email,
+            decoration: const InputDecoration(
+              labelText: 'البريد الإلكتروني',
+              prefixIcon: Icon(Icons.email_outlined),
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: phone,
+            decoration: const InputDecoration(
+              labelText: 'الهاتف',
+              prefixIcon: Icon(Icons.phone_outlined),
+            ),
+          ),
+          const SizedBox(height: 14),
+          OutlinedButton(
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (_) => AlertDialog(
+                title: const Text('النص الخام'),
+                content: Text(rawText!),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('إغلاق'),
+                  ),
+                ],
+              ),
+            ),
+            child: const Text('عرض النص الخام'),
+          ),
+          const SizedBox(height: 8),
+          ElevatedButton.icon(
+            onPressed: _save,
+            icon: const Icon(Icons.save_outlined),
+            label: const Text('مراجعة وحفظ محلياً'),
+          ),
+        ],
+      ],
+    ),
+  );
+}

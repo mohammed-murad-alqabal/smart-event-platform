@@ -32,6 +32,7 @@
 | 26 | [خطة الانتقال إلى التطوير](26-development-readiness-plan.md) | حزم التنفيذ وDefinition of Done |
 | 27 | [نموذج التشغيل والتحليل](27-product-operating-model-and-swot.md) | Personas وSWOT والسيناريوهات |
 | 28 | [مطابقة تصاميم الواجهات مع التنفيذ](28-ui-implementation-mapping.md) | ربط الشاشات الخمس والعشرين بكود Flutter |
+| 29 | [خدمات الكاميرا وQR وOCR](29-device-services-camera-qr-ocr.md) | منطق الجهاز والاختبارات وحدود المنصات |
 
 ## المخططات القابلة لإعادة الاستخدام
 

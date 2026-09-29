@@ -5,7 +5,11 @@ import 'app_providers.dart';
 import 'app_theme.dart';
 import 'local_data_scope.dart';
 import 'router/app_routes.dart';
+import '../features/attendance/presentation/pages/qr_scanner_page.dart'
+    as attendance_pages;
 import '../features/auth/presentation/pages/login_page.dart';
+import '../features/contacts/presentation/pages/business_card_ocr_page.dart'
+    as contacts_pages;
 import '../features/design/presentation/pages/design_reference_pages.dart';
 import '../features/events/presentation/pages/event_details_page.dart';
 import '../features/events/presentation/pages/home_page.dart';
@@ -72,7 +76,7 @@ class SmartEventApp extends ConsumerWidget {
           );
         case AppRoutes.ocrScanner:
           return MaterialPageRoute<void>(
-            builder: (_) => const BusinessCardScannerPage(),
+            builder: (_) => const contacts_pages.BusinessCardOcrPage(),
           );
         case AppRoutes.contacts:
           return MaterialPageRoute<void>(builder: (_) => const ContactsPage());
@@ -87,7 +91,9 @@ class SmartEventApp extends ConsumerWidget {
         case AppRoutes.attendees:
           return MaterialPageRoute<void>(builder: (_) => const AttendeesPage());
         case AppRoutes.qrScanner:
-          return MaterialPageRoute<void>(builder: (_) => const QrScannerPage());
+          return MaterialPageRoute<void>(
+            builder: (_) => const attendance_pages.QrScannerPage(),
+          );
         case AppRoutes.attendanceLog:
           return MaterialPageRoute<void>(
             builder: (_) => const AttendanceLogPage(),

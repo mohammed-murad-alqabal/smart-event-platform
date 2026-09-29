@@ -22,16 +22,16 @@
 | 5 | Home Screen | `HomePage` + `DesignHeader`/التنقل الحالي | منفذ وظيفياً |
 | 6 | Event Details | `EventDetailsPage` | منفذ وظيفياً |
 | 7 | Sessions List | `SessionsPage` | منفذ وظيفياً |
-| 8 | Digital Badge QR | `DigitalBadgePage` — `/badge` | منفذ بصرياً؛ QR الحقيقي ضمن مرحلة الشارات |
+| 8 | Digital Badge QR | `DigitalBadgePage` — `/badge` | منفذ بصرياً مع رمز محلي؛ التحقق الكامل ضمن مسار الحضور |
 | 9 | Recommendations | `RecommendationsPage` | منفذ وظيفياً من SQLite |
 | 10 | Session Details & Rating | `SessionsPage` + `RateSessionDialog` | منفذ وظيفياً بعد الحضور |
-| 11 | Business Card OCR | `BusinessCardScannerPage` — `/contacts/ocr` | منفذ بصرياً؛ ربط الكاميرا/OCR مرحلة لاحقة |
+| 11 | Business Card OCR | `BusinessCardScannerPage` — `/contacts/ocr` | منفذ فعلياً عبر image_picker وML Kit مع مراجعة قبل الحفظ |
 | 12 | Contacts / Networking | `ContactsPage` — `/contacts` | منفذ بصرياً |
 | 13 | Organizer Dashboard | `OrganizerDashboardPage` | منفذ وظيفياً |
 | 14 | Create Event | `OrganizerCreateEventPage` — `/organizer/events/create` | منفذ بصرياً؛ CRUD الكامل مرحلة لاحقة |
 | 15 | Manage Sessions | `ManageSessionsPage` — `/organizer/sessions` | منفذ بصرياً؛ CRUD الكامل مرحلة لاحقة |
 | 16 | Attendees Management | `AttendeesPage` — `/organizer/attendees` | منفذ بصرياً |
-| 17 | QR Scanner | `QrScannerPage` — `/organizer/scan` | منفذ بصرياً؛ ربط `mobile_scanner` مرحلة لاحقة |
+| 17 | QR Scanner | `QrScannerPage` — `/organizer/scan` | منفذ فعلياً عبر mobile_scanner وخدمة تحقق SQLite |
 | 18 | Attendance Log | `AttendanceLogPage` — `/organizer/attendance` | منفذ بصرياً مع سجل محلي قائم |
 | 19 | Ratings & Feedback | `RatingsFeedbackPage` — `/organizer/ratings` | منفذ بصرياً مع تقييم المشارك قائم |
 | 20 | Export Reports | `ExportReportsPage` — `/organizer/reports` | منفذ بصرياً؛ خدمة PDF/Excel مرحلة لاحقة |
@@ -56,4 +56,4 @@
 
 ## حدود المرحلة
 
-الصفحات الجديدة تغطي التصميم البصري والتنقل والحالات الأساسية، ولا تدعي اكتمال وظائف الأجهزة أو التصدير قبل إضافة خدماتها واختبارها على Android. لا تعرض الواجهة وعداً بمزامنة سحابية، وتبقى SQLite مصدر الحقيقة في النسخة الحالية.
+الصفحات الجديدة تغطي التصميم البصري والتنقل والحالات الأساسية، وأضيفت خدمات الكاميرا وQR وOCR الفعلية مع اختبارات وحدة. يبقى اختبار العدسة الفعلية وإعداد ملفات منصات Android/iOS خطوة تشغيلية مستقلة. لا تعرض الواجهة وعداً بمزامنة سحابية، وتبقى SQLite مصدر الحقيقة في النسخة الحالية.

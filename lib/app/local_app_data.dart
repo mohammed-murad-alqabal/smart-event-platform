@@ -4,6 +4,7 @@ import '../core/database/database_constants.dart';
 import '../core/database/local_database.dart';
 import '../core/database/sqflite_local_database.dart';
 import '../features/attendance/data/repositories/attendance_repository_impl.dart';
+import '../features/contacts/data/repositories/business_contact_repository_impl.dart';
 import '../features/events/data/models/event_model.dart';
 import '../features/events/data/models/registration_model.dart';
 import '../features/events/data/repositories/event_repository_impl.dart';
@@ -25,6 +26,7 @@ final class LocalAppData {
       registrations = RegistrationRepositoryImpl(database),
       tickets = TicketRepositoryImpl(database),
       sessions = SessionRepositoryImpl(database),
+      contacts = BusinessContactRepositoryImpl(database),
       attendance = AttendanceRepositoryImpl(database),
       ratings = SessionRatingRepositoryImpl(database);
   final LocalDatabase database;
@@ -32,6 +34,7 @@ final class LocalAppData {
   final RegistrationRepositoryImpl registrations;
   final TicketRepositoryImpl tickets;
   final SessionRepositoryImpl sessions;
+  final BusinessContactRepositoryImpl contacts;
   final AttendanceRepositoryImpl attendance;
   final SessionRatingRepositoryImpl ratings;
 
