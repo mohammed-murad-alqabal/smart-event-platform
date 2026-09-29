@@ -1,4 +1,4 @@
-final class Event {
+class Event {
   const Event({
     required this.id,
     required this.organizerId,

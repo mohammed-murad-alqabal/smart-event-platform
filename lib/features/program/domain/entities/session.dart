@@ -1,4 +1,4 @@
-final class Session {
+class Session {
   const Session({
     required this.id,
     required this.eventId,

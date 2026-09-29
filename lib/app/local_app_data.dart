@@ -3,6 +3,7 @@ import 'package:sqflite/sqflite.dart';
 import '../core/database/database_constants.dart';
 import '../core/database/local_database.dart';
 import '../core/database/sqflite_local_database.dart';
+import '../features/attendance/data/repositories/attendance_repository_impl.dart';
 import '../features/events/data/models/event_model.dart';
 import '../features/events/data/models/registration_model.dart';
 import '../features/events/data/repositories/event_repository_impl.dart';
@@ -11,56 +12,313 @@ import '../features/events/domain/entities/event.dart';
 import '../features/program/data/models/session_model.dart';
 import '../features/program/data/repositories/session_repository_impl.dart';
 import '../features/program/domain/entities/session.dart';
+import '../features/ratings/data/models/session_rating_model.dart';
+import '../features/ratings/data/repositories/session_rating_repository_impl.dart';
+import '../features/ratings/domain/session_rating_failure.dart';
+import '../features/recommendations/domain/recommendation_engine.dart';
 import '../features/tickets/data/models/ticket_model.dart';
 import '../features/tickets/data/repositories/ticket_repository_impl.dart';
 
 final class LocalAppData {
-  LocalAppData._(this.database) : events = EventRepositoryImpl(database), registrations = RegistrationRepositoryImpl(database), tickets = TicketRepositoryImpl(database), sessions = SessionRepositoryImpl(database);
+  LocalAppData._(this.database)
+    : events = EventRepositoryImpl(database),
+      registrations = RegistrationRepositoryImpl(database),
+      tickets = TicketRepositoryImpl(database),
+      sessions = SessionRepositoryImpl(database),
+      attendance = AttendanceRepositoryImpl(database),
+      ratings = SessionRatingRepositoryImpl(database);
   final LocalDatabase database;
   final EventRepositoryImpl events;
   final RegistrationRepositoryImpl registrations;
   final TicketRepositoryImpl tickets;
   final SessionRepositoryImpl sessions;
+  final AttendanceRepositoryImpl attendance;
+  final SessionRatingRepositoryImpl ratings;
 
-  static Future<LocalAppData> open() async { final data = LocalAppData._(SqfliteLocalDatabase()); await data.database.open(); await data._seedIfEmpty(); return data; }
-  Future<List<Event>> listEvents({String? organizerId}) => events.list(organizerId: organizerId);
-  Future<List<Session>> listSessions(String eventId) => sessions.listByEvent(eventId);
+  static Future<LocalAppData> open() async {
+    final data = LocalAppData._(SqfliteLocalDatabase());
+    await data.database.open();
+    await data._seedIfEmpty();
+    return data;
+  }
+
+  Future<List<Event>> listEvents({String? organizerId}) =>
+      events.list(organizerId: organizerId);
+  Future<List<Session>> listSessions(String eventId) =>
+      sessions.listByEvent(eventId);
 
   Future<TicketModel?> currentTicket(String userId) async {
-    final registrations = await database.query(DatabaseConstants.registrations, where: 'user_id = ?', whereArgs: [userId], orderBy: 'created_at DESC', limit: 1);
-    if (registrations.isEmpty) return null;
-    return tickets.findByRegistration(registrations.first['id']! as String);
+    final rows = await database.query(
+      DatabaseConstants.registrations,
+      where: 'user_id = ?',
+      whereArgs: [userId],
+      orderBy: 'created_at DESC',
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return tickets.findByRegistration(rows.first['id']! as String);
   }
 
   Future<Event?> eventForTicket(TicketModel ticket) async {
-    final registration = await database.findById(DatabaseConstants.registrations, ticket.registrationId);
+    final registration = await database.findById(
+      DatabaseConstants.registrations,
+      ticket.registrationId,
+    );
     if (registration == null) return null;
     return events.findById(registration['event_id']! as String);
   }
 
-  Future<TicketModel> registerForEvent({required String eventId, required String userId}) async {
+  /// ينشئ التسجيل والتذكرة داخل معاملة واحدة حتى لا يبقى سجل نصف مكتمل.
+  Future<TicketModel> registerForEvent({
+    required String eventId,
+    required String userId,
+  }) async {
     final existing = await registrations.findForUser(eventId, userId);
-    if (existing != null) return (await tickets.findByRegistration(existing.id))!;
+    if (existing != null)
+      return (await tickets.findByRegistration(existing.id))!;
     final now = DateTime.now().toUtc();
-    final registration = RegistrationModel(id: 'registration-$eventId-$userId', eventId: eventId, userId: userId, createdAt: now);
-    await registrations.save(registration);
-    final ticket = TicketModel(id: 'ticket-${registration.id}', registrationId: registration.id, qrNonce: 'nonce-${registration.id}', issuedAt: now, status: 'issued');
-    await tickets.save(ticket);
-    return ticket;
+    return database.transaction((tx) async {
+      final eventRows = await tx.query(
+        DatabaseConstants.events,
+        where: 'id = ?',
+        whereArgs: [eventId],
+        limit: 1,
+      );
+      if (eventRows.isEmpty) throw StateError('الفعالية غير موجودة محلياً.');
+      final event = eventRows.first;
+      final startsAt = DateTime.parse(event['starts_at']! as String);
+      final closesAt = event['registration_closes_at'] as String?;
+      final registrationClosed =
+          closesAt != null && now.isAfter(DateTime.parse(closesAt));
+      if (event['status'] != 'active' ||
+          now.isAfter(startsAt) ||
+          registrationClosed)
+        throw StateError('التسجيل مغلق لهذه الفعالية.');
+      final count =
+          Sqflite.firstIntValue(
+            await tx.rawQuery(
+              'SELECT COUNT(*) FROM ${DatabaseConstants.registrations} WHERE event_id = ?',
+              [eventId],
+            ),
+          ) ??
+          0;
+      if (count >= (event['capacity']! as int))
+        throw StateError('اكتملت سعة الفعالية.');
+      final registration = RegistrationModel(
+        id: 'registration-$eventId-$userId',
+        eventId: eventId,
+        userId: userId,
+        createdAt: now,
+      );
+      await tx.insert(DatabaseConstants.registrations, registration.toMap());
+      final ticket = TicketModel(
+        id: 'ticket-${registration.id}',
+        registrationId: registration.id,
+        qrNonce: 'nonce-${registration.id}',
+        issuedAt: now,
+        status: 'issued',
+      );
+      await tx.insert(DatabaseConstants.tickets, ticket.toMap());
+      return ticket;
+    });
   }
 
-  Future<void> saveSessionForUser({required String userId, required String sessionId}) async => database.insert(DatabaseConstants.savedSessions, {'id': 'saved-$userId-$sessionId', 'user_id': userId, 'session_id': sessionId, 'saved_at': DateTime.now().toUtc().toIso8601String()}, conflictAlgorithm: ConflictAlgorithm.ignore);
+  Future<void> saveSessionForUser({
+    required String userId,
+    required String sessionId,
+  }) async => database.insert(DatabaseConstants.savedSessions, {
+    'id': 'saved-$userId-$sessionId',
+    'user_id': userId,
+    'session_id': sessionId,
+    'saved_at': DateTime.now().toUtc().toIso8601String(),
+  }, conflictAlgorithm: ConflictAlgorithm.ignore);
+
+  Future<List<Session>> recommendationsForUser(String userId) async {
+    final sessions = (await database.query(
+      DatabaseConstants.sessions,
+      orderBy: 'starts_at ASC',
+    )).map(SessionModel.fromMap).toList();
+    final savedRows = await database.query(
+      DatabaseConstants.savedSessions,
+      where: 'user_id = ?',
+      whereArgs: [userId],
+    );
+    final ratedRows = await database.query(
+      DatabaseConstants.sessionRatings,
+      where: 'user_id = ?',
+      whereArgs: [userId],
+    );
+    final allRatings = await database.query(DatabaseConstants.sessionRatings);
+    final sums = <String, double>{};
+    final counts = <String, int>{};
+    for (final row in allRatings) {
+      final id = row['session_id']! as String;
+      sums[id] = (sums[id] ?? 0) + (row['stars']! as int);
+      counts[id] = (counts[id] ?? 0) + 1;
+    }
+    final averages = <String, double>{
+      for (final entry in sums.entries)
+        entry.key: entry.value / counts[entry.key]!,
+    };
+    return RecommendationEngine.rank(
+      sessions: sessions,
+      ratedSessionIds: ratedRows
+          .map((row) => row['session_id']! as String)
+          .toSet(),
+      savedSessionIds: savedRows
+          .map((row) => row['session_id']! as String)
+          .toSet(),
+      averageRatings: averages,
+      now: DateTime.now().toUtc(),
+    );
+  }
+
+  /// لا يُقبل التقييم إلا إذا كان للمشارك حضور مرتبطاً بتذكرته في الجلسة.
+  Future<void> rateSession({
+    required String userId,
+    required String sessionId,
+    required int stars,
+  }) async {
+    if (stars < 1 || stars > 5)
+      throw const SessionRatingFailure('اختر تقييماً من نجمة إلى خمس نجوم.');
+    await database.transaction((tx) async {
+      final sessionRows = await tx.query(
+        DatabaseConstants.sessions,
+        where: 'id = ?',
+        whereArgs: [sessionId],
+        limit: 1,
+      );
+      if (sessionRows.isEmpty)
+        throw const SessionRatingFailure('الجلسة غير موجودة محلياً.');
+      final eventId = sessionRows.first['event_id']! as String;
+      final registrations = await tx.query(
+        DatabaseConstants.registrations,
+        where: 'event_id = ? AND user_id = ?',
+        whereArgs: [eventId, userId],
+      );
+      var attended = false;
+      for (final registration in registrations) {
+        final ticketRows = await tx.query(
+          DatabaseConstants.tickets,
+          where: 'registration_id = ?',
+          whereArgs: [registration['id']],
+          limit: 1,
+        );
+        if (ticketRows.isEmpty) continue;
+        final attendanceRows = await tx.query(
+          DatabaseConstants.attendance,
+          where: 'ticket_id = ? AND session_id = ?',
+          whereArgs: [ticketRows.first['id'], sessionId],
+          limit: 1,
+        );
+        if (attendanceRows.isNotEmpty) {
+          attended = true;
+          break;
+        }
+      }
+      if (!attended)
+        throw const SessionRatingFailure(
+          'سجّل حضورك في الجلسة أولاً قبل التقييم.',
+        );
+      final existing = await tx.query(
+        DatabaseConstants.sessionRatings,
+        where: 'user_id = ? AND session_id = ?',
+        whereArgs: [userId, sessionId],
+        limit: 1,
+      );
+      if (existing.isNotEmpty)
+        throw const SessionRatingFailure('سبق أن قيّمت هذه الجلسة.');
+      await tx.insert(
+        DatabaseConstants.sessionRatings,
+        SessionRatingModel(
+          id: 'rating-$userId-$sessionId',
+          userId: userId,
+          sessionId: sessionId,
+          stars: stars,
+          ratedAt: DateTime.now().toUtc(),
+        ).toMap(),
+      );
+    });
+  }
 
   Future<void> _seedIfEmpty() async {
-    if ((await database.query(DatabaseConstants.events, limit: 1)).isNotEmpty) return;
+    if ((await database.query(DatabaseConstants.events, limit: 1)).isNotEmpty)
+      return;
     final now = DateTime.now().toUtc();
-    await database.insert(DatabaseConstants.users, {'id': 'organizer-demo', 'name': 'المنظم التجريبي', 'email': 'organizer@example.test', 'role': 'organizer', 'created_at': now.toIso8601String()});
-    await database.insert(DatabaseConstants.users, {'id': 'participant-demo', 'name': 'محمد مراد', 'email': 'participant@example.test', 'role': 'participant', 'created_at': now.toIso8601String()});
+    await database.insert(DatabaseConstants.users, {
+      'id': 'organizer-demo',
+      'name': 'المنظم التجريبي',
+      'email': 'organizer@example.test',
+      'role': 'organizer',
+      'created_at': now.toIso8601String(),
+    });
+    await database.insert(DatabaseConstants.users, {
+      'id': 'participant-demo',
+      'name': 'محمد مراد',
+      'email': 'participant@example.test',
+      'role': 'participant',
+      'created_at': now.toIso8601String(),
+    });
     final seeded = [
-      EventModel(id: 'event-tech', organizerId: 'organizer-demo', title: 'ملتقى التقنية والابتكار', description: 'تجربة معرفية تجمع المهتمين والخبراء.', startsAt: now.add(const Duration(days: 30)), endsAt: now.add(const Duration(days: 30, hours: 8)), registrationClosesAt: now.add(const Duration(days: 28)), location: 'قاعة المؤتمرات الرئيسية', capacity: 500, status: 'active', createdAt: now),
-      EventModel(id: 'event-entrepreneurship', organizerId: 'organizer-demo', title: 'يوم ريادة الأعمال', description: 'جلسات عملية حول بناء المنتجات والمشروعات.', startsAt: now.add(const Duration(days: 36)), endsAt: now.add(const Duration(days: 36, hours: 7)), location: 'مركز الابتكار الجامعي', capacity: 250, status: 'active', createdAt: now),
-      EventModel(id: 'event-data', organizerId: 'organizer-demo', title: 'منتدى البيانات والذكاء الاصطناعي', description: 'حوارات تطبيقية في البيانات والذكاء الاصطناعي.', startsAt: now.add(const Duration(days: 45)), endsAt: now.add(const Duration(days: 45, hours: 8)), location: 'المسرح الكبير', capacity: 600, status: 'active', createdAt: now),
+      EventModel(
+        id: 'event-tech',
+        organizerId: 'organizer-demo',
+        title: 'ملتقى التقنية والابتكار',
+        description: 'تجربة معرفية تجمع المهتمين والخبراء.',
+        startsAt: now.add(const Duration(days: 30)),
+        endsAt: now.add(const Duration(days: 30, hours: 8)),
+        registrationClosesAt: now.add(const Duration(days: 28)),
+        location: 'قاعة المؤتمرات الرئيسية',
+        capacity: 500,
+        status: 'active',
+        createdAt: now,
+      ),
+      EventModel(
+        id: 'event-entrepreneurship',
+        organizerId: 'organizer-demo',
+        title: 'يوم ريادة الأعمال',
+        description: 'جلسات عملية حول بناء المنتجات والمشروعات.',
+        startsAt: now.add(const Duration(days: 36)),
+        endsAt: now.add(const Duration(days: 36, hours: 7)),
+        location: 'مركز الابتكار الجامعي',
+        capacity: 250,
+        status: 'active',
+        createdAt: now,
+      ),
+      EventModel(
+        id: 'event-data',
+        organizerId: 'organizer-demo',
+        title: 'منتدى البيانات والذكاء الاصطناعي',
+        description: 'حوارات تطبيقية في البيانات والذكاء الاصطناعي.',
+        startsAt: now.add(const Duration(days: 45)),
+        endsAt: now.add(const Duration(days: 45, hours: 8)),
+        location: 'المسرح الكبير',
+        capacity: 600,
+        status: 'active',
+        createdAt: now,
+      ),
     ];
-    for (final event in seeded) { await events.save(event); await database.insert(DatabaseConstants.rooms, {'id': 'room-${event.id}', 'event_id': event.id, 'name': 'القاعة الرئيسية', 'capacity': event.capacity}); await database.insert(DatabaseConstants.sessions, SessionModel(id: 'session-${event.id}', eventId: event.id, roomId: 'room-${event.id}', title: 'الجلسة الافتتاحية', description: 'جلسة تمهيدية للفعالية.', startsAt: event.startsAt, endsAt: event.startsAt.add(const Duration(hours: 1)), maxAttendees: event.capacity).toMap()); }
+    for (final event in seeded) {
+      await events.save(event);
+      await database.insert(DatabaseConstants.rooms, {
+        'id': 'room-${event.id}',
+        'event_id': event.id,
+        'name': 'القاعة الرئيسية',
+        'capacity': event.capacity,
+      });
+      await database.insert(
+        DatabaseConstants.sessions,
+        SessionModel(
+          id: 'session-${event.id}',
+          eventId: event.id,
+          roomId: 'room-${event.id}',
+          title: 'الجلسة الافتتاحية',
+          description: 'جلسة تمهيدية للفعالية.',
+          startsAt: event.startsAt,
+          endsAt: event.startsAt.add(const Duration(hours: 1)),
+          maxAttendees: event.capacity,
+        ).toMap(),
+      );
+    }
   }
 }

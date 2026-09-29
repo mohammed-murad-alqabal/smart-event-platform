@@ -1,4 +1,4 @@
-final class User {
+class User {
   const User({
     required this.id,
     required this.name,

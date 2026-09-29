@@ -1,5 +1,5 @@
-import '../../../core/database/database_constants.dart';
-import '../../../core/database/local_database.dart';
+import '../../../../core/database/database_constants.dart';
+import '../../../../core/database/local_database.dart';
 import '../../domain/entities/speaker.dart';
 import '../../domain/repositories/speaker_repository.dart';
 import '../models/speaker_model.dart';
@@ -10,7 +10,12 @@ final class SpeakerRepositoryImpl implements SpeakerRepository {
 
   @override
   Future<List<Speaker>> listByEvent(String eventId) async {
-    final rows = await database.query(DatabaseConstants.speakers, where: 'event_id = ?', whereArgs: [eventId], orderBy: 'name ASC');
+    final rows = await database.query(
+      DatabaseConstants.speakers,
+      where: 'event_id = ?',
+      whereArgs: [eventId],
+      orderBy: 'name ASC',
+    );
     return rows.map(SpeakerModel.fromMap).toList();
   }
 
@@ -21,9 +26,21 @@ final class SpeakerRepositoryImpl implements SpeakerRepository {
   }
 
   @override
-  Future<void> save(Speaker speaker) async => database.insert(DatabaseConstants.speakers, SpeakerModel.fromEntity(speaker).toMap());
+  Future<void> save(Speaker speaker) async => database.insert(
+    DatabaseConstants.speakers,
+    SpeakerModel.fromEntity(speaker).toMap(),
+  );
   @override
-  Future<void> update(Speaker speaker) async => database.update(DatabaseConstants.speakers, SpeakerModel.fromEntity(speaker).toMap(), where: 'id = ?', whereArgs: [speaker.id]);
+  Future<void> update(Speaker speaker) async => database.update(
+    DatabaseConstants.speakers,
+    SpeakerModel.fromEntity(speaker).toMap(),
+    where: 'id = ?',
+    whereArgs: [speaker.id],
+  );
   @override
-  Future<void> delete(String id) async => database.delete(DatabaseConstants.speakers, where: 'id = ?', whereArgs: [id]);
+  Future<void> delete(String id) async => database.delete(
+    DatabaseConstants.speakers,
+    where: 'id = ?',
+    whereArgs: [id],
+  );
 }

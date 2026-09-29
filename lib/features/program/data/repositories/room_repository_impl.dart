@@ -1,5 +1,5 @@
-import '../../../core/database/database_constants.dart';
-import '../../../core/database/local_database.dart';
+import '../../../../core/database/database_constants.dart';
+import '../../../../core/database/local_database.dart';
 import '../../domain/entities/room.dart';
 import '../../domain/repositories/room_repository.dart';
 import '../models/room_model.dart';
@@ -10,7 +10,12 @@ final class RoomRepositoryImpl implements RoomRepository {
 
   @override
   Future<List<Room>> listByEvent(String eventId) async {
-    final rows = await database.query(DatabaseConstants.rooms, where: 'event_id = ?', whereArgs: [eventId], orderBy: 'name ASC');
+    final rows = await database.query(
+      DatabaseConstants.rooms,
+      where: 'event_id = ?',
+      whereArgs: [eventId],
+      orderBy: 'name ASC',
+    );
     return rows.map(RoomModel.fromMap).toList();
   }
 
@@ -21,9 +26,21 @@ final class RoomRepositoryImpl implements RoomRepository {
   }
 
   @override
-  Future<void> save(Room room) async => database.insert(DatabaseConstants.rooms, RoomModel.fromEntity(room).toMap());
+  Future<void> save(Room room) async => database.insert(
+    DatabaseConstants.rooms,
+    RoomModel.fromEntity(room).toMap(),
+  );
   @override
-  Future<void> update(Room room) async => database.update(DatabaseConstants.rooms, RoomModel.fromEntity(room).toMap(), where: 'id = ?', whereArgs: [room.id]);
+  Future<void> update(Room room) async => database.update(
+    DatabaseConstants.rooms,
+    RoomModel.fromEntity(room).toMap(),
+    where: 'id = ?',
+    whereArgs: [room.id],
+  );
   @override
-  Future<void> delete(String id) async => database.delete(DatabaseConstants.rooms, where: 'id = ?', whereArgs: [id]);
+  Future<void> delete(String id) async => database.delete(
+    DatabaseConstants.rooms,
+    where: 'id = ?',
+    whereArgs: [id],
+  );
 }
