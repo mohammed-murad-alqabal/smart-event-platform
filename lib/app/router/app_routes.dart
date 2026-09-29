@@ -7,4 +7,21 @@ abstract final class AppRoutes {
   static const organizer = '/organizer';
   static const adminUsers = '/admin/users';
   static const localReports = '/reports';
+  static const splash = '/splash';
+  static const register = '/register';
+  static const profile = '/profile';
+  static const badge = '/badge';
+  static const ocrScanner = '/contacts/ocr';
+  static const contacts = '/contacts';
+  static const createEvent = '/organizer/events/create';
+  static const manageSessions = '/organizer/sessions';
+  static const attendees = '/organizer/attendees';
+  static const qrScanner = '/organizer/scan';
+  static const attendanceLog = '/organizer/attendance';
+  static const ratingsFeedback = '/organizer/ratings';
+  static const exportReports = '/organizer/reports';
+  static const settings = '/settings';
+  static const offlineStatus = '/offline';
+  static const search = '/search';
+  static const notifications = '/notifications';
 }

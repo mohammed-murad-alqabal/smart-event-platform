@@ -6,6 +6,7 @@ import 'app_theme.dart';
 import 'local_data_scope.dart';
 import 'router/app_routes.dart';
 import '../features/auth/presentation/pages/login_page.dart';
+import '../features/design/presentation/pages/design_reference_pages.dart';
 import '../features/events/presentation/pages/event_details_page.dart';
 import '../features/events/presentation/pages/home_page.dart';
 import '../features/organizer/presentation/pages/organizer_dashboard_page.dart';
@@ -14,53 +15,130 @@ import '../features/tickets/presentation/pages/my_tickets_page.dart';
 
 class SmartEventApp extends ConsumerWidget {
   const SmartEventApp({super.key});
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final data = ref.watch(localAppDataProvider);
     return data.when(
-      loading: () => MaterialApp(theme: AppTheme.light(), home: const _BootstrapView()),
-      error: (error, _) => MaterialApp(theme: AppTheme.light(), home: _BootstrapError(message: error.toString())),
-      data: (localData) => LocalDataScope(data: localData, child: _materialApp()),
+      loading: () =>
+          MaterialApp(theme: AppTheme.light(), home: const _BootstrapView()),
+      error: (error, _) => MaterialApp(
+        theme: AppTheme.light(),
+        home: _BootstrapError(message: error.toString()),
+      ),
+      data: (localData) =>
+          LocalDataScope(data: localData, child: _materialApp()),
     );
   }
 
   MaterialApp _materialApp() => MaterialApp(
-        title: 'نظام إدارة الفعاليات الذكي',
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.light(),
-        locale: const Locale('ar'),
-        supportedLocales: const [Locale('ar')],
-        home: const LoginPage(),
-        onGenerateRoute: (settings) {
-          switch (settings.name) {
-            case AppRoutes.home:
-            case AppRoutes.events:
-              return MaterialPageRoute<void>(builder: (_) => const HomePage());
-            case AppRoutes.eventDetails:
-              return MaterialPageRoute<void>(builder: (_) => EventDetailsPage(eventId: settings.arguments! as String));
-            case AppRoutes.sessions:
-              return MaterialPageRoute<void>(builder: (_) => SessionsPage(eventId: settings.arguments! as String));
-            case AppRoutes.myTicket:
-              return MaterialPageRoute<void>(builder: (_) => const MyTicketsPage());
-            case AppRoutes.organizer:
-              return MaterialPageRoute<void>(builder: (_) => const OrganizerDashboardPage());
-            default:
-              return MaterialPageRoute<void>(builder: (_) => const LoginPage());
-          }
-        },
-      );
+    title: 'نظام إدارة الفعاليات الذكي',
+    debugShowCheckedModeBanner: false,
+    theme: AppTheme.light(),
+    locale: const Locale('ar'),
+    supportedLocales: const [Locale('ar')],
+    home: const LoginPage(),
+    onGenerateRoute: (settings) {
+      switch (settings.name) {
+        case AppRoutes.home:
+        case AppRoutes.events:
+          return MaterialPageRoute<void>(builder: (_) => const HomePage());
+        case AppRoutes.eventDetails:
+          return MaterialPageRoute<void>(
+            builder: (_) =>
+                EventDetailsPage(eventId: settings.arguments! as String),
+          );
+        case AppRoutes.sessions:
+          return MaterialPageRoute<void>(
+            builder: (_) =>
+                SessionsPage(eventId: settings.arguments! as String),
+          );
+        case AppRoutes.myTicket:
+          return MaterialPageRoute<void>(builder: (_) => const MyTicketsPage());
+        case AppRoutes.organizer:
+          return MaterialPageRoute<void>(
+            builder: (_) => const OrganizerDashboardPage(),
+          );
+        case AppRoutes.splash:
+          return MaterialPageRoute<void>(builder: (_) => const SplashPage());
+        case AppRoutes.register:
+          return MaterialPageRoute<void>(
+            builder: (_) => const RegistrationPage(),
+          );
+        case AppRoutes.profile:
+          return MaterialPageRoute<void>(builder: (_) => const ProfilePage());
+        case AppRoutes.badge:
+          return MaterialPageRoute<void>(
+            builder: (_) => const DigitalBadgePage(),
+          );
+        case AppRoutes.ocrScanner:
+          return MaterialPageRoute<void>(
+            builder: (_) => const BusinessCardScannerPage(),
+          );
+        case AppRoutes.contacts:
+          return MaterialPageRoute<void>(builder: (_) => const ContactsPage());
+        case AppRoutes.createEvent:
+          return MaterialPageRoute<void>(
+            builder: (_) => const OrganizerCreateEventPage(),
+          );
+        case AppRoutes.manageSessions:
+          return MaterialPageRoute<void>(
+            builder: (_) => const ManageSessionsPage(),
+          );
+        case AppRoutes.attendees:
+          return MaterialPageRoute<void>(builder: (_) => const AttendeesPage());
+        case AppRoutes.qrScanner:
+          return MaterialPageRoute<void>(builder: (_) => const QrScannerPage());
+        case AppRoutes.attendanceLog:
+          return MaterialPageRoute<void>(
+            builder: (_) => const AttendanceLogPage(),
+          );
+        case AppRoutes.ratingsFeedback:
+          return MaterialPageRoute<void>(
+            builder: (_) => const RatingsFeedbackPage(),
+          );
+        case AppRoutes.exportReports:
+          return MaterialPageRoute<void>(
+            builder: (_) => const ExportReportsPage(),
+          );
+        case AppRoutes.settings:
+          return MaterialPageRoute<void>(builder: (_) => const SettingsPage());
+        case AppRoutes.offlineStatus:
+          return MaterialPageRoute<void>(
+            builder: (_) => const OfflineStatusPage(),
+          );
+        case AppRoutes.search:
+          return MaterialPageRoute<void>(builder: (_) => const SearchPage());
+        case AppRoutes.notifications:
+          return MaterialPageRoute<void>(
+            builder: (_) => const NotificationsPage(),
+          );
+        default:
+          return MaterialPageRoute<void>(builder: (_) => const LoginPage());
+      }
+    },
+  );
 }
 
 class _BootstrapView extends StatelessWidget {
   const _BootstrapView();
   @override
-  Widget build(BuildContext context) => const Scaffold(body: Center(child: CircularProgressIndicator()));
+  Widget build(BuildContext context) =>
+      const Scaffold(body: Center(child: CircularProgressIndicator()));
 }
 
 class _BootstrapError extends StatelessWidget {
   const _BootstrapError({required this.message});
   final String message;
   @override
-  Widget build(BuildContext context) => Scaffold(body: Center(child: Padding(padding: const EdgeInsets.all(24), child: Text('تعذر تهيئة قاعدة البيانات المحلية.\n$message', textAlign: TextAlign.center))));
+  Widget build(BuildContext context) => Scaffold(
+    body: Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Text(
+          'تعذر تهيئة قاعدة البيانات المحلية.\n$message',
+          textAlign: TextAlign.center,
+        ),
+      ),
+    ),
+  );
 }

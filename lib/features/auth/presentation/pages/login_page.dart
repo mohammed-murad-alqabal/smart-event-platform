@@ -11,7 +11,9 @@ class LoginPage extends StatefulWidget {
 }
 
 class _LoginPageState extends State<LoginPage> {
-  final emailController = TextEditingController(text: 'participant@example.test');
+  final emailController = TextEditingController(
+    text: 'participant@example.test',
+  );
   final passwordController = TextEditingController(text: 'password');
   AppRole selectedRole = AppRole.participant;
 
@@ -23,49 +25,114 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   void _continue() {
-    Navigator.of(context).pushReplacementNamed(selectedRole == AppRole.organizer ? AppRoutes.organizer : AppRoutes.home);
+    Navigator.of(context).pushReplacementNamed(
+      selectedRole == AppRole.organizer ? AppRoutes.organizer : AppRoutes.home,
+    );
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        body: SafeArea(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 480),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  Container(
-                    padding: const EdgeInsets.all(22),
-                    decoration: BoxDecoration(color: AppColors.brand, borderRadius: BorderRadius.circular(28)),
-                    child: const Column(children: [
-                      Icon(Icons.event_available, color: Colors.white, size: 56),
-                      SizedBox(height: 12),
-                      Text('Smart Event Platform', style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold)),
-                      SizedBox(height: 6),
-                      Text('نظام إدارة الفعاليات الذكي', style: TextStyle(color: Colors.white70, fontSize: 15)),
-                    ]),
+    body: SafeArea(
+      child: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(22),
+                  decoration: BoxDecoration(
+                    color: AppColors.brand,
+                    borderRadius: BorderRadius.circular(28),
                   ),
-                  const SizedBox(height: 28),
-                  Text('تسجيل الدخول', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 8),
-                  const Text('ادخل إلى مساحتك المحلية لإدارة الفعاليات دون اتصال.'),
-                  const SizedBox(height: 22),
-                  TextField(controller: emailController, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'البريد الإلكتروني', prefixIcon: Icon(Icons.email_outlined))),
-                  const SizedBox(height: 14),
-                  TextField(controller: passwordController, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور', prefixIcon: Icon(Icons.lock_outline))),
-                  const SizedBox(height: 20),
-                  Text('الدور التجريبي', style: Theme.of(context).textTheme.labelLarge),
-                  const SizedBox(height: 8),
-                  SegmentedButton<AppRole>(segments: AppRole.values.map((role) => ButtonSegment(value: role, label: Text(role.label))).toList(), selected: {selectedRole}, onSelectionChanged: (value) => setState(() => selectedRole = value.first)),
-                  const SizedBox(height: 24),
-                  ElevatedButton.icon(onPressed: _continue, icon: const Icon(Icons.arrow_back), label: const Text('متابعة')), 
-                  const SizedBox(height: 12),
-                  TextButton(onPressed: () {}, child: const Text('إنشاء حساب جديد')),
-                ]),
-              ),
+                  child: const Column(
+                    children: [
+                      Icon(
+                        Icons.event_available,
+                        color: Colors.white,
+                        size: 56,
+                      ),
+                      SizedBox(height: 12),
+                      Text(
+                        'Smart Event Platform',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 24,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      SizedBox(height: 6),
+                      Text(
+                        'نظام إدارة الفعاليات الذكي',
+                        style: TextStyle(color: Colors.white70, fontSize: 15),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 28),
+                Text(
+                  'تسجيل الدخول',
+                  style: Theme.of(context).textTheme.headlineSmall
+                      ?.copyWith(fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'ادخل إلى مساحتك المحلية لإدارة الفعاليات دون اتصال.',
+                ),
+                const SizedBox(height: 22),
+                TextField(
+                  controller: emailController,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: const InputDecoration(
+                    labelText: 'البريد الإلكتروني',
+                    prefixIcon: Icon(Icons.email_outlined),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: passwordController,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'كلمة المرور',
+                    prefixIcon: Icon(Icons.lock_outline),
+                  ),
+                ),
+                const SizedBox(height: 20),
+                Text(
+                  'الدور التجريبي',
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+                const SizedBox(height: 8),
+                SegmentedButton<AppRole>(
+                  segments: AppRole.values
+                      .map(
+                        (role) =>
+                            ButtonSegment(value: role, label: Text(role.label)),
+                      )
+                      .toList(),
+                  selected: {selectedRole},
+                  onSelectionChanged: (value) =>
+                      setState(() => selectedRole = value.first),
+                ),
+                const SizedBox(height: 24),
+                ElevatedButton.icon(
+                  onPressed: _continue,
+                  icon: const Icon(Icons.arrow_back),
+                  label: const Text('متابعة'),
+                ),
+                const SizedBox(height: 12),
+                TextButton(
+                  onPressed: () =>
+                      Navigator.pushNamed(context, AppRoutes.register),
+                  child: const Text('إنشاء حساب جديد'),
+                ),
+              ],
             ),
           ),
         ),
-      );
+      ),
+    ),
+  );
 }

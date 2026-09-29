@@ -31,6 +31,7 @@
 | 25 | [كتالوج القبول](25-acceptance-test-catalog.md) | حالات الاختبار ومعايير الخروج |
 | 26 | [خطة الانتقال إلى التطوير](26-development-readiness-plan.md) | حزم التنفيذ وDefinition of Done |
 | 27 | [نموذج التشغيل والتحليل](27-product-operating-model-and-swot.md) | Personas وSWOT والسيناريوهات |
+| 28 | [مطابقة تصاميم الواجهات مع التنفيذ](28-ui-implementation-mapping.md) | ربط الشاشات الخمس والعشرين بكود Flutter |
 
 ## المخططات القابلة لإعادة الاستخدام
 
