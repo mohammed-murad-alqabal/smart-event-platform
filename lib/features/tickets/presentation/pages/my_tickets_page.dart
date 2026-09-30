@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../../app/app_providers.dart';
 import '../../../../app/app_theme.dart';
@@ -28,23 +29,32 @@ class MyTicketsPage extends ConsumerWidget {
                   message: 'سجّل في فعالية لتصدر تذكرتك المحلية.',
                   icon: Icons.confirmation_num_outlined,
                 )
-              : ListView.separated(
+              : ListView(
                   padding: const EdgeInsets.all(16),
-                  itemCount: tickets.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 12),
-                  itemBuilder: (context, index) => ref
-                      .watch(ticketEventProvider(tickets[index]))
-                      .when(
-                        loading: () => const Card(
-                          child: Padding(
-                            padding: EdgeInsets.all(24),
-                            child: Center(child: CircularProgressIndicator()),
-                          ),
-                        ),
-                        error: (_, __) => _TicketCard(ticket: tickets[index]),
-                        data: (event) =>
-                            _TicketCard(ticket: tickets[index], event: event),
+                  children: [
+                    ...tickets.map(
+                      (ticket) => Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: ref
+                            .watch(ticketEventProvider(ticket))
+                            .when(
+                              loading: () => const Card(
+                                child: Padding(
+                                  padding: EdgeInsets.all(24),
+                                  child: Center(
+                                    child: CircularProgressIndicator(),
+                                  ),
+                                ),
+                              ),
+                              error: (_, __) => _TicketCard(ticket: ticket),
+                              data: (event) =>
+                                  _TicketCard(ticket: ticket, event: event),
+                            ),
                       ),
+                    ),
+                    const SizedBox(height: 8),
+                    const _AttendanceHistory(),
+                  ],
                 ),
         ),
   );
@@ -97,8 +107,12 @@ class _TicketCard extends StatelessWidget {
                 height: 190,
                 color: Colors.white,
                 padding: const EdgeInsets.all(8),
-                child: const Center(
-                  child: Icon(Icons.qr_code_2, size: 168, color: Colors.black),
+                child: QrImageView(
+                  data:
+                      'smart-event://ticket?nonce=${Uri.encodeComponent(ticket.qrNonce)}',
+                  version: QrVersions.auto,
+                  size: 168,
+                  backgroundColor: Colors.white,
                 ),
               ),
             const SizedBox(height: 12),
@@ -130,4 +144,52 @@ class _TicketCard extends StatelessWidget {
     'expired' => 'منتهية',
     _ => status,
   };
+}
+
+class _AttendanceHistory extends ConsumerWidget {
+  const _AttendanceHistory();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        'سجل حضوري',
+        style: Theme.of(context).textTheme.titleLarge
+            ?.copyWith(fontWeight: FontWeight.bold),
+      ),
+      const SizedBox(height: 8),
+      ref
+          .watch(participantAttendanceProvider)
+          .when(
+            loading: () => const Center(child: CircularProgressIndicator()),
+            error: (_, __) => const Text('تعذر تحميل سجل الحضور.'),
+            data: (records) => records.isEmpty
+                ? const Text(
+                    'لم يتم تسجيل حضور بعد.',
+                    style: TextStyle(color: AppColors.muted),
+                  )
+                : Column(
+                    children: records
+                        .map(
+                          (record) => Card(
+                            child: ListTile(
+                              leading: const Icon(
+                                Icons.check_circle,
+                                color: AppColors.success,
+                              ),
+                              title: Text(record.eventTitle),
+                              subtitle: Text(record.sessionTitle),
+                              trailing: Text(
+                                '${record.checkedInAt.day}/${record.checkedInAt.month}\n${record.checkedInAt.hour.toString().padLeft(2, '0')}:${record.checkedInAt.minute.toString().padLeft(2, '0')}',
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
+                          ),
+                        )
+                        .toList(),
+                  ),
+          ),
+    ],
+  );
 }

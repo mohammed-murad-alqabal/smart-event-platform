@@ -254,6 +254,13 @@ final currentTicketsProvider = FutureProvider<List<TicketModel>>((ref) async {
   return data.currentTickets(user.id);
 });
 
+final participantAttendanceProvider =
+    FutureProvider<List<ParticipantAttendanceRecord>>((ref) async {
+      final user = await requireCurrentUser(ref);
+      final data = await ref.watch(localAppDataProvider.future);
+      return data.currentAttendance(user.id);
+    });
+
 final ticketEventProvider = FutureProvider.family<Event?, TicketModel>((
   ref,
   ticket,

@@ -25,6 +25,18 @@ import '../features/organizer/domain/organizer_report_service.dart';
 import '../features/tickets/data/models/ticket_model.dart';
 import '../features/tickets/data/repositories/ticket_repository_impl.dart';
 
+final class ParticipantAttendanceRecord {
+  const ParticipantAttendanceRecord({
+    required this.eventTitle,
+    required this.sessionTitle,
+    required this.checkedInAt,
+  });
+
+  final String eventTitle;
+  final String sessionTitle;
+  final DateTime checkedInAt;
+}
+
 final class LocalAppData {
   LocalAppData._(this.database)
     : auth = AuthRepositoryImpl(database),
@@ -107,6 +119,49 @@ final class LocalAppData {
       if (ticket != null) result.add(ticket);
     }
     return result;
+  }
+
+  Future<List<ParticipantAttendanceRecord>> currentAttendance(
+    String userId,
+  ) async {
+    final registrations = await database.query(
+      DatabaseConstants.registrations,
+      where: 'user_id = ?',
+      whereArgs: [userId],
+    );
+    final records = <ParticipantAttendanceRecord>[];
+    for (final registration in registrations) {
+      final ticketsRows = await database.query(
+        DatabaseConstants.tickets,
+        where: 'registration_id = ?',
+        whereArgs: [registration['id']],
+        limit: 1,
+      );
+      if (ticketsRows.isEmpty) continue;
+      final attendanceRows = await database.query(
+        DatabaseConstants.attendance,
+        where: 'ticket_id = ?',
+        whereArgs: [ticketsRows.first['id']],
+        orderBy: 'checked_in_at DESC',
+      );
+      final event = await events.findById(registration['event_id']! as String);
+      if (event == null) continue;
+      for (final attendance in attendanceRows) {
+        final session = await database.findById(
+          DatabaseConstants.sessions,
+          attendance['session_id']! as String,
+        );
+        if (session == null) continue;
+        records.add(
+          ParticipantAttendanceRecord(
+            eventTitle: event.title,
+            sessionTitle: session['title']! as String,
+            checkedInAt: DateTime.parse(attendance['checked_in_at']! as String),
+          ),
+        );
+      }
+    }
+    return records;
   }
 
   /// ينشئ التسجيل والتذكرة داخل معاملة واحدة حتى لا يبقى سجل نصف مكتمل.

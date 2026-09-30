@@ -76,6 +76,10 @@ void main() {
       (await attendanceRepository.findForTicket(ticket.id, 'session-1'))?.id,
       'attendance-1',
     );
+    final appData = LocalAppData.testing(database);
+    final history = await appData.currentAttendance('user-1');
+    expect(history, hasLength(1));
+    expect(history.single.sessionTitle, 'جلسة');
   });
 
   test('يفرض السعة ويدعم إلغاء التسجيل وإعادة إصدار التذكرة', () async {
