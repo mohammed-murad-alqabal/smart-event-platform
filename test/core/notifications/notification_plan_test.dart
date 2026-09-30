@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../../lib/core/notifications/notification_plan.dart';
 import '../../../lib/features/events/domain/entities/event.dart';
+import '../../../lib/features/organizer/domain/organizer_report_service.dart';
 import '../../../lib/features/program/domain/entities/session.dart';
 
 void main() {
@@ -63,5 +64,20 @@ void main() {
     final ids = NotificationPlan.idsForEvent(event.id, const []);
     expect(ids, hasLength(1));
     expect(ids.single, greaterThan(0));
+  });
+
+  test('ينشئ تنبيه موعد الفعالية وتنبيه السعة للمنظم', () {
+    final summary = OrganizerOperationalSummary(
+      totalEvents: 1,
+      upcomingEvents: [event],
+      totalRegistrations: 98,
+      totalCheckIns: 0,
+      lowCapacityEvents: [event],
+    );
+    final plan = NotificationPlan.forOrganizer(summary: summary, now: now);
+
+    expect(plan, hasLength(2));
+    expect(plan.map((item) => item.id).toSet(), hasLength(2));
+    expect(plan.any((item) => item.title == 'تنبيه السعة'), isTrue);
   });
 }

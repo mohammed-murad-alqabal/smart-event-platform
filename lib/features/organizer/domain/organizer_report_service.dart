@@ -70,6 +70,20 @@ final class OrganizerEventReport {
   }
 }
 
+final class OrganizerReportFilter {
+  const OrganizerReportFilter({
+    required this.eventId,
+    this.from,
+    this.to,
+    this.ticketStatus = 'all',
+  });
+
+  final String eventId;
+  final DateTime? from;
+  final DateTime? to;
+  final String ticketStatus;
+}
+
 final class OrganizerOperationalSummary {
   const OrganizerOperationalSummary({
     required this.totalEvents,
@@ -94,6 +108,9 @@ final class OrganizerReportService {
   Future<OrganizerEventReport> eventReport({
     required User actor,
     required String eventId,
+    DateTime? from,
+    DateTime? to,
+    String ticketStatus = 'all',
   }) async {
     final events = await management.listEvents(actor);
     final event = events.where((item) => item.id == eventId).firstOrNull;
@@ -102,10 +119,17 @@ final class OrganizerReportService {
         'لا تملك صلاحية إنشاء تقرير لهذه الفعالية.',
       );
     }
-    final attendees = await management.listAttendees(
+    final allAttendees = await management.listAttendees(
       actor: actor,
       eventId: eventId,
     );
+    final attendees = allAttendees.where((attendee) {
+      final afterFrom = from == null || !attendee.registeredAt.isBefore(from);
+      final beforeTo = to == null || attendee.registeredAt.isBefore(to);
+      final statusMatches =
+          ticketStatus == 'all' || attendee.ticketStatus == ticketStatus;
+      return afterFrom && beforeTo && statusMatches;
+    }).toList();
     final sessions = await management.listSessions(
       actor: actor,
       eventId: eventId,

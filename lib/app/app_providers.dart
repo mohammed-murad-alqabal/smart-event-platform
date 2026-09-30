@@ -172,17 +172,34 @@ final organizerAttendeesProvider =
     });
 
 final organizerEventReportProvider =
-    FutureProvider.family<OrganizerEventReport, String>((ref, eventId) async {
+    FutureProvider.family<OrganizerEventReport, OrganizerReportFilter>((
+      ref,
+      filter,
+    ) async {
       final user = await requireCurrentUser(ref);
       final data = await ref.watch(localAppDataProvider.future);
-      return data.organizerReports.eventReport(actor: user, eventId: eventId);
+      return data.organizerReports.eventReport(
+        actor: user,
+        eventId: filter.eventId,
+        from: filter.from,
+        to: filter.to,
+        ticketStatus: filter.ticketStatus,
+      );
     });
 
 final organizerOperationalSummaryProvider =
     FutureProvider<OrganizerOperationalSummary>((ref) async {
       final user = await requireCurrentUser(ref);
       final data = await ref.watch(localAppDataProvider.future);
-      return data.organizerReports.operationalSummary(actor: user);
+      final summary = await data.organizerReports.operationalSummary(
+        actor: user,
+      );
+      if (await ref.read(notificationsEnabledProvider.future)) {
+        await ref
+            .read(localNotificationServiceProvider)
+            .schedule(NotificationPlan.forOrganizer(summary: summary));
+      }
+      return summary;
     });
 
 final organizerAttendanceLogProvider =

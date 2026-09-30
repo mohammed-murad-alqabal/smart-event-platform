@@ -1,5 +1,6 @@
 import '../../features/events/domain/entities/event.dart';
 import '../../features/program/domain/entities/session.dart';
+import '../../features/organizer/domain/organizer_report_service.dart';
 
 final class LocalReminder {
   const LocalReminder({
@@ -57,6 +58,40 @@ abstract final class NotificationPlan {
     _id('$eventId:event'),
     ...sessions.map((session) => _id('$eventId:${session.id}:session')),
   ];
+
+  static List<LocalReminder> forOrganizer({
+    required OrganizerOperationalSummary summary,
+    DateTime? now,
+  }) {
+    final current = now ?? DateTime.now().toUtc();
+    final reminders = <LocalReminder>[];
+    for (final event in summary.upcomingEvents) {
+      final reminderAt = event.startsAt.toUtc().subtract(
+        const Duration(hours: 2),
+      );
+      if (reminderAt.isAfter(current)) {
+        reminders.add(
+          LocalReminder(
+            id: _id('organizer:${event.id}:upcoming'),
+            title: 'فعالية قادمة',
+            body: 'تبدأ فعالية ${event.title} بعد ساعتين.',
+            scheduledAt: reminderAt,
+          ),
+        );
+      }
+    }
+    for (final event in summary.lowCapacityEvents) {
+      reminders.add(
+        LocalReminder(
+          id: _id('organizer:${event.id}:capacity'),
+          title: 'تنبيه السعة',
+          body: 'تقترب فعالية ${event.title} من الامتلاء.',
+          scheduledAt: current.add(const Duration(minutes: 1)),
+        ),
+      );
+    }
+    return reminders;
+  }
 
   static int _id(String value) {
     var hash = 0x811c9dc5;

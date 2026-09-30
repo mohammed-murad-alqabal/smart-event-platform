@@ -19,6 +19,9 @@ class OrganizerReportsPage extends ConsumerStatefulWidget {
 
 class _OrganizerReportsPageState extends ConsumerState<OrganizerReportsPage> {
   String? selectedEventId;
+  String ticketStatus = 'all';
+  DateTime? from;
+  DateTime? to;
 
   @override
   void initState() {
@@ -65,6 +68,50 @@ class _OrganizerReportsPageState extends ConsumerState<OrganizerReportsPage> {
                             .toList(),
                   onChanged: (value) => setState(() => selectedEventId = value),
                 ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: ticketStatus,
+                  decoration: const InputDecoration(labelText: 'حالة التذكرة'),
+                  items: const [
+                    DropdownMenuItem(value: 'all', child: Text('كل الحالات')),
+                    DropdownMenuItem(value: 'issued', child: Text('صادرة')),
+                    DropdownMenuItem(value: 'used', child: Text('مستخدمة')),
+                    DropdownMenuItem(value: 'cancelled', child: Text('ملغاة')),
+                  ],
+                  onChanged: (value) =>
+                      setState(() => ticketStatus = value ?? 'all'),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => _pickDate(isFrom: true),
+                        icon: const Icon(Icons.date_range_outlined),
+                        label: Text(from == null ? 'من تاريخ' : _date(from!)),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => _pickDate(isFrom: false),
+                        icon: const Icon(Icons.event_outlined),
+                        label: Text(to == null ? 'إلى تاريخ' : _date(to!)),
+                      ),
+                    ),
+                  ],
+                ),
+                if (from != null || to != null)
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: TextButton(
+                      onPressed: () => setState(() {
+                        from = null;
+                        to = null;
+                      }),
+                      child: const Text('مسح الفترة'),
+                    ),
+                  ),
                 const SizedBox(height: 16),
                 if (selection == null)
                   const EmptyStateView(
@@ -74,7 +121,22 @@ class _OrganizerReportsPageState extends ConsumerState<OrganizerReportsPage> {
                   )
                 else
                   ref
-                      .watch(organizerEventReportProvider(selection))
+                      .watch(
+                        organizerEventReportProvider(
+                          OrganizerReportFilter(
+                            eventId: selection,
+                            from: from,
+                            to: to == null
+                                ? null
+                                : DateTime.utc(
+                                    to!.year,
+                                    to!.month,
+                                    to!.day + 1,
+                                  ),
+                            ticketStatus: ticketStatus,
+                          ),
+                        ),
+                      )
                       .when(
                         loading: () =>
                             const Center(child: CircularProgressIndicator()),
@@ -90,6 +152,26 @@ class _OrganizerReportsPageState extends ConsumerState<OrganizerReportsPage> {
           },
         ),
   );
+
+  Future<void> _pickDate({required bool isFrom}) async {
+    final picked = await showDatePicker(
+      context: context,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2100),
+      initialDate: (isFrom ? from : to) ?? DateTime.now(),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      if (isFrom) {
+        from = DateTime.utc(picked.year, picked.month, picked.day);
+      } else {
+        to = DateTime.utc(picked.year, picked.month, picked.day);
+      }
+    });
+  }
+
+  static String _date(DateTime value) =>
+      '${value.day.toString().padLeft(2, '0')}/${value.month.toString().padLeft(2, '0')}/${value.year}';
 
   static String _message(Object error) =>
       error.toString().replaceFirst('Bad state: ', '');
