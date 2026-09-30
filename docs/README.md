@@ -48,3 +48,6 @@
 - [ADR-0003: تحقق تذكرة QR والحضور](adr/0003-qr-ticket-and-attendance-validation.md)
 - [ADR-0004: OCR المحلي وجهات الاتصال](adr/0004-local-ocr-contact-management.md)
 - [ADR-0005: تأجيل المزامنة السحابية](adr/0005-cloud-sync-deferred-to-final-phase.md)
+
+## تقارير المراجعة
+- [تقرير التدقيق الشامل — 30 سبتمبر 2026](reviews/2026-09-30-comprehensive-audit-ar.md) | نتائج التحقق، المخاطر، وخطة الجاهزية التالية
