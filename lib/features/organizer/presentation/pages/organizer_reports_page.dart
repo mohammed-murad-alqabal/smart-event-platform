@@ -1,0 +1,208 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../../app/app_providers.dart';
+import '../../../../app/app_theme.dart';
+import '../../../../shared/widgets/ui_components.dart';
+import '../../domain/organizer_report_service.dart';
+
+class OrganizerReportsPage extends ConsumerStatefulWidget {
+  const OrganizerReportsPage({super.key, this.initialEventId});
+
+  final String? initialEventId;
+
+  @override
+  ConsumerState<OrganizerReportsPage> createState() =>
+      _OrganizerReportsPageState();
+}
+
+class _OrganizerReportsPageState extends ConsumerState<OrganizerReportsPage> {
+  String? selectedEventId;
+
+  @override
+  void initState() {
+    super.initState();
+    selectedEventId = widget.initialEventId;
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('التقارير المحلية')),
+    body: ref
+        .watch(organizerEventsProvider)
+        .when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (error, _) => EmptyStateView(
+            title: 'تعذر تحميل الفعاليات',
+            message: _message(error),
+            icon: Icons.error_outline,
+          ),
+          data: (events) {
+            final selection = events.any((event) => event.id == selectedEventId)
+                ? selectedEventId
+                : null;
+            if (selection != selectedEventId) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) setState(() => selectedEventId = selection);
+              });
+            }
+            return ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                DropdownButtonFormField<String?>(
+                  initialValue: selection,
+                  decoration: const InputDecoration(labelText: 'اختر الفعالية'),
+                  items: events.isEmpty
+                      ? const []
+                      : events
+                            .map(
+                              (event) => DropdownMenuItem<String?>(
+                                value: event.id,
+                                child: Text(event.title),
+                              ),
+                            )
+                            .toList(),
+                  onChanged: (value) => setState(() => selectedEventId = value),
+                ),
+                const SizedBox(height: 16),
+                if (selection == null)
+                  const EmptyStateView(
+                    title: 'اختر فعالية',
+                    message: 'ستظهر إحصاءات التسجيل والحضور بعد اختيار فعالية.',
+                    icon: Icons.bar_chart_outlined,
+                  )
+                else
+                  ref
+                      .watch(organizerEventReportProvider(selection))
+                      .when(
+                        loading: () =>
+                            const Center(child: CircularProgressIndicator()),
+                        error: (error, _) => EmptyStateView(
+                          title: 'تعذر إنشاء التقرير',
+                          message: _message(error),
+                          icon: Icons.error_outline,
+                        ),
+                        data: (report) => _ReportContent(report: report),
+                      ),
+              ],
+            );
+          },
+        ),
+  );
+
+  static String _message(Object error) =>
+      error.toString().replaceFirst('Bad state: ', '');
+}
+
+class _ReportContent extends StatelessWidget {
+  const _ReportContent({required this.report});
+
+  final OrganizerEventReport report;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Text(
+        report.eventTitle,
+        style: Theme.of(context).textTheme.titleLarge
+            ?.copyWith(fontWeight: FontWeight.bold),
+      ),
+      const SizedBox(height: 12),
+      GridView.count(
+        crossAxisCount: 2,
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        crossAxisSpacing: 10,
+        mainAxisSpacing: 10,
+        childAspectRatio: 1.7,
+        children: [
+          _Metric(
+            title: 'التسجيلات',
+            value: '${report.registrationCount}',
+            icon: Icons.people_outline,
+          ),
+          _Metric(
+            title: 'الجلسات',
+            value: '${report.sessionCount}',
+            icon: Icons.schedule_outlined,
+          ),
+          _Metric(
+            title: 'الحاضرون',
+            value: '${report.attendedParticipantCount}',
+            icon: Icons.check_circle_outline,
+          ),
+          _Metric(
+            title: 'نسبة الحضور',
+            value: '${(report.attendanceRate * 100).toStringAsFixed(1)}%',
+            icon: Icons.percent,
+          ),
+        ],
+      ),
+      const SizedBox(height: 20),
+      FilledButton.icon(
+        onPressed: () => _copy(
+          context,
+          report.attendeesCsv(),
+          'تم نسخ تقرير المشاركين بصيغة CSV.',
+        ),
+        icon: const Icon(Icons.download_outlined),
+        label: const Text('نسخ تقرير المشاركين CSV'),
+      ),
+      const SizedBox(height: 8),
+      OutlinedButton.icon(
+        onPressed: () => _copy(
+          context,
+          report.summaryCsv(),
+          'تم نسخ ملخص الفعالية بصيغة CSV.',
+        ),
+        icon: const Icon(Icons.summarize_outlined),
+        label: const Text('نسخ الملخص CSV'),
+      ),
+      const SizedBox(height: 12),
+      const Text(
+        'التصدير المحلي ينسخ CSV إلى الحافظة، ويمكن لصقه في Excel أو Google Sheets.',
+        style: TextStyle(color: AppColors.muted),
+      ),
+    ],
+  );
+
+  static Future<void> _copy(
+    BuildContext context,
+    String content,
+    String message,
+  ) async {
+    await Clipboard.setData(ClipboardData(text: content));
+    if (context.mounted)
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+  }
+}
+
+class _Metric extends StatelessWidget {
+  const _Metric({required this.title, required this.value, required this.icon});
+  final String title;
+  final String value;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: AppColors.accent, size: 20),
+          const Spacer(),
+          Text(
+            value,
+            style: Theme.of(context).textTheme.titleLarge
+                ?.copyWith(fontWeight: FontWeight.bold),
+          ),
+          Text(title, style: const TextStyle(color: AppColors.muted)),
+        ],
+      ),
+    ),
+  );
+}

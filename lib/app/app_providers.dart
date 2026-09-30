@@ -7,6 +7,7 @@ import '../features/program/domain/entities/room.dart';
 import '../features/program/domain/entities/session.dart';
 import '../features/program/domain/entities/speaker.dart';
 import '../features/organizer/domain/organizer_management_service.dart';
+import '../features/organizer/domain/organizer_report_service.dart';
 import '../features/tickets/data/models/ticket_model.dart';
 import 'app_models.dart';
 import 'local_app_data.dart';
@@ -117,6 +118,13 @@ final organizerAttendeesProvider =
         actor: user,
         eventId: eventId,
       );
+    });
+
+final organizerEventReportProvider =
+    FutureProvider.family<OrganizerEventReport, String>((ref, eventId) async {
+      final user = await requireCurrentUser(ref);
+      final data = await ref.watch(localAppDataProvider.future);
+      return data.organizerReports.eventReport(actor: user, eventId: eventId);
     });
 
 class OrganizerEventController extends AsyncNotifier<void> {

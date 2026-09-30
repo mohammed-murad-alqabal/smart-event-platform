@@ -4,6 +4,7 @@ import '../../../lib/features/auth/domain/entities/user.dart';
 import '../../../lib/features/events/data/models/event_model.dart';
 import '../../../lib/features/events/domain/entities/event.dart';
 import '../../../lib/features/organizer/domain/organizer_management_service.dart';
+import '../../../lib/features/organizer/domain/organizer_report_service.dart';
 import '../../../lib/features/program/domain/entities/session.dart';
 import '../../../lib/features/program/domain/entities/room.dart';
 import '../../../lib/features/program/domain/entities/speaker.dart';
@@ -256,6 +257,42 @@ void main() {
     expect(attendees.single.hasAttended, isTrue);
     expect(
       () => service.listAttendees(actor: organizer, eventId: 'event-other'),
+      throwsA(isA<OrganizerCrudFailure>()),
+    );
+  });
+
+  test('ينشئ تقرير الفعالية ويهّرب قيم CSV ويمنع فعالية غير مملوكة', () async {
+    final database = await openTestDatabase();
+    await database.insert(
+      'users',
+      userValues(id: organizer.id, role: organizer.role),
+    );
+    await database.insert(
+      'events',
+      eventValues(id: 'event-owned', organizerId: organizer.id),
+    );
+    final service = OrganizerManagementService(database);
+    final reports = OrganizerReportService(service);
+    final report = await reports.eventReport(
+      actor: organizer,
+      eventId: 'event-owned',
+    );
+    expect(report.registrationCount, 0);
+    expect(report.sessionCount, 0);
+    expect(report.summaryCsv(), contains('"attendance_rate","0.0000"'));
+
+    final csv = const OrganizerEventReport(
+      eventId: 'event-owned',
+      eventTitle: 'فعالية، تجريبية',
+      sessionCount: 1,
+      registrationCount: 1,
+      attendedParticipantCount: 1,
+      attendanceCheckInCount: 1,
+      attendees: [],
+    ).summaryCsv();
+    expect(csv, contains('"event_title","فعالية، تجريبية"'));
+    expect(
+      () => reports.eventReport(actor: organizer, eventId: 'event-other'),
       throwsA(isA<OrganizerCrudFailure>()),
     );
   });

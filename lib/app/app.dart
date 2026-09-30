@@ -16,6 +16,7 @@ import '../features/events/presentation/pages/home_page.dart';
 import '../features/events/domain/entities/event.dart';
 import '../features/organizer/presentation/pages/organizer_dashboard_page.dart';
 import '../features/organizer/presentation/pages/organizer_attendees_page.dart';
+import '../features/organizer/presentation/pages/organizer_reports_page.dart';
 import '../features/organizer/presentation/pages/organizer_event_editor_page.dart';
 import '../features/organizer/presentation/pages/organizer_sessions_page.dart';
 import '../features/program/presentation/pages/sessions_page.dart';
@@ -130,7 +131,11 @@ class SmartEventApp extends ConsumerWidget {
           );
         case AppRoutes.exportReports:
           return MaterialPageRoute<void>(
-            builder: (_) => const ExportReportsPage(),
+            builder: (_) => OrganizerReportsPage(
+              initialEventId: settings.arguments is String
+                  ? settings.arguments as String
+                  : null,
+            ),
           );
         case AppRoutes.settings:
           return MaterialPageRoute<void>(builder: (_) => const SettingsPage());

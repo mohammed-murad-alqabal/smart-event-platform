@@ -5,6 +5,7 @@ import '../../../../app/app_providers.dart';
 import '../../../../app/app_theme.dart';
 import '../../../../app/router/app_routes.dart';
 import 'organizer_attendees_page.dart';
+import 'organizer_reports_page.dart';
 import '../../../../shared/widgets/ui_components.dart';
 
 class OrganizerDashboardPage extends ConsumerStatefulWidget {
@@ -38,11 +39,7 @@ class _OrganizerDashboardPageState
               0 => const _DashboardContent(),
               1 => const _OrganizerEvents(),
               2 => const OrganizerAttendeesPage(),
-              3 => const EmptyStateView(
-                title: 'التقارير المحلية',
-                message: 'يمكنك إنشاء تقارير بعد توفر بيانات الحضور.',
-                icon: Icons.bar_chart_outlined,
-              ),
+              3 => const OrganizerReportsPage(),
               _ => const _SettingsContent(),
             },
           ),
