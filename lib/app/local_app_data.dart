@@ -20,6 +20,7 @@ import '../features/ratings/data/models/session_rating_model.dart';
 import '../features/ratings/data/repositories/session_rating_repository_impl.dart';
 import '../features/ratings/domain/session_rating_failure.dart';
 import '../features/recommendations/domain/recommendation_engine.dart';
+import '../features/organizer/domain/organizer_management_service.dart';
 import '../features/tickets/data/models/ticket_model.dart';
 import '../features/tickets/data/repositories/ticket_repository_impl.dart';
 
@@ -32,7 +33,8 @@ final class LocalAppData {
       sessions = SessionRepositoryImpl(database),
       contacts = BusinessContactRepositoryImpl(database),
       attendance = AttendanceRepositoryImpl(database),
-      ratings = SessionRatingRepositoryImpl(database);
+      ratings = SessionRatingRepositoryImpl(database),
+      organizerManagement = OrganizerManagementService(database);
   final LocalDatabase database;
   final AuthRepositoryImpl auth;
   final EventRepositoryImpl events;
@@ -42,6 +44,7 @@ final class LocalAppData {
   final BusinessContactRepositoryImpl contacts;
   final AttendanceRepositoryImpl attendance;
   final SessionRatingRepositoryImpl ratings;
+  final OrganizerManagementService organizerManagement;
 
   Future<User?> findUserById(String userId) async {
     final row = await database.findById(DatabaseConstants.users, userId);

@@ -3,10 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/app_providers.dart';
 import '../../../../app/app_theme.dart';
+import '../../../../app/router/app_routes.dart';
 import '../../../../shared/widgets/ui_components.dart';
 
 class OrganizerDashboardPage extends ConsumerStatefulWidget {
   const OrganizerDashboardPage({super.key});
+
   @override
   ConsumerState<OrganizerDashboardPage> createState() =>
       _OrganizerDashboardPageState();
@@ -15,6 +17,7 @@ class OrganizerDashboardPage extends ConsumerStatefulWidget {
 class _OrganizerDashboardPageState
     extends ConsumerState<OrganizerDashboardPage> {
   int index = 0;
+
   @override
   Widget build(BuildContext context) {
     final titles = [
@@ -48,6 +51,16 @@ class _OrganizerDashboardPageState
           ),
         ],
       ),
+      floatingActionButton: index == 1
+          ? FloatingActionButton.extended(
+              onPressed: () async {
+                await Navigator.pushNamed(context, AppRoutes.createEvent);
+                if (mounted) ref.invalidate(organizerEventsProvider);
+              },
+              icon: const Icon(Icons.add),
+              label: const Text('فعالية جديدة'),
+            )
+          : null,
       bottomNavigationBar: NavigationBar(
         selectedIndex: index,
         onDestinationSelected: (value) => setState(() => index = value),
@@ -81,14 +94,15 @@ class _OrganizerDashboardPageState
 
 class _DashboardContent extends ConsumerWidget {
   const _DashboardContent();
+
   @override
   Widget build(BuildContext context, WidgetRef ref) => ref
       .watch(organizerEventsProvider)
       .when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (_, __) => const EmptyStateView(
+        error: (error, _) => EmptyStateView(
           title: 'تعذر تحميل فعاليات المنظم',
-          message: 'حدث خطأ أثناء قراءة SQLite.',
+          message: _message(error),
           icon: Icons.error_outline,
         ),
         data: (events) => ListView(
@@ -141,14 +155,15 @@ class _DashboardContent extends ConsumerWidget {
 
 class _OrganizerEvents extends ConsumerWidget {
   const _OrganizerEvents();
+
   @override
   Widget build(BuildContext context, WidgetRef ref) => ref
       .watch(organizerEventsProvider)
       .when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (_, __) => const EmptyStateView(
+        error: (error, _) => EmptyStateView(
           title: 'تعذر تحميل الفعاليات',
-          message: 'حدث خطأ أثناء قراءة SQLite.',
+          message: _message(error),
           icon: Icons.error_outline,
         ),
         data: (events) => events.isEmpty
@@ -157,18 +172,91 @@ class _OrganizerEvents extends ConsumerWidget {
                 message: 'أضف فعالية جديدة لتظهر هنا.',
               )
             : ListView(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
                 children: events
                     .map(
                       (event) => Padding(
                         padding: const EdgeInsets.only(bottom: 12),
-                        child: EventCard(event: event),
+                        child: Card(
+                          child: Column(
+                            children: [
+                              EventCard(event: event),
+                              OverflowBar(
+                                children: [
+                                  TextButton.icon(
+                                    onPressed: () async {
+                                      await Navigator.pushNamed(
+                                        context,
+                                        AppRoutes.createEvent,
+                                        arguments: event,
+                                      );
+                                      ref.invalidate(organizerEventsProvider);
+                                    },
+                                    icon: const Icon(Icons.edit_outlined),
+                                    label: const Text('تعديل'),
+                                  ),
+                                  TextButton.icon(
+                                    onPressed: () => Navigator.pushNamed(
+                                      context,
+                                      AppRoutes.manageSessions,
+                                      arguments: event.id,
+                                    ),
+                                    icon: const Icon(Icons.schedule_outlined),
+                                    label: const Text('الجلسات'),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'حذف',
+                                    onPressed: () =>
+                                        _delete(context, ref, event.id),
+                                    icon: const Icon(Icons.delete_outline),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     )
                     .toList(),
               ),
       );
+
+  Future<void> _delete(
+    BuildContext context,
+    WidgetRef ref,
+    String eventId,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('حذف الفعالية؟'),
+        content: const Text('سيتم حذف الفعالية وجلساتها من التخزين المحلي.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('حذف'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await ref.read(organizerEventControllerProvider.notifier).delete(eventId);
+    if (!context.mounted) return;
+    final state = ref.read(organizerEventControllerProvider);
+    state.whenOrNull(
+      error: (error, _) =>
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(_message(error)))),
+    );
+  }
 }
+
+String _message(Object error) =>
+    error.toString().replaceFirst('Bad state: ', '');
 
 class _MetricCard extends StatelessWidget {
   const _MetricCard({
@@ -176,8 +264,10 @@ class _MetricCard extends StatelessWidget {
     required this.value,
     required this.icon,
   });
-  final String title, value;
+  final String title;
+  final String value;
   final IconData icon;
+
   @override
   Widget build(BuildContext context) => Card(
     child: Padding(
@@ -201,13 +291,14 @@ class _MetricCard extends StatelessWidget {
 
 class _SettingsContent extends StatelessWidget {
   const _SettingsContent();
+
   @override
   Widget build(BuildContext context) => ListView(
-    padding: EdgeInsets.all(16),
+    padding: const EdgeInsets.all(16),
     children: [
       Card(
         child: Column(
-          children: [
+          children: const [
             ListTile(
               leading: Icon(Icons.wifi_off),
               title: Text('الوضع المحلي'),
@@ -215,9 +306,9 @@ class _SettingsContent extends StatelessWidget {
             ),
             Divider(height: 1),
             ListTile(
-              leading: Icon(Icons.notifications_none),
-              title: Text('تنبيهات الجلسات'),
-              trailing: Switch(value: true, onChanged: null),
+              leading: Icon(Icons.security_outlined),
+              title: Text('الصلاحيات'),
+              subtitle: Text('تُفرض ملكية الفعالية على كل عمليات المنظم'),
             ),
           ],
         ),

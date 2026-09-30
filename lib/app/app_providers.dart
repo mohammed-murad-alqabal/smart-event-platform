@@ -55,8 +55,9 @@ class AuthController extends AsyncNotifier<User?> {
   }
 }
 
-final authControllerProvider =
-    AsyncNotifierProvider<AuthController, User?>(AuthController.new);
+final authControllerProvider = AsyncNotifierProvider<AuthController, User?>(
+  AuthController.new,
+);
 
 Future<User> requireCurrentUser(Ref ref) async {
   final user = await ref.watch(currentUserProvider.future);
@@ -71,22 +72,114 @@ final eventsProvider = FutureProvider<List<Event>>((ref) async {
 
 final organizerEventsProvider = FutureProvider<List<Event>>((ref) async {
   final user = await requireCurrentUser(ref);
-  if (user.role != AppRole.organizer.storageValue) return const [];
   final data = await ref.watch(localAppDataProvider.future);
-  return data.listEvents(organizerId: user.id);
+  return data.organizerManagement.listEvents(user);
 });
 
-final eventProvider = FutureProvider.family<Event?, String>((ref, eventId) async {
+final organizerSessionsProvider = FutureProvider.family<List<Session>, String>((
+  ref,
+  eventId,
+) async {
+  final user = await requireCurrentUser(ref);
+  final data = await ref.watch(localAppDataProvider.future);
+  return data.organizerManagement.listSessions(actor: user, eventId: eventId);
+});
+
+class OrganizerEventController extends AsyncNotifier<void> {
+  @override
+  Future<void> build() async {}
+
+  Future<void> save(Event event, {required bool update}) async {
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(() async {
+      final user = await requireCurrentUser(ref);
+      final data = await ref.read(localAppDataProvider.future);
+      if (update) {
+        await data.organizerManagement.updateEvent(actor: user, event: event);
+      } else {
+        await data.organizerManagement.createEvent(actor: user, event: event);
+      }
+      ref.invalidate(organizerEventsProvider);
+    });
+  }
+
+  Future<void> delete(String eventId) async {
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(() async {
+      final user = await requireCurrentUser(ref);
+      final data = await ref.read(localAppDataProvider.future);
+      await data.organizerManagement.deleteEvent(actor: user, eventId: eventId);
+      ref.invalidate(organizerEventsProvider);
+    });
+  }
+}
+
+final organizerEventControllerProvider =
+    AsyncNotifierProvider<OrganizerEventController, void>(
+      OrganizerEventController.new,
+    );
+
+class OrganizerSessionController extends AsyncNotifier<void> {
+  @override
+  Future<void> build() async {}
+
+  Future<void> save(Session session, {required bool update}) async {
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(() async {
+      final user = await requireCurrentUser(ref);
+      final data = await ref.read(localAppDataProvider.future);
+      if (update) {
+        await data.organizerManagement.updateSession(
+          actor: user,
+          session: session,
+        );
+      } else {
+        await data.organizerManagement.createSession(
+          actor: user,
+          session: session,
+        );
+      }
+      ref.invalidate(organizerSessionsProvider(session.eventId));
+    });
+  }
+
+  Future<void> delete({
+    required String eventId,
+    required String sessionId,
+  }) async {
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(() async {
+      final user = await requireCurrentUser(ref);
+      final data = await ref.read(localAppDataProvider.future);
+      await data.organizerManagement.deleteSession(
+        actor: user,
+        sessionId: sessionId,
+      );
+      ref.invalidate(organizerSessionsProvider(eventId));
+    });
+  }
+}
+
+final organizerSessionControllerProvider =
+    AsyncNotifierProvider<OrganizerSessionController, void>(
+      OrganizerSessionController.new,
+    );
+
+final eventProvider = FutureProvider.family<Event?, String>((
+  ref,
+  eventId,
+) async {
   final data = await ref.watch(localAppDataProvider.future);
   return data.events.findById(eventId);
 });
 
-final sessionsProvider = FutureProvider.family<List<Session>, String>(
-  (ref, eventId) async {
-    final data = await ref.watch(localAppDataProvider.future);
-    return data.listSessions(eventId);
-  },
-);
+final sessionsProvider = FutureProvider.family<List<Session>, String>((
+  ref,
+  eventId,
+) async {
+  final data = await ref.watch(localAppDataProvider.future);
+  return data.listSessions(eventId);
+});
 
 final recommendationsProvider = FutureProvider<List<Session>>((ref) async {
   final user = await requireCurrentUser(ref);
@@ -100,12 +193,13 @@ final currentTicketProvider = FutureProvider<TicketModel?>((ref) async {
   return data.currentTicket(user.id);
 });
 
-final ticketEventProvider = FutureProvider.family<Event?, TicketModel>(
-  (ref, ticket) async {
-    final data = await ref.watch(localAppDataProvider.future);
-    return data.eventForTicket(ticket);
-  },
-);
+final ticketEventProvider = FutureProvider.family<Event?, TicketModel>((
+  ref,
+  ticket,
+) async {
+  final data = await ref.watch(localAppDataProvider.future);
+  return data.eventForTicket(ticket);
+});
 
 class RegistrationController extends FamilyAsyncNotifier<TicketModel?, String> {
   late String _eventId;
@@ -171,7 +265,11 @@ class RateSessionController extends AsyncNotifier<void> {
     try {
       final user = await requireCurrentUser(ref);
       final data = await ref.read(localAppDataProvider.future);
-      await data.rateSession(userId: user.id, sessionId: sessionId, stars: stars);
+      await data.rateSession(
+        userId: user.id,
+        sessionId: sessionId,
+        stars: stars,
+      );
       ref.invalidate(recommendationsProvider);
       state = const AsyncData(null);
     } catch (error, stackTrace) {

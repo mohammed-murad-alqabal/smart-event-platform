@@ -1,0 +1,164 @@
+import 'package:flutter_test/flutter_test.dart';
+
+import '../../../lib/features/auth/domain/entities/user.dart';
+import '../../../lib/features/events/data/models/event_model.dart';
+import '../../../lib/features/events/domain/entities/event.dart';
+import '../../../lib/features/organizer/domain/organizer_management_service.dart';
+import '../../../lib/features/program/domain/entities/session.dart';
+import '../../helpers/database_test_support.dart';
+
+void main() {
+  final organizer = User(
+    id: 'organizer-1',
+    name: 'منظم',
+    email: 'organizer-1@example.test',
+    role: 'organizer',
+    createdAt: DateTime.utc(2026, 1, 1),
+  );
+  final participant = User(
+    id: 'participant-1',
+    name: 'مشارك',
+    email: 'participant-1@example.test',
+    role: 'participant',
+    createdAt: DateTime.utc(2026, 1, 1),
+  );
+
+  Future<OrganizerManagementService> openService() async {
+    final database = await openTestDatabase();
+    await database.insert(
+      'users',
+      userValues(id: organizer.id, role: organizer.role),
+    );
+    await database.insert('users', userValues(id: participant.id));
+    return OrganizerManagementService(database);
+  }
+
+  Event event({
+    String id = 'event-owned',
+    String organizerId = 'organizer-1',
+  }) => EventModel(
+    id: id,
+    organizerId: organizerId,
+    title: 'فعالية المنظم',
+    description: 'وصف',
+    startsAt: DateTime.utc(2026, 5, 1, 9),
+    endsAt: DateTime.utc(2026, 5, 1, 17),
+    registrationClosesAt: DateTime.utc(2026, 4, 30, 23),
+    location: 'قاعة الاختبار',
+    capacity: 100,
+    status: 'draft',
+    createdAt: DateTime.utc(2026, 1, 1),
+  );
+
+  test('ينشئ ويعدل ويحذف المنظم فعاليته فقط', () async {
+    final service = await openService();
+    await service.createEvent(actor: organizer, event: event());
+    expect((await service.listEvents(organizer)).single.title, 'فعالية المنظم');
+
+    final updated = event().copyWithTitle('فعالية محدثة');
+    await service.updateEvent(actor: organizer, event: updated);
+    expect((await service.listEvents(organizer)).single.title, 'فعالية محدثة');
+
+    await service.deleteEvent(actor: organizer, eventId: updated.id);
+    expect(await service.listEvents(organizer), isEmpty);
+  });
+
+  test('يرفض المشارك ومالك آخر الوصول إلى فعالية المنظم', () async {
+    final service = await openService();
+    await service.createEvent(actor: organizer, event: event());
+
+    expect(
+      () => service.listEvents(participant),
+      throwsA(isA<OrganizerCrudFailure>()),
+    );
+    expect(
+      () => service.updateEvent(
+        actor: organizer,
+        event: event(organizerId: 'participant-1'),
+      ),
+      throwsA(isA<OrganizerCrudFailure>()),
+    );
+  });
+
+  test('يتحقق من وقوع الجلسة داخل فترة الفعالية', () async {
+    final service = await openService();
+    await service.createEvent(actor: organizer, event: event());
+
+    final invalid = Session(
+      id: 'session-invalid',
+      eventId: 'event-owned',
+      title: 'جلسة خارجية',
+      description: '',
+      startsAt: DateTime.utc(2026, 4, 30, 9),
+      endsAt: DateTime.utc(2026, 4, 30, 10),
+    );
+    expect(
+      () => service.createSession(actor: organizer, session: invalid),
+      throwsA(isA<OrganizerCrudFailure>()),
+    );
+  });
+
+  test('ينشئ ويعدل ويحذف جلسة ضمن فعالية مملوكة', () async {
+    final service = await openService();
+    await service.createEvent(actor: organizer, event: event());
+    final session = Session(
+      id: 'session-owned',
+      eventId: 'event-owned',
+      title: 'الجلسة الافتتاحية',
+      description: 'وصف الجلسة',
+      startsAt: DateTime.utc(2026, 5, 1, 10),
+      endsAt: DateTime.utc(2026, 5, 1, 11),
+      maxAttendees: 80,
+    );
+    await service.createSession(actor: organizer, session: session);
+    expect(
+      (await service.listSessions(
+        actor: organizer,
+        eventId: event().id,
+      )).single.title,
+      'الجلسة الافتتاحية',
+    );
+
+    final updated = Session(
+      id: session.id,
+      eventId: session.eventId,
+      title: 'جلسة محدثة',
+      description: session.description,
+      startsAt: session.startsAt,
+      endsAt: session.endsAt,
+      maxAttendees: session.maxAttendees,
+    );
+    await service.updateSession(actor: organizer, session: updated);
+    expect(
+      (await service.listSessions(
+        actor: organizer,
+        eventId: event().id,
+      )).single.title,
+      'جلسة محدثة',
+    );
+
+    await service.deleteSession(actor: organizer, sessionId: session.id);
+    expect(
+      await service.listSessions(actor: organizer, eventId: event().id),
+      isEmpty,
+    );
+  });
+}
+
+extension on Event {
+  Event copyWithTitle(String value) => Event(
+    id: id,
+    organizerId: organizerId,
+    title: value,
+    description: description,
+    startsAt: startsAt,
+    endsAt: endsAt,
+    registrationClosesAt: registrationClosesAt,
+    location: location,
+    latitude: latitude,
+    longitude: longitude,
+    capacity: capacity,
+    status: status,
+    createdAt: createdAt,
+  );
+}

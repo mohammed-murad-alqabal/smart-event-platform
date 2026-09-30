@@ -13,7 +13,10 @@ import '../features/contacts/presentation/pages/business_card_ocr_page.dart'
 import '../features/design/presentation/pages/design_reference_pages.dart';
 import '../features/events/presentation/pages/event_details_page.dart';
 import '../features/events/presentation/pages/home_page.dart';
+import '../features/events/domain/entities/event.dart';
 import '../features/organizer/presentation/pages/organizer_dashboard_page.dart';
+import '../features/organizer/presentation/pages/organizer_event_editor_page.dart';
+import '../features/organizer/presentation/pages/organizer_sessions_page.dart';
 import '../features/program/presentation/pages/sessions_page.dart';
 import '../features/tickets/presentation/pages/my_tickets_page.dart';
 
@@ -82,11 +85,19 @@ class SmartEventApp extends ConsumerWidget {
           return MaterialPageRoute<void>(builder: (_) => const ContactsPage());
         case AppRoutes.createEvent:
           return MaterialPageRoute<void>(
-            builder: (_) => const OrganizerCreateEventPage(),
+            builder: (_) => OrganizerEventEditorPage(
+              initial: settings.arguments is Event
+                  ? settings.arguments as Event
+                  : null,
+            ),
           );
         case AppRoutes.manageSessions:
           return MaterialPageRoute<void>(
-            builder: (_) => const ManageSessionsPage(),
+            builder: (_) => OrganizerSessionsPage(
+              eventId: settings.arguments is String
+                  ? settings.arguments as String
+                  : '',
+            ),
           );
         case AppRoutes.attendees:
           return MaterialPageRoute<void>(builder: (_) => const AttendeesPage());
