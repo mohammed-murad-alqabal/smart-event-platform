@@ -255,6 +255,12 @@ void main() {
     expect(attendees.single.name, 'مستخدم اختبار');
     expect(attendees.single.ticketStatus, 'issued');
     expect(attendees.single.hasAttended, isTrue);
+    final log = await service.listAttendanceLog(
+      actor: organizer,
+      eventId: 'event-owned',
+    );
+    expect(log, hasLength(1));
+    expect(log.single.sessionTitle, 'جلسة');
     expect(
       () => service.listAttendees(actor: organizer, eventId: 'event-other'),
       throwsA(isA<OrganizerCrudFailure>()),

@@ -127,6 +127,19 @@ final organizerEventReportProvider =
       return data.organizerReports.eventReport(actor: user, eventId: eventId);
     });
 
+final organizerAttendanceLogProvider =
+    FutureProvider.family<List<OrganizerAttendanceRecord>, String>((
+      ref,
+      eventId,
+    ) async {
+      final user = await requireCurrentUser(ref);
+      final data = await ref.watch(localAppDataProvider.future);
+      return data.organizerManagement.listAttendanceLog(
+        actor: user,
+        eventId: eventId,
+      );
+    });
+
 class OrganizerEventController extends AsyncNotifier<void> {
   @override
   Future<void> build() async {}

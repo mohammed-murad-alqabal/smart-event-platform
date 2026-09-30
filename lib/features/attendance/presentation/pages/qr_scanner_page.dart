@@ -7,18 +7,17 @@ import '../../../../shared/widgets/design_system.dart';
 import '../../data/services/qr_attendance_service.dart';
 
 final class QrScannerArguments {
-  const QrScannerArguments({required this.sessionId, required this.organizerId});
+  const QrScannerArguments({
+    required this.sessionId,
+    required this.organizerId,
+  });
 
   final String sessionId;
   final String organizerId;
 }
 
 class QrScannerPage extends StatefulWidget {
-  const QrScannerPage({
-    super.key,
-    this.sessionId,
-    this.organizerId,
-  });
+  const QrScannerPage({super.key, this.sessionId, this.organizerId});
   final String? sessionId;
   final String? organizerId;
   @override
@@ -178,6 +177,11 @@ class _ResultCard extends StatelessWidget {
         Text(value.eventTitle),
         Text(
           value.sessionTitle,
+          style: const TextStyle(color: AppColors.muted),
+        ),
+        Text('التذكرة: ${value.ticketId}'),
+        Text(
+          'تم التحقق: ${value.checkedInAt.hour.toString().padLeft(2, '0')}:${value.checkedInAt.minute.toString().padLeft(2, '0')}',
           style: const TextStyle(color: AppColors.muted),
         ),
       ],

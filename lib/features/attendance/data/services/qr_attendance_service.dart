@@ -45,10 +45,14 @@ final class QrCheckInResult {
     required this.userName,
     required this.eventTitle,
     required this.sessionTitle,
+    required this.ticketId,
+    required this.checkedInAt,
   });
   final String userName;
   final String eventTitle;
   final String sessionTitle;
+  final String ticketId;
+  final DateTime checkedInAt;
 }
 
 /// يتحقق من QR ويكتب الحضور داخل SQLite فقط؛ لا يعتمد على الشبكة.
@@ -105,6 +109,12 @@ final class QrAttendanceService {
         );
       if (registration['event_id'] != session['event_id'])
         throw const QrAttendanceFailure('التذكرة لا تخص هذه الفعالية.');
+      if (events.first['status'] == 'archived' ||
+          events.first['status'] == 'completed') {
+        throw const QrAttendanceFailure(
+          'لا يمكن تسجيل الحضور لفعالية منتهية أو مؤرشفة.',
+        );
+      }
       final existing = await tx.query(
         DatabaseConstants.attendance,
         where: 'ticket_id = ? AND session_id = ?',
@@ -123,19 +133,22 @@ final class QrAttendanceService {
       );
       if (users.isEmpty)
         throw const QrAttendanceFailure('المشارك المرتبط بالتذكرة غير موجود.');
+      final checkedInAt = DateTime.now().toUtc();
       await tx.insert(
         DatabaseConstants.attendance,
         AttendanceModel(
           id: 'attendance-${ticket['id']}-$sessionId',
           ticketId: ticket['id']! as String,
           sessionId: sessionId,
-          checkedInAt: DateTime.now().toUtc(),
+          checkedInAt: checkedInAt,
         ).toMap(),
       );
       return QrCheckInResult(
         userName: users.first['name']! as String,
         eventTitle: events.first['title']! as String,
         sessionTitle: session['title']! as String,
+        ticketId: ticket['id']! as String,
+        checkedInAt: checkedInAt,
       );
     });
   }

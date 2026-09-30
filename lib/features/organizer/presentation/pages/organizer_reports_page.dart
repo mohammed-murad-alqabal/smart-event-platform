@@ -165,6 +165,14 @@ class _ReportContent extends StatelessWidget {
         'التصدير المحلي ينسخ CSV إلى الحافظة، ويمكن لصقه في Excel أو Google Sheets.',
         style: TextStyle(color: AppColors.muted),
       ),
+      const SizedBox(height: 20),
+      Text(
+        'سجل الحضور التفصيلي',
+        style: Theme.of(context).textTheme.titleMedium
+            ?.copyWith(fontWeight: FontWeight.bold),
+      ),
+      const SizedBox(height: 8),
+      _AttendanceLog(eventId: report.eventId),
     ],
   );
 
@@ -178,6 +186,50 @@ class _ReportContent extends StatelessWidget {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(message)));
   }
+}
+
+class _AttendanceLog extends ConsumerWidget {
+  const _AttendanceLog({required this.eventId});
+
+  final String eventId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => ref
+      .watch(organizerAttendanceLogProvider(eventId))
+      .when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (error, _) => Text(
+          error.toString().replaceFirst('Bad state: ', ''),
+          style: const TextStyle(color: AppColors.danger),
+        ),
+        data: (records) => records.isEmpty
+            ? const Text(
+                'لا توجد عمليات حضور مسجلة بعد.',
+                style: TextStyle(color: AppColors.muted),
+              )
+            : Column(
+                children: records
+                    .map(
+                      (record) => Card(
+                        child: ListTile(
+                          leading: const Icon(
+                            Icons.check_circle,
+                            color: AppColors.success,
+                          ),
+                          title: Text(record.userName),
+                          subtitle: Text(
+                            '${record.sessionTitle}\n${record.email}',
+                          ),
+                          isThreeLine: true,
+                          trailing: Text(
+                            '${record.checkedInAt.hour.toString().padLeft(2, '0')}:${record.checkedInAt.minute.toString().padLeft(2, '0')}',
+                          ),
+                        ),
+                      ),
+                    )
+                    .toList(),
+              ),
+      );
 }
 
 class _Metric extends StatelessWidget {
