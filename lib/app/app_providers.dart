@@ -423,17 +423,30 @@ class SavedSessionController extends FamilyAsyncNotifier<bool, String> {
   @override
   Future<bool> build(String sessionId) async {
     _sessionId = sessionId;
-    return false;
+    final user = await requireCurrentUser(ref);
+    final data = await ref.watch(localAppDataProvider.future);
+    return data.isSessionSavedForUser(userId: user.id, sessionId: sessionId);
   }
 
-  Future<void> save() async {
+  Future<void> toggle() async {
     state = const AsyncLoading();
     state = await AsyncValue.guard(() async {
       final user = await requireCurrentUser(ref);
       final data = await ref.read(localAppDataProvider.future);
-      await data.saveSessionForUser(userId: user.id, sessionId: _sessionId);
+      final isSaved = await data.isSessionSavedForUser(
+        userId: user.id,
+        sessionId: _sessionId,
+      );
+      if (isSaved) {
+        await data.removeSavedSessionForUser(
+          userId: user.id,
+          sessionId: _sessionId,
+        );
+      } else {
+        await data.saveSessionForUser(userId: user.id, sessionId: _sessionId);
+      }
       ref.invalidate(recommendationsProvider);
-      return true;
+      return !isSaved;
     });
   }
 }

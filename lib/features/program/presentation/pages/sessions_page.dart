@@ -66,15 +66,16 @@ class SessionsPage extends ConsumerWidget {
                                 ),
                                 saved.when(
                                   data: (isSaved) => IconButton(
-                                    onPressed: isSaved
-                                        ? null
-                                        : () => ref
-                                              .read(
-                                                savedSessionControllerProvider(
-                                                  session.id,
-                                                ).notifier,
-                                              )
-                                              .save(),
+                                    tooltip: isSaved
+                                        ? 'إزالة من الجلسات المحفوظة'
+                                        : 'حفظ الجلسة',
+                                    onPressed: () => ref
+                                        .read(
+                                          savedSessionControllerProvider(
+                                            session.id,
+                                          ).notifier,
+                                        )
+                                        .toggle(),
                                     icon: Icon(
                                       isSaved
                                           ? Icons.bookmark
@@ -95,7 +96,7 @@ class SessionsPage extends ConsumerWidget {
                                             session.id,
                                           ).notifier,
                                         )
-                                        .save(),
+                                        .toggle(),
                                     icon: const Icon(Icons.refresh),
                                   ),
                                 ),

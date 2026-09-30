@@ -343,6 +343,28 @@ final class LocalAppData {
     'saved_at': DateTime.now().toUtc().toIso8601String(),
   }, conflictAlgorithm: ConflictAlgorithm.ignore);
 
+  Future<bool> isSessionSavedForUser({
+    required String userId,
+    required String sessionId,
+  }) async {
+    final rows = await database.query(
+      DatabaseConstants.savedSessions,
+      where: 'user_id = ? AND session_id = ?',
+      whereArgs: [userId, sessionId],
+      limit: 1,
+    );
+    return rows.isNotEmpty;
+  }
+
+  Future<void> removeSavedSessionForUser({
+    required String userId,
+    required String sessionId,
+  }) async => database.delete(
+    DatabaseConstants.savedSessions,
+    where: 'user_id = ? AND session_id = ?',
+    whereArgs: [userId, sessionId],
+  );
+
   Future<List<Session>> recommendationsForUser(String userId) async {
     final sessions = (await database.query(
       DatabaseConstants.sessions,
