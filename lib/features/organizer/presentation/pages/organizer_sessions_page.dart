@@ -14,7 +14,7 @@ class OrganizerSessionsPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) => Scaffold(
     appBar: AppBar(title: const Text('إدارة الجلسات')),
     floatingActionButton: FloatingActionButton.extended(
-      onPressed: () => _openEditor(context, ref),
+      onPressed: () => _openEditor(context, ref, eventId: eventId),
       icon: const Icon(Icons.add),
       label: const Text('جلسة جديدة'),
     ),
@@ -51,7 +51,12 @@ class OrganizerSessionsPage extends ConsumerWidget {
                         trailing: PopupMenuButton<String>(
                           onSelected: (value) async {
                             if (value == 'edit') {
-                              _openEditor(context, ref, initial: session);
+                              _openEditor(
+                                context,
+                                ref,
+                                eventId: eventId,
+                                initial: session,
+                              );
                             } else if (value == 'delete') {
                               await _delete(context, ref, session);
                             }
@@ -112,8 +117,11 @@ class OrganizerSessionsPage extends ConsumerWidget {
   static Future<void> _openEditor(
     BuildContext context,
     WidgetRef ref, {
+    required String eventId,
     Session? initial,
   }) async {
+    final rooms = await ref.read(organizerRoomsProvider(eventId).future);
+    final speakers = await ref.read(organizerSpeakersProvider(eventId).future);
     final title = TextEditingController(text: initial?.title ?? '');
     final description = TextEditingController(text: initial?.description ?? '');
     final startsAt = TextEditingController(text: _iso(initial?.startsAt));
@@ -122,6 +130,8 @@ class OrganizerSessionsPage extends ConsumerWidget {
       text: initial?.maxAttendees?.toString() ?? '',
     );
     final formKey = GlobalKey<FormState>();
+    String? roomId = initial?.roomId;
+    String? speakerId = initial?.speakerId;
     final result = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -158,6 +168,49 @@ class OrganizerSessionsPage extends ConsumerWidget {
                     labelText: 'الحد الأقصى (اختياري)',
                   ),
                 ),
+                DropdownButtonFormField<String?>(
+                  initialValue: rooms.any((room) => room.id == roomId)
+                      ? roomId
+                      : null,
+                  decoration: const InputDecoration(
+                    labelText: 'القاعة (اختياري)',
+                  ),
+                  items: [
+                    const DropdownMenuItem<String?>(
+                      value: null,
+                      child: Text('بدون قاعة'),
+                    ),
+                    ...rooms.map(
+                      (room) => DropdownMenuItem<String?>(
+                        value: room.id,
+                        child: Text('${room.name} (${room.capacity})'),
+                      ),
+                    ),
+                  ],
+                  onChanged: (value) => roomId = value,
+                ),
+                DropdownButtonFormField<String?>(
+                  initialValue:
+                      speakers.any((speaker) => speaker.id == speakerId)
+                      ? speakerId
+                      : null,
+                  decoration: const InputDecoration(
+                    labelText: 'المتحدث (اختياري)',
+                  ),
+                  items: [
+                    const DropdownMenuItem<String?>(
+                      value: null,
+                      child: Text('بدون متحدث'),
+                    ),
+                    ...speakers.map(
+                      (speaker) => DropdownMenuItem<String?>(
+                        value: speaker.id,
+                        child: Text(speaker.name),
+                      ),
+                    ),
+                  ],
+                  onChanged: (value) => speakerId = value,
+                ),
               ],
             ),
           ),
@@ -184,7 +237,9 @@ class OrganizerSessionsPage extends ConsumerWidget {
                 id:
                     initial?.id ??
                     'session-${DateTime.now().microsecondsSinceEpoch}',
-                eventId: eventIdFor(initial, context),
+                eventId: eventId,
+                roomId: roomId,
+                speakerId: speakerId,
                 title: title.text.trim(),
                 description: description.text.trim(),
                 startsAt: start,
@@ -208,21 +263,8 @@ class OrganizerSessionsPage extends ConsumerWidget {
     startsAt.dispose();
     endsAt.dispose();
     maxAttendees.dispose();
-    if (result == true)
-      ref.invalidate(organizerSessionsProvider(eventIdFromContext(context)));
+    if (result == true) ref.invalidate(organizerSessionsProvider(eventId));
   }
 
   static String _iso(DateTime? value) => value?.toUtc().toIso8601String() ?? '';
-
-  // The page owns the event id; existing sessions already carry it.
-  static String eventIdFor(Session? initial, BuildContext context) =>
-      initial?.eventId ??
-      (context
-              .findAncestorWidgetOfExactType<OrganizerSessionsPage>()
-              ?.eventId ??
-          '');
-
-  static String eventIdFromContext(BuildContext context) =>
-      context.findAncestorWidgetOfExactType<OrganizerSessionsPage>()?.eventId ??
-      '';
 }

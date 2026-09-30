@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/security/secure_session.dart';
 import '../features/auth/domain/entities/user.dart';
 import '../features/events/domain/entities/event.dart';
+import '../features/program/domain/entities/room.dart';
 import '../features/program/domain/entities/session.dart';
+import '../features/program/domain/entities/speaker.dart';
 import '../features/tickets/data/models/ticket_model.dart';
 import 'app_models.dart';
 import 'local_app_data.dart';
@@ -83,6 +85,24 @@ final organizerSessionsProvider = FutureProvider.family<List<Session>, String>((
   final user = await requireCurrentUser(ref);
   final data = await ref.watch(localAppDataProvider.future);
   return data.organizerManagement.listSessions(actor: user, eventId: eventId);
+});
+
+final organizerRoomsProvider = FutureProvider.family<List<Room>, String>((
+  ref,
+  eventId,
+) async {
+  final user = await requireCurrentUser(ref);
+  final data = await ref.watch(localAppDataProvider.future);
+  return data.organizerManagement.listRooms(actor: user, eventId: eventId);
+});
+
+final organizerSpeakersProvider = FutureProvider.family<List<Speaker>, String>((
+  ref,
+  eventId,
+) async {
+  final user = await requireCurrentUser(ref);
+  final data = await ref.watch(localAppDataProvider.future);
+  return data.organizerManagement.listSpeakers(actor: user, eventId: eventId);
 });
 
 class OrganizerEventController extends AsyncNotifier<void> {

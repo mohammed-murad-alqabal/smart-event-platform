@@ -5,6 +5,10 @@ import '../../events/data/models/event_model.dart';
 import '../../events/domain/entities/event.dart';
 import '../../program/data/models/session_model.dart';
 import '../../program/domain/entities/session.dart';
+import '../../program/data/models/room_model.dart';
+import '../../program/data/models/speaker_model.dart';
+import '../../program/domain/entities/room.dart';
+import '../../program/domain/entities/speaker.dart';
 
 final class OrganizerCrudFailure implements Exception {
   const OrganizerCrudFailure(this.message);
@@ -149,6 +153,121 @@ final class OrganizerManagementService {
     );
   }
 
+  Future<List<Room>> listRooms({
+    required User actor,
+    required String eventId,
+  }) async {
+    _requireOrganizer(actor);
+    await _requireOwnedEvent(actor, eventId);
+    final rows = await database.query(
+      DatabaseConstants.rooms,
+      where: 'event_id = ?',
+      whereArgs: [eventId],
+      orderBy: 'name ASC',
+    );
+    return rows.map(RoomModel.fromMap).toList();
+  }
+
+  Future<Room> createRoom({required User actor, required Room room}) async {
+    _requireOrganizer(actor);
+    await _requireOwnedEvent(actor, room.eventId);
+    _validateRoom(room);
+    await database.insert(
+      DatabaseConstants.rooms,
+      RoomModel.fromEntity(room).toMap(),
+    );
+    return room;
+  }
+
+  Future<Room> updateRoom({required User actor, required Room room}) async {
+    _requireOrganizer(actor);
+    await _requireOwnedEvent(actor, room.eventId);
+    _validateRoom(room);
+    final changed = await database.update(
+      DatabaseConstants.rooms,
+      RoomModel.fromEntity(room).toMap(),
+      where: 'id = ? AND event_id = ?',
+      whereArgs: [room.id, room.eventId],
+    );
+    if (changed == 0)
+      throw const OrganizerCrudFailure('القاعة غير موجودة ضمن فعاليتك.');
+    return room;
+  }
+
+  Future<void> deleteRoom({required User actor, required String roomId}) async {
+    _requireOrganizer(actor);
+    final row = await database.findById(DatabaseConstants.rooms, roomId);
+    if (row == null) throw const OrganizerCrudFailure('القاعة غير موجودة.');
+    await _requireOwnedEvent(actor, row['event_id']! as String);
+    await database.delete(
+      DatabaseConstants.rooms,
+      where: 'id = ?',
+      whereArgs: [roomId],
+    );
+  }
+
+  Future<List<Speaker>> listSpeakers({
+    required User actor,
+    required String eventId,
+  }) async {
+    _requireOrganizer(actor);
+    await _requireOwnedEvent(actor, eventId);
+    final rows = await database.query(
+      DatabaseConstants.speakers,
+      where: 'event_id = ?',
+      whereArgs: [eventId],
+      orderBy: 'name ASC',
+    );
+    return rows.map(SpeakerModel.fromMap).toList();
+  }
+
+  Future<Speaker> createSpeaker({
+    required User actor,
+    required Speaker speaker,
+  }) async {
+    _requireOrganizer(actor);
+    await _requireOwnedEvent(actor, speaker.eventId);
+    _validateSpeaker(speaker);
+    await database.insert(
+      DatabaseConstants.speakers,
+      SpeakerModel.fromEntity(speaker).toMap(),
+    );
+    return speaker;
+  }
+
+  Future<Speaker> updateSpeaker({
+    required User actor,
+    required Speaker speaker,
+  }) async {
+    _requireOrganizer(actor);
+    await _requireOwnedEvent(actor, speaker.eventId);
+    _validateSpeaker(speaker);
+    final changed = await database.update(
+      DatabaseConstants.speakers,
+      SpeakerModel.fromEntity(speaker).toMap(),
+      where: 'id = ? AND event_id = ?',
+      whereArgs: [speaker.id, speaker.eventId],
+    );
+    if (changed == 0)
+      throw const OrganizerCrudFailure('المتحدث غير موجود ضمن فعاليتك.');
+    return speaker;
+  }
+
+  Future<void> deleteSpeaker({
+    required User actor,
+    required String speakerId,
+  }) async {
+    _requireOrganizer(actor);
+    final row = await database.findById(DatabaseConstants.speakers, speakerId);
+    if (row == null) throw const OrganizerCrudFailure('المتحدث غير موجود.');
+    await _requireOwnedEvent(actor, row['event_id']! as String);
+    await database.delete(
+      DatabaseConstants.speakers,
+      where: 'id = ?',
+      whereArgs: [speakerId],
+    );
+  }
+
   void _requireOrganizer(User actor) {
     if (actor.role != 'organizer') {
       throw const OrganizerCrudFailure('هذه العملية متاحة للمنظم فقط.');
@@ -229,6 +348,21 @@ final class OrganizerManagementService {
       if (speakers.isEmpty) {
         throw const OrganizerCrudFailure('المتحدث لا يتبع هذه الفعالية.');
       }
+    }
+  }
+
+  void _validateRoom(Room room) {
+    if (room.name.trim().isEmpty) {
+      throw const OrganizerCrudFailure('اسم القاعة مطلوب.');
+    }
+    if (room.capacity <= 0) {
+      throw const OrganizerCrudFailure('سعة القاعة يجب أن تكون أكبر من صفر.');
+    }
+  }
+
+  void _validateSpeaker(Speaker speaker) {
+    if (speaker.name.trim().isEmpty) {
+      throw const OrganizerCrudFailure('اسم المتحدث مطلوب.');
     }
   }
 }

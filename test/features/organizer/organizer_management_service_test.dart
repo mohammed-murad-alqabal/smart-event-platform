@@ -5,6 +5,8 @@ import '../../../lib/features/events/data/models/event_model.dart';
 import '../../../lib/features/events/domain/entities/event.dart';
 import '../../../lib/features/organizer/domain/organizer_management_service.dart';
 import '../../../lib/features/program/domain/entities/session.dart';
+import '../../../lib/features/program/domain/entities/room.dart';
+import '../../../lib/features/program/domain/entities/speaker.dart';
 import '../../helpers/database_test_support.dart';
 
 void main() {
@@ -140,6 +142,69 @@ void main() {
     await service.deleteSession(actor: organizer, sessionId: session.id);
     expect(
       await service.listSessions(actor: organizer, eventId: event().id),
+      isEmpty,
+    );
+  });
+
+  test('يدير القاعات والمتحدثين ويتحقق من تبعيتهما للفعالية', () async {
+    final service = await openService();
+    await service.createEvent(actor: organizer, event: event());
+    final room = Room(
+      id: 'room-owned',
+      eventId: 'event-owned',
+      name: 'القاعة الرئيسية',
+      capacity: 100,
+    );
+    final speaker = Speaker(
+      id: 'speaker-owned',
+      eventId: 'event-owned',
+      name: 'متحدث الاختبار',
+      bio: 'نبذة',
+    );
+    await service.createRoom(actor: organizer, room: room);
+    await service.createSpeaker(actor: organizer, speaker: speaker);
+    expect(
+      (await service.listRooms(
+        actor: organizer,
+        eventId: 'event-owned',
+      )).single.name,
+      'القاعة الرئيسية',
+    );
+    expect(
+      (await service.listSpeakers(
+        actor: organizer,
+        eventId: 'event-owned',
+      )).single.name,
+      'متحدث الاختبار',
+    );
+
+    final session = Session(
+      id: 'session-with-resources',
+      eventId: 'event-owned',
+      roomId: room.id,
+      speakerId: speaker.id,
+      title: 'جلسة مرتبطة',
+      description: '',
+      startsAt: DateTime.utc(2026, 5, 1, 10),
+      endsAt: DateTime.utc(2026, 5, 1, 11),
+    );
+    await service.createSession(actor: organizer, session: session);
+    expect(
+      (await service.listSessions(
+        actor: organizer,
+        eventId: 'event-owned',
+      )).single.roomId,
+      room.id,
+    );
+
+    await service.deleteRoom(actor: organizer, roomId: room.id);
+    await service.deleteSpeaker(actor: organizer, speakerId: speaker.id);
+    expect(
+      await service.listRooms(actor: organizer, eventId: 'event-owned'),
+      isEmpty,
+    );
+    expect(
+      await service.listSpeakers(actor: organizer, eventId: 'event-owned'),
       isEmpty,
     );
   });
