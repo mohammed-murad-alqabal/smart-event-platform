@@ -43,7 +43,9 @@ class AuthController extends AsyncNotifier<User?> {
       return user;
     });
     if (state.hasError) throw state.error!;
-    return state.requireValue;
+    final user = state.requireValue;
+    if (user == null) throw StateError('تعذر إنشاء الجلسة المحلية.');
+    return user;
   }
 
   Future<void> signOut() async {
