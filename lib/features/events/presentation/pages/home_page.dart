@@ -126,10 +126,10 @@ class _HomeContent extends ConsumerWidget {
       );
 }
 
-class _ProfileContent extends StatelessWidget {
+class _ProfileContent extends ConsumerWidget {
   const _ProfileContent();
   @override
-  Widget build(BuildContext context) => ListView(
+  Widget build(BuildContext context, WidgetRef ref) => ListView(
     padding: const EdgeInsets.all(16),
     children: [
       const CircleAvatar(
@@ -160,10 +160,14 @@ class _ProfileContent extends StatelessWidget {
               onTap: () => Navigator.pushNamed(context, AppRoutes.myTicket),
             ),
             const Divider(height: 1),
-            const ListTile(
-              leading: Icon(Icons.settings_outlined),
-              title: Text('الإعدادات'),
-              trailing: Icon(Icons.chevron_left),
+            SwitchListTile(
+              secondary: const Icon(Icons.notifications_outlined),
+              title: const Text('تذكيرات الفعاليات والجلسات'),
+              subtitle: const Text('تنبيه قبل الفعالية والجلسة تلقائياً'),
+              value: ref.watch(notificationsEnabledProvider),
+              onChanged: (enabled) =>
+                  ref.read(notificationsEnabledProvider.notifier).state =
+                      enabled,
             ),
           ],
         ),

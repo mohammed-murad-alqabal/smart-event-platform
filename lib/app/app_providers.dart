@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/notifications/local_notification_service.dart';
+import '../core/notifications/notification_plan.dart';
 import '../core/security/secure_session.dart';
 import '../features/auth/domain/entities/user.dart';
 import '../features/events/domain/entities/event.dart';
@@ -14,6 +16,12 @@ import 'local_app_data.dart';
 
 final secureSessionProvider = Provider<SecureSession>(
   (ref) => const FlutterSecureSession(),
+);
+
+final notificationsEnabledProvider = StateProvider<bool>((ref) => true);
+
+final localNotificationServiceProvider = Provider<LocalNotificationService>(
+  (ref) => LocalNotificationService.instance,
 );
 
 final localAppDataProvider = FutureProvider<LocalAppData>((ref) async {
@@ -291,6 +299,17 @@ class RegistrationController extends FamilyAsyncNotifier<TicketModel?, String> {
         eventId: _eventId,
         userId: user.id,
       );
+      if (ref.read(notificationsEnabledProvider)) {
+        final event = await data.events.findById(_eventId);
+        if (event != null) {
+          final sessions = await data.sessions.listByEvent(_eventId);
+          await ref
+              .read(localNotificationServiceProvider)
+              .schedule(
+                NotificationPlan.forEvent(event: event, sessions: sessions),
+              );
+        }
+      }
       ref.invalidate(currentTicketProvider);
       ref.invalidate(currentTicketsProvider);
       ref.invalidate(registrationControllerProvider(_eventId));
@@ -304,6 +323,10 @@ class RegistrationController extends FamilyAsyncNotifier<TicketModel?, String> {
       final user = await requireCurrentUser(ref);
       final data = await ref.read(localAppDataProvider.future);
       await data.cancelRegistration(eventId: _eventId, userId: user.id);
+      final sessions = await data.sessions.listByEvent(_eventId);
+      await ref
+          .read(localNotificationServiceProvider)
+          .cancelForEvent(NotificationPlan.idsForEvent(_eventId, sessions));
       ref.invalidate(currentTicketProvider);
       ref.invalidate(currentTicketsProvider);
       ref.invalidate(registrationControllerProvider(_eventId));
