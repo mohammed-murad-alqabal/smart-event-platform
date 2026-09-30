@@ -208,6 +208,57 @@ void main() {
       isEmpty,
     );
   });
+
+  test('يعرض مشاركي فعاليات المنظم مع حالة التذكرة والحضور فقط', () async {
+    final database = await openTestDatabase();
+    await database.insert(
+      'users',
+      userValues(id: organizer.id, role: organizer.role),
+    );
+    await database.insert('users', userValues(id: participant.id));
+    await database.insert(
+      'events',
+      eventValues(id: 'event-owned', organizerId: organizer.id),
+    );
+    await database.insert('sessions', {
+      'id': 'session-attendee',
+      'event_id': 'event-owned',
+      'title': 'جلسة',
+      'description': '',
+      'starts_at': '2026-05-01T10:00:00.000Z',
+      'ends_at': '2026-05-01T11:00:00.000Z',
+    });
+    await database.insert('registrations', {
+      'id': 'registration-attendee',
+      'event_id': 'event-owned',
+      'user_id': participant.id,
+      'created_at': '2026-04-01T09:00:00.000Z',
+    });
+    await database.insert('tickets', {
+      'id': 'ticket-attendee',
+      'registration_id': 'registration-attendee',
+      'qr_nonce': 'nonce-attendee',
+      'issued_at': '2026-04-01T09:00:00.000Z',
+      'status': 'issued',
+    });
+    await database.insert('attendance', {
+      'id': 'attendance-attendee',
+      'ticket_id': 'ticket-attendee',
+      'session_id': 'session-attendee',
+      'checked_in_at': '2026-05-01T10:05:00.000Z',
+    });
+
+    final service = OrganizerManagementService(database);
+    final attendees = await service.listAttendees(actor: organizer);
+    expect(attendees, hasLength(1));
+    expect(attendees.single.name, 'مستخدم اختبار');
+    expect(attendees.single.ticketStatus, 'issued');
+    expect(attendees.single.hasAttended, isTrue);
+    expect(
+      () => service.listAttendees(actor: organizer, eventId: 'event-other'),
+      throwsA(isA<OrganizerCrudFailure>()),
+    );
+  });
 }
 
 extension on Event {

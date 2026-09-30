@@ -19,6 +19,30 @@ final class OrganizerCrudFailure implements Exception {
   String toString() => message;
 }
 
+final class OrganizerAttendee {
+  const OrganizerAttendee({
+    required this.userId,
+    required this.name,
+    required this.email,
+    required this.eventId,
+    required this.eventTitle,
+    required this.registeredAt,
+    required this.ticketStatus,
+    required this.attendedSessions,
+  });
+
+  final String userId;
+  final String name;
+  final String email;
+  final String eventId;
+  final String eventTitle;
+  final DateTime registeredAt;
+  final String? ticketStatus;
+  final int attendedSessions;
+
+  bool get hasAttended => attendedSessions > 0;
+}
+
 /// حالات الاستخدام المحلية التي تسمح للمنظم بإدارة محتواه فقط.
 final class OrganizerManagementService {
   const OrganizerManagementService(this.database);
@@ -266,6 +290,67 @@ final class OrganizerManagementService {
       where: 'id = ?',
       whereArgs: [speakerId],
     );
+  }
+
+  Future<List<OrganizerAttendee>> listAttendees({
+    required User actor,
+    String? eventId,
+  }) async {
+    _requireOrganizer(actor);
+    final events = await listEvents(actor);
+    final selectedEvents = eventId == null
+        ? events
+        : events.where((event) => event.id == eventId).toList();
+    if (eventId != null && selectedEvents.isEmpty) {
+      throw const OrganizerCrudFailure(
+        'لا تملك صلاحية قراءة مشاركي هذه الفعالية.',
+      );
+    }
+    final attendees = <OrganizerAttendee>[];
+    for (final event in selectedEvents) {
+      final registrations = await database.query(
+        DatabaseConstants.registrations,
+        where: 'event_id = ?',
+        whereArgs: [event.id],
+        orderBy: 'created_at DESC',
+      );
+      for (final registration in registrations) {
+        final user = await database.findById(
+          DatabaseConstants.users,
+          registration['user_id']! as String,
+        );
+        if (user == null) continue;
+        final tickets = await database.query(
+          DatabaseConstants.tickets,
+          where: 'registration_id = ?',
+          whereArgs: [registration['id']],
+          limit: 1,
+        );
+        final ticket = tickets.isEmpty ? null : tickets.first;
+        var attendedSessions = 0;
+        if (ticket != null) {
+          final attendance = await database.query(
+            DatabaseConstants.attendance,
+            where: 'ticket_id = ?',
+            whereArgs: [ticket['id']],
+          );
+          attendedSessions = attendance.length;
+        }
+        attendees.add(
+          OrganizerAttendee(
+            userId: user['id']! as String,
+            name: user['name']! as String,
+            email: user['email']! as String,
+            eventId: event.id,
+            eventTitle: event.title,
+            registeredAt: DateTime.parse(registration['created_at']! as String),
+            ticketStatus: ticket?['status'] as String?,
+            attendedSessions: attendedSessions,
+          ),
+        );
+      }
+    }
+    return attendees;
   }
 
   void _requireOrganizer(User actor) {
