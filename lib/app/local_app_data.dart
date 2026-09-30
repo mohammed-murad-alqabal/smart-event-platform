@@ -4,6 +4,9 @@ import '../core/database/database_constants.dart';
 import '../core/database/local_database.dart';
 import '../core/database/sqflite_local_database.dart';
 import '../features/attendance/data/repositories/attendance_repository_impl.dart';
+import '../features/auth/data/repositories/auth_repository_impl.dart';
+import '../features/auth/data/models/user_model.dart';
+import '../features/auth/domain/entities/user.dart';
 import '../features/contacts/data/repositories/business_contact_repository_impl.dart';
 import '../features/events/data/models/event_model.dart';
 import '../features/events/data/models/registration_model.dart';
@@ -22,7 +25,8 @@ import '../features/tickets/data/repositories/ticket_repository_impl.dart';
 
 final class LocalAppData {
   LocalAppData._(this.database)
-    : events = EventRepositoryImpl(database),
+    : auth = AuthRepositoryImpl(database),
+      events = EventRepositoryImpl(database),
       registrations = RegistrationRepositoryImpl(database),
       tickets = TicketRepositoryImpl(database),
       sessions = SessionRepositoryImpl(database),
@@ -30,6 +34,7 @@ final class LocalAppData {
       attendance = AttendanceRepositoryImpl(database),
       ratings = SessionRatingRepositoryImpl(database);
   final LocalDatabase database;
+  final AuthRepositoryImpl auth;
   final EventRepositoryImpl events;
   final RegistrationRepositoryImpl registrations;
   final TicketRepositoryImpl tickets;
@@ -37,6 +42,13 @@ final class LocalAppData {
   final BusinessContactRepositoryImpl contacts;
   final AttendanceRepositoryImpl attendance;
   final SessionRatingRepositoryImpl ratings;
+
+  Future<User?> findUserById(String userId) async {
+    final row = await database.findById(DatabaseConstants.users, userId);
+    return row == null ? null : UserModel.fromMap(row);
+  }
+
+  Future<User?> findUserByEmail(String email) => auth.findByEmail(email.trim());
 
   static Future<LocalAppData> open() async {
     final data = LocalAppData._(SqfliteLocalDatabase());

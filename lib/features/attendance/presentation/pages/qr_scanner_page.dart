@@ -6,14 +6,21 @@ import '../../../../app/local_data_scope.dart';
 import '../../../../shared/widgets/design_system.dart';
 import '../../data/services/qr_attendance_service.dart';
 
+final class QrScannerArguments {
+  const QrScannerArguments({required this.sessionId, required this.organizerId});
+
+  final String sessionId;
+  final String organizerId;
+}
+
 class QrScannerPage extends StatefulWidget {
   const QrScannerPage({
     super.key,
-    this.sessionId = 'session-event-tech',
-    this.organizerId = 'organizer-demo',
+    this.sessionId,
+    this.organizerId,
   });
-  final String sessionId;
-  final String organizerId;
+  final String? sessionId;
+  final String? organizerId;
   @override
   State<QrScannerPage> createState() => _QrScannerPageState();
 }
@@ -34,6 +41,11 @@ class _QrScannerPageState extends State<QrScannerPage> {
     if (processing || capture.barcodes.isEmpty) return;
     final rawValue = capture.barcodes.first.rawValue;
     if (rawValue == null) return;
+    if (widget.sessionId == null || widget.organizerId == null) {
+      setState(() => errorMessage = 'اختر جلسة وفعالية قبل بدء تسجيل الحضور.');
+      await controller.stop();
+      return;
+    }
     setState(() {
       processing = true;
       errorMessage = null;
@@ -44,8 +56,8 @@ class _QrScannerPageState extends State<QrScannerPage> {
       final service = QrAttendanceService(LocalDataScope.of(context).database);
       final checkIn = await service.checkIn(
         rawValue: rawValue,
-        sessionId: widget.sessionId,
-        organizerId: widget.organizerId,
+        sessionId: widget.sessionId!,
+        organizerId: widget.organizerId!,
       );
       if (mounted) setState(() => result = checkIn);
     } on QrAttendanceFailure catch (error) {

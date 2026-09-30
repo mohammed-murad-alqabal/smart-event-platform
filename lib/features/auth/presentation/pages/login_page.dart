@@ -1,21 +1,24 @@
 import 'package:flutter/material.dart';
 
 import '../../../../app/app_models.dart';
+import '../../../../app/app_providers.dart';
 import '../../../../app/app_theme.dart';
 import '../../../../app/router/app_routes.dart';
+import '../../../../core/utils/input_validators.dart';
 
-class LoginPage extends StatefulWidget {
+class LoginPage extends ConsumerStatefulWidget {
   const LoginPage({super.key});
   @override
-  State<LoginPage> createState() => _LoginPageState();
+  ConsumerState<LoginPage> createState() => _LoginPageState();
 }
 
-class _LoginPageState extends State<LoginPage> {
+class _LoginPageState extends ConsumerState<LoginPage> {
   final emailController = TextEditingController(
     text: 'participant@example.test',
   );
   final passwordController = TextEditingController(text: 'password');
   AppRole selectedRole = AppRole.participant;
+  bool loading = false;
 
   @override
   void dispose() {
@@ -24,10 +27,35 @@ class _LoginPageState extends State<LoginPage> {
     super.dispose();
   }
 
-  void _continue() {
-    Navigator.of(context).pushReplacementNamed(
-      selectedRole == AppRole.organizer ? AppRoutes.organizer : AppRoutes.home,
-    );
+  Future<void> _continue() async {
+    final emailError = InputValidators.email(emailController.text);
+    final passwordError = InputValidators.password(passwordController.text);
+    if (emailError != null || passwordError != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(emailError ?? passwordError!)),
+      );
+      return;
+    }
+    setState(() => loading = true);
+    try {
+      final user = await ref.read(authControllerProvider.notifier).signIn(
+        email: emailController.text,
+        role: selectedRole,
+      );
+      if (!mounted) return;
+      Navigator.of(context).pushReplacementNamed(
+        user.role == AppRole.organizer.storageValue
+            ? AppRoutes.organizer
+            : AppRoutes.home,
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.toString().replaceFirst('Bad state: ', ''))),
+      );
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
   }
 
   @override
@@ -101,7 +129,7 @@ class _LoginPageState extends State<LoginPage> {
                 ),
                 const SizedBox(height: 20),
                 Text(
-                  'الدور التجريبي',
+                  'الدور المحلي',
                   style: Theme.of(context).textTheme.labelLarge,
                 ),
                 const SizedBox(height: 8),
@@ -118,9 +146,15 @@ class _LoginPageState extends State<LoginPage> {
                 ),
                 const SizedBox(height: 24),
                 ElevatedButton.icon(
-                  onPressed: _continue,
+                  onPressed: loading ? null : _continue,
                   icon: const Icon(Icons.arrow_back),
-                  label: const Text('متابعة'),
+                  label: loading
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('متابعة'),
                 ),
                 const SizedBox(height: 12),
                 TextButton(

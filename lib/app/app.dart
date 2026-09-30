@@ -91,8 +91,16 @@ class SmartEventApp extends ConsumerWidget {
         case AppRoutes.attendees:
           return MaterialPageRoute<void>(builder: (_) => const AttendeesPage());
         case AppRoutes.qrScanner:
+          final arguments = settings.arguments;
           return MaterialPageRoute<void>(
-            builder: (_) => const attendance_pages.QrScannerPage(),
+            builder: (_) => attendance_pages.QrScannerPage(
+              sessionId: arguments is attendance_pages.QrScannerArguments
+                  ? arguments.sessionId
+                  : null,
+              organizerId: arguments is attendance_pages.QrScannerArguments
+                  ? arguments.organizerId
+                  : null,
+            ),
           );
         case AppRoutes.attendanceLog:
           return MaterialPageRoute<void>(

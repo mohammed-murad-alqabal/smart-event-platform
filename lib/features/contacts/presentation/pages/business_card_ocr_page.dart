@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../../app/app_providers.dart';
@@ -8,13 +9,13 @@ import '../../../../shared/widgets/design_system.dart';
 import '../../data/models/business_contact_model.dart';
 import '../../data/services/business_card_ocr_service.dart';
 
-class BusinessCardOcrPage extends StatefulWidget {
+class BusinessCardOcrPage extends ConsumerStatefulWidget {
   const BusinessCardOcrPage({super.key});
   @override
-  State<BusinessCardOcrPage> createState() => _BusinessCardOcrPageState();
+  ConsumerState<BusinessCardOcrPage> createState() => _BusinessCardOcrPageState();
 }
 
-class _BusinessCardOcrPageState extends State<BusinessCardOcrPage> {
+class _BusinessCardOcrPageState extends ConsumerState<BusinessCardOcrPage> {
   final picker = ImagePicker();
   final ocr = BusinessCardOcrService();
   final name = TextEditingController();
@@ -67,10 +68,15 @@ class _BusinessCardOcrPageState extends State<BusinessCardOcrPage> {
       setState(() => errorMessage = 'اكتب اسم جهة الاتصال قبل الحفظ.');
       return;
     }
+    final user = await ref.read(currentUserProvider.future);
+    if (user == null) {
+      setState(() => errorMessage = 'انتهت الجلسة؛ سجّل الدخول ثم أعد المحاولة.');
+      return;
+    }
     final now = DateTime.now().toUtc();
     final contact = BusinessContactModel(
-      id: 'contact-$currentUserId-${now.microsecondsSinceEpoch}',
-      ownerId: currentUserId,
+      id: 'contact-${user.id}-${now.microsecondsSinceEpoch}',
+      ownerId: user.id,
       name: name.text.trim(),
       company: company.text.trim(),
       email: email.text.trim(),

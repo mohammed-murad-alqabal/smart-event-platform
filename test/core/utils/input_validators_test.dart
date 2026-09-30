@@ -16,5 +16,16 @@ void main() {
       expect(InputValidators.isRatingValid(0), isFalse);
       expect(InputValidators.isRatingValid(6), isFalse);
     });
+
+    test('تتحقق من البريد الإلكتروني', () {
+      expect(InputValidators.email('person@example.test'), isNull);
+      expect(InputValidators.email('invalid'), isNotNull);
+      expect(InputValidators.email(''), isNotNull);
+    });
+
+    test('ترفض كلمة المرور الفارغة', () {
+      expect(InputValidators.password(''), isNotNull);
+      expect(InputValidators.password('password'), isNull);
+    });
   });
 }

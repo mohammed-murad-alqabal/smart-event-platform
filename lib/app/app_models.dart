@@ -1,5 +1,9 @@
 enum AppRole { participant, organizer, admin }
 
+extension AppRoleParsing on AppRole {
+  String get storageValue => name;
+}
+
 extension AppRoleLabels on AppRole {
   String get label => switch (this) {
         AppRole.participant => 'مشارك',

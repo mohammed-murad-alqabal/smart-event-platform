@@ -1,57 +1,113 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'local_app_data.dart';
+import '../core/security/secure_session.dart';
+import '../features/auth/domain/entities/user.dart';
 import '../features/events/domain/entities/event.dart';
 import '../features/program/domain/entities/session.dart';
 import '../features/tickets/data/models/ticket_model.dart';
+import 'app_models.dart';
+import 'local_app_data.dart';
 
-const currentUserId = 'participant-demo';
+final secureSessionProvider = Provider<SecureSession>(
+  (ref) => const FlutterSecureSession(),
+);
 
 final localAppDataProvider = FutureProvider<LocalAppData>((ref) async {
   final data = await LocalAppData.open();
   ref.onDispose(() => data.database.close());
   return data;
 });
+
+final currentUserProvider = FutureProvider<User?>((ref) async {
+  final userId = await ref.watch(secureSessionProvider).readUserId();
+  if (userId == null || userId.isEmpty) return null;
+  final data = await ref.watch(localAppDataProvider.future);
+  return data.findUserById(userId);
+});
+
+class AuthController extends AsyncNotifier<User?> {
+  @override
+  Future<User?> build() => ref.watch(currentUserProvider.future);
+
+  Future<User> signIn({required String email, required AppRole role}) async {
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(() async {
+      final data = await ref.read(localAppDataProvider.future);
+      final user = await data.findUserByEmail(email);
+      if (user == null) throw StateError('لا يوجد مستخدم بهذا البريد محلياً.');
+      if (user.role != role.storageValue) {
+        throw StateError('الدور المختار لا يطابق دور هذا المستخدم.');
+      }
+      await ref.read(secureSessionProvider).saveUserId(user.id);
+      ref.invalidate(currentUserProvider);
+      return user;
+    });
+    if (state.hasError) throw state.error!;
+    return state.requireValue;
+  }
+
+  Future<void> signOut() async {
+    await ref.read(secureSessionProvider).clear();
+    ref.invalidate(currentUserProvider);
+    state = const AsyncData(null);
+  }
+}
+
+final authControllerProvider =
+    AsyncNotifierProvider<AuthController, User?>(AuthController.new);
+
+Future<User> requireCurrentUser(Ref ref) async {
+  final user = await ref.watch(currentUserProvider.future);
+  if (user == null) throw StateError('يجب تسجيل الدخول أولاً.');
+  return user;
+}
+
 final eventsProvider = FutureProvider<List<Event>>((ref) async {
   final data = await ref.watch(localAppDataProvider.future);
   return data.listEvents();
 });
+
 final organizerEventsProvider = FutureProvider<List<Event>>((ref) async {
+  final user = await requireCurrentUser(ref);
+  if (user.role != AppRole.organizer.storageValue) return const [];
   final data = await ref.watch(localAppDataProvider.future);
-  return data.listEvents(organizerId: 'organizer-demo');
+  return data.listEvents(organizerId: user.id);
 });
-final eventProvider = FutureProvider.family<Event?, String>((
-  ref,
-  eventId,
-) async {
+
+final eventProvider = FutureProvider.family<Event?, String>((ref, eventId) async {
   final data = await ref.watch(localAppDataProvider.future);
   return data.events.findById(eventId);
 });
-final sessionsProvider = FutureProvider.family<List<Session>, String>((
-  ref,
-  eventId,
-) async {
-  final data = await ref.watch(localAppDataProvider.future);
-  return data.listSessions(eventId);
-});
+
+final sessionsProvider = FutureProvider.family<List<Session>, String>(
+  (ref, eventId) async {
+    final data = await ref.watch(localAppDataProvider.future);
+    return data.listSessions(eventId);
+  },
+);
+
 final recommendationsProvider = FutureProvider<List<Session>>((ref) async {
+  final user = await requireCurrentUser(ref);
   final data = await ref.watch(localAppDataProvider.future);
-  return data.recommendationsForUser(currentUserId);
+  return data.recommendationsForUser(user.id);
 });
+
 final currentTicketProvider = FutureProvider<TicketModel?>((ref) async {
+  final user = await requireCurrentUser(ref);
   final data = await ref.watch(localAppDataProvider.future);
-  return data.currentTicket(currentUserId);
+  return data.currentTicket(user.id);
 });
-final ticketEventProvider = FutureProvider.family<Event?, TicketModel>((
-  ref,
-  ticket,
-) async {
-  final data = await ref.watch(localAppDataProvider.future);
-  return data.eventForTicket(ticket);
-});
+
+final ticketEventProvider = FutureProvider.family<Event?, TicketModel>(
+  (ref, ticket) async {
+    final data = await ref.watch(localAppDataProvider.future);
+    return data.eventForTicket(ticket);
+  },
+);
 
 class RegistrationController extends FamilyAsyncNotifier<TicketModel?, String> {
   late String _eventId;
+
   @override
   Future<TicketModel?> build(String eventId) async {
     _eventId = eventId;
@@ -61,10 +117,11 @@ class RegistrationController extends FamilyAsyncNotifier<TicketModel?, String> {
   Future<void> register() async {
     state = const AsyncLoading();
     state = await AsyncValue.guard(() async {
+      final user = await requireCurrentUser(ref);
       final data = await ref.read(localAppDataProvider.future);
       final ticket = await data.registerForEvent(
         eventId: _eventId,
-        userId: currentUserId,
+        userId: user.id,
       );
       ref.invalidate(currentTicketProvider);
       return ticket;
@@ -79,6 +136,7 @@ final registrationControllerProvider =
 
 class SavedSessionController extends FamilyAsyncNotifier<bool, String> {
   late String _sessionId;
+
   @override
   Future<bool> build(String sessionId) async {
     _sessionId = sessionId;
@@ -88,11 +146,9 @@ class SavedSessionController extends FamilyAsyncNotifier<bool, String> {
   Future<void> save() async {
     state = const AsyncLoading();
     state = await AsyncValue.guard(() async {
+      final user = await requireCurrentUser(ref);
       final data = await ref.read(localAppDataProvider.future);
-      await data.saveSessionForUser(
-        userId: currentUserId,
-        sessionId: _sessionId,
-      );
+      await data.saveSessionForUser(userId: user.id, sessionId: _sessionId);
       ref.invalidate(recommendationsProvider);
       return true;
     });
@@ -107,15 +163,13 @@ final savedSessionControllerProvider =
 class RateSessionController extends AsyncNotifier<void> {
   @override
   Future<void> build() async {}
+
   Future<void> rate({required String sessionId, required int stars}) async {
     state = const AsyncLoading();
     try {
+      final user = await requireCurrentUser(ref);
       final data = await ref.read(localAppDataProvider.future);
-      await data.rateSession(
-        userId: currentUserId,
-        sessionId: sessionId,
-        stars: stars,
-      );
+      await data.rateSession(userId: user.id, sessionId: sessionId, stars: stars);
       ref.invalidate(recommendationsProvider);
       state = const AsyncData(null);
     } catch (error, stackTrace) {
