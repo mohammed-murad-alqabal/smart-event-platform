@@ -104,19 +104,47 @@ class SessionsPage extends ConsumerWidget {
                             const SizedBox(height: 8),
                             Text(session.description),
                             const SizedBox(height: 10),
-                            Align(
-                              alignment: AlignmentDirectional.centerStart,
-                              child: OutlinedButton.icon(
-                                onPressed: () => showRateSessionDialog(
-                                  context,
-                                  ref,
-                                  sessionId: session.id,
-                                  sessionTitle: session.title,
+                            ref
+                                .watch(sessionRatingStatusProvider(session.id))
+                                .when(
+                                  loading: () => const Align(
+                                    alignment: AlignmentDirectional.centerStart,
+                                    child: LinearProgressIndicator(),
+                                  ),
+                                  error: (_, __) => const Text(
+                                    'تعذر قراءة حالة التقييم.',
+                                    style: TextStyle(color: AppColors.danger),
+                                  ),
+                                  data: (status) => status.rating != null
+                                      ? Row(
+                                          children: [
+                                            const Icon(
+                                              Icons.check_circle,
+                                              color: AppColors.success,
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Text(
+                                              'تم التقييم: ${status.rating!.stars}/5',
+                                            ),
+                                          ],
+                                        )
+                                      : OutlinedButton.icon(
+                                          onPressed: status.hasAttended
+                                              ? () => showRateSessionDialog(
+                                                  context,
+                                                  ref,
+                                                  sessionId: session.id,
+                                                  sessionTitle: session.title,
+                                                )
+                                              : null,
+                                          icon: const Icon(Icons.star_border),
+                                          label: Text(
+                                            status.hasAttended
+                                                ? 'تقييم الجلسة'
+                                                : 'التقييم بعد تسجيل الحضور',
+                                          ),
+                                        ),
                                 ),
-                                icon: const Icon(Icons.star_border),
-                                label: const Text('تقييم الجلسة'),
-                              ),
-                            ),
                           ],
                         ),
                       ),

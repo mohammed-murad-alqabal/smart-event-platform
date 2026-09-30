@@ -311,6 +311,13 @@ final sessionsProvider = FutureProvider.family<List<Session>, String>((
   return data.listSessions(eventId);
 });
 
+final sessionRatingStatusProvider =
+    FutureProvider.family<SessionRatingStatus, String>((ref, sessionId) async {
+      final user = await requireCurrentUser(ref);
+      final data = await ref.watch(localAppDataProvider.future);
+      return data.sessionRatingStatus(userId: user.id, sessionId: sessionId);
+    });
+
 final recommendationsProvider = FutureProvider<List<Session>>((ref) async {
   final user = await requireCurrentUser(ref);
   final data = await ref.watch(localAppDataProvider.future);
@@ -450,6 +457,7 @@ class RateSessionController extends AsyncNotifier<void> {
         sessionId: sessionId,
         stars: stars,
       );
+      ref.invalidate(sessionRatingStatusProvider(sessionId));
       ref.invalidate(recommendationsProvider);
       state = const AsyncData(null);
     } catch (error, stackTrace) {

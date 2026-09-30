@@ -37,6 +37,15 @@ final class ParticipantAttendanceRecord {
   final DateTime checkedInAt;
 }
 
+final class SessionRatingStatus {
+  const SessionRatingStatus({required this.hasAttended, this.rating});
+
+  final bool hasAttended;
+  final SessionRatingModel? rating;
+
+  bool get canRate => hasAttended && rating == null;
+}
+
 final class LocalAppData {
   LocalAppData._(this.database)
     : auth = AuthRepositoryImpl(database),
@@ -84,6 +93,46 @@ final class LocalAppData {
       events.list(organizerId: organizerId);
   Future<List<Session>> listSessions(String eventId) =>
       sessions.listByEvent(eventId);
+
+  Future<SessionRatingStatus> sessionRatingStatus({
+    required String userId,
+    required String sessionId,
+  }) async {
+    final rating = await ratings.findForUser(userId, sessionId);
+    final sessions = await database.query(
+      DatabaseConstants.sessions,
+      where: 'id = ?',
+      whereArgs: [sessionId],
+      limit: 1,
+    );
+    if (sessions.isEmpty) {
+      return SessionRatingStatus(hasAttended: false, rating: rating);
+    }
+    final registrations = await database.query(
+      DatabaseConstants.registrations,
+      where: 'event_id = ? AND user_id = ?',
+      whereArgs: [sessions.first['event_id'], userId],
+    );
+    for (final registration in registrations) {
+      final tickets = await database.query(
+        DatabaseConstants.tickets,
+        where: 'registration_id = ?',
+        whereArgs: [registration['id']],
+        limit: 1,
+      );
+      if (tickets.isEmpty) continue;
+      final attendance = await database.query(
+        DatabaseConstants.attendance,
+        where: 'ticket_id = ? AND session_id = ?',
+        whereArgs: [tickets.first['id'], sessionId],
+        limit: 1,
+      );
+      if (attendance.isNotEmpty) {
+        return SessionRatingStatus(hasAttended: true, rating: rating);
+      }
+    }
+    return SessionRatingStatus(hasAttended: false, rating: rating);
+  }
 
   Future<TicketModel?> currentTicket(String userId) async {
     final rows = await database.query(
