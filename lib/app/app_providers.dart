@@ -178,6 +178,13 @@ final organizerEventReportProvider =
       return data.organizerReports.eventReport(actor: user, eventId: eventId);
     });
 
+final organizerOperationalSummaryProvider =
+    FutureProvider<OrganizerOperationalSummary>((ref) async {
+      final user = await requireCurrentUser(ref);
+      final data = await ref.watch(localAppDataProvider.future);
+      return data.organizerReports.operationalSummary(actor: user);
+    });
+
 final organizerAttendanceLogProvider =
     FutureProvider.family<List<OrganizerAttendanceRecord>, String>((
       ref,

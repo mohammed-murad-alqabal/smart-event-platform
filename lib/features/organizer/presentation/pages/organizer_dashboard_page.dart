@@ -91,15 +91,15 @@ class _DashboardContent extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => ref
-      .watch(organizerEventsProvider)
+      .watch(organizerOperationalSummaryProvider)
       .when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (error, _) => EmptyStateView(
-          title: 'تعذر تحميل فعاليات المنظم',
+          title: 'تعذر تحميل ملخص التشغيل',
           message: _message(error),
           icon: Icons.error_outline,
         ),
-        data: (events) => ListView(
+        data: (summary) => ListView(
           padding: const EdgeInsets.all(16),
           children: [
             Text(
@@ -113,29 +113,79 @@ class _DashboardContent extends ConsumerWidget {
                 Expanded(
                   child: _MetricCard(
                     title: 'الفعاليات',
-                    value: '${events.length}',
+                    value: '${summary.totalEvents}',
                     icon: Icons.event_outlined,
                   ),
                 ),
                 const SizedBox(width: 10),
-                const Expanded(
+                Expanded(
                   child: _MetricCard(
-                    title: 'الحالة',
-                    value: 'محلي',
-                    icon: Icons.wifi_off,
+                    title: 'التسجيلات',
+                    value: '${summary.totalRegistrations}',
+                    icon: Icons.people_outline,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: _MetricCard(
+                    title: 'تسجيلات الحضور',
+                    value: '${summary.totalCheckIns}',
+                    icon: Icons.how_to_reg_outlined,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _MetricCard(
+                    title: 'القادمة',
+                    value: '${summary.upcomingEvents.length}',
+                    icon: Icons.schedule_outlined,
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 24),
             Text(
-              'فعالياتك',
+              'تنبيهات تشغيلية',
               style: Theme.of(context).textTheme.titleLarge
                   ?.copyWith(fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 12),
-            ...events
-                .take(2)
+            if (summary.lowCapacityEvents.isEmpty)
+              const Card(
+                child: ListTile(
+                  leading: Icon(
+                    Icons.check_circle_outline,
+                    color: AppColors.success,
+                  ),
+                  title: Text('لا توجد فعاليات تقترب من السعة القصوى'),
+                ),
+              )
+            else
+              ...summary.lowCapacityEvents.map(
+                (event) => Card(
+                  child: ListTile(
+                    leading: const Icon(
+                      Icons.warning_amber,
+                      color: AppColors.accent,
+                    ),
+                    title: Text('السعة تقترب من الامتلاء: ${event.title}'),
+                    subtitle: Text('السعة الكلية: ${event.capacity} مقعد'),
+                  ),
+                ),
+              ),
+            const SizedBox(height: 12),
+            Text(
+              'الفعاليات القادمة',
+              style: Theme.of(context).textTheme.titleLarge
+                  ?.copyWith(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 12),
+            ...summary.upcomingEvents
+                .take(3)
                 .map(
                   (event) => Padding(
                     padding: const EdgeInsets.only(bottom: 12),

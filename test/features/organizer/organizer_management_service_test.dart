@@ -302,6 +302,37 @@ void main() {
       throwsA(isA<OrganizerCrudFailure>()),
     );
   });
+
+  test('ينشئ ملخص التشغيل ويحدد الفعاليات القريبة من السعة', () async {
+    final database = await openTestDatabase();
+    await database.insert(
+      'users',
+      userValues(id: organizer.id, role: organizer.role),
+    );
+    await database.insert('users', userValues(id: participant.id));
+    await database.insert('events', {
+      ...eventValues(id: 'event-owned', organizerId: organizer.id),
+      'starts_at': '2026-06-01T10:00:00.000Z',
+      'capacity': 5,
+    });
+    await database.insert('registrations', {
+      'id': 'registration-ops',
+      'event_id': 'event-owned',
+      'user_id': participant.id,
+      'created_at': '2026-04-01T09:00:00.000Z',
+    });
+    final service = OrganizerReportService(
+      OrganizerManagementService(database),
+    );
+    final summary = await service.operationalSummary(
+      actor: organizer,
+      now: DateTime.utc(2026, 4, 1),
+    );
+    expect(summary.totalEvents, 1);
+    expect(summary.totalRegistrations, 1);
+    expect(summary.upcomingEvents, hasLength(1));
+    expect(summary.lowCapacityEvents, hasLength(1));
+  });
 }
 
 extension on Event {

@@ -1,4 +1,5 @@
 import '../../auth/domain/entities/user.dart';
+import '../../events/domain/entities/event.dart';
 import 'organizer_management_service.dart';
 
 final class OrganizerEventReport {
@@ -49,7 +50,7 @@ final class OrganizerEventReport {
 
   String summaryCsv() => [
     ['metric', 'value'].map(_escape).join(','),
-    ["event_title", eventTitle].map(_escape).join(','),
+    ['event_title', eventTitle].map(_escape).join(','),
     ['sessions', '$sessionCount'].map(_escape).join(','),
     ['registrations', '$registrationCount'].map(_escape).join(','),
     [
@@ -67,6 +68,22 @@ final class OrganizerEventReport {
     final escaped = value.replaceAll('"', '""');
     return '"$escaped"';
   }
+}
+
+final class OrganizerOperationalSummary {
+  const OrganizerOperationalSummary({
+    required this.totalEvents,
+    required this.upcomingEvents,
+    required this.totalRegistrations,
+    required this.totalCheckIns,
+    required this.lowCapacityEvents,
+  });
+
+  final int totalEvents;
+  final List<Event> upcomingEvents;
+  final int totalRegistrations;
+  final int totalCheckIns;
+  final List<Event> lowCapacityEvents;
 }
 
 final class OrganizerReportService {
@@ -107,6 +124,39 @@ final class OrganizerReportService {
           .length,
       attendanceCheckInCount: checkIns,
       attendees: attendees,
+    );
+  }
+
+  Future<OrganizerOperationalSummary> operationalSummary({
+    required User actor,
+    DateTime? now,
+  }) async {
+    final current = now ?? DateTime.now().toUtc();
+    final events = await management.listEvents(actor);
+    final attendees = await management.listAttendees(actor: actor);
+    final upcoming = events
+        .where(
+          (event) =>
+              event.startsAt.isAfter(current) && event.status == 'active',
+        )
+        .toList();
+    final registrationsByEvent = <String, int>{};
+    final checkIns = attendees.fold<int>(0, (total, attendee) {
+      registrationsByEvent[attendee.eventId] =
+          (registrationsByEvent[attendee.eventId] ?? 0) + 1;
+      return total + attendee.attendedSessions;
+    });
+    final lowCapacity = events.where((event) {
+      final registrations = registrationsByEvent[event.id] ?? 0;
+      final remaining = event.capacity - registrations;
+      return event.status == 'active' && remaining <= 5;
+    }).toList();
+    return OrganizerOperationalSummary(
+      totalEvents: events.length,
+      upcomingEvents: upcoming,
+      totalRegistrations: attendees.length,
+      totalCheckIns: checkIns,
+      lowCapacityEvents: lowCapacity,
     );
   }
 }
