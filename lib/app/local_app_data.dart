@@ -39,6 +39,9 @@ final class LocalAppData {
       organizerReports = OrganizerReportService(
         OrganizerManagementService(database),
       );
+
+  LocalAppData.testing(LocalDatabase database) : this._(database);
+
   final LocalDatabase database;
   final AuthRepositoryImpl auth;
   final EventRepositoryImpl events;
@@ -91,14 +94,33 @@ final class LocalAppData {
     return events.findById(registration['event_id']! as String);
   }
 
+  Future<List<TicketModel>> currentTickets(String userId) async {
+    final rows = await database.query(
+      DatabaseConstants.registrations,
+      where: 'user_id = ?',
+      whereArgs: [userId],
+      orderBy: 'created_at DESC',
+    );
+    final result = <TicketModel>[];
+    for (final row in rows) {
+      final ticket = await tickets.findByRegistration(row['id']! as String);
+      if (ticket != null) result.add(ticket);
+    }
+    return result;
+  }
+
   /// ينشئ التسجيل والتذكرة داخل معاملة واحدة حتى لا يبقى سجل نصف مكتمل.
   Future<TicketModel> registerForEvent({
     required String eventId,
     required String userId,
   }) async {
     final existing = await registrations.findForUser(eventId, userId);
-    if (existing != null)
-      return (await tickets.findByRegistration(existing.id))!;
+    final existingTicket = existing == null
+        ? null
+        : await tickets.findByRegistration(existing.id);
+    if (existingTicket != null && existingTicket.status != 'cancelled') {
+      return existingTicket;
+    }
     final now = DateTime.now().toUtc();
     return database.transaction((tx) async {
       final eventRows = await tx.query(
@@ -120,7 +142,9 @@ final class LocalAppData {
       final count =
           Sqflite.firstIntValue(
             await tx.rawQuery(
-              'SELECT COUNT(*) FROM ${DatabaseConstants.registrations} WHERE event_id = ?',
+              '''SELECT COUNT(*) FROM ${DatabaseConstants.registrations} r
+                 INNER JOIN ${DatabaseConstants.tickets} t ON t.registration_id = r.id
+                 WHERE r.event_id = ? AND t.status != 'cancelled' ''',
               [eventId],
             ),
           ) ??
@@ -133,7 +157,16 @@ final class LocalAppData {
         userId: userId,
         createdAt: now,
       );
-      await tx.insert(DatabaseConstants.registrations, registration.toMap());
+      if (existing != null) {
+        await tx.update(
+          DatabaseConstants.registrations,
+          {'created_at': now.toIso8601String()},
+          where: 'id = ?',
+          whereArgs: [existing.id],
+        );
+      } else {
+        await tx.insert(DatabaseConstants.registrations, registration.toMap());
+      }
       final ticket = TicketModel(
         id: 'ticket-${registration.id}',
         registrationId: registration.id,
@@ -141,8 +174,58 @@ final class LocalAppData {
         issuedAt: now,
         status: 'issued',
       );
-      await tx.insert(DatabaseConstants.tickets, ticket.toMap());
+      if (existingTicket != null) {
+        await tx.update(
+          DatabaseConstants.tickets,
+          {'issued_at': now.toIso8601String(), 'status': 'issued'},
+          where: 'id = ?',
+          whereArgs: [existingTicket.id],
+        );
+      } else {
+        await tx.insert(DatabaseConstants.tickets, ticket.toMap());
+      }
       return ticket;
+    });
+  }
+
+  Future<void> cancelRegistration({
+    required String eventId,
+    required String userId,
+  }) async {
+    await database.transaction((tx) async {
+      final registrations = await tx.query(
+        DatabaseConstants.registrations,
+        where: 'event_id = ? AND user_id = ?',
+        whereArgs: [eventId, userId],
+        limit: 1,
+      );
+      if (registrations.isEmpty) {
+        throw StateError('لا يوجد تسجيل لهذا المستخدم.');
+      }
+      final registrationId = registrations.first['id']! as String;
+      final ticketsRows = await tx.query(
+        DatabaseConstants.tickets,
+        where: 'registration_id = ?',
+        whereArgs: [registrationId],
+        limit: 1,
+      );
+      if (ticketsRows.isEmpty) throw StateError('التذكرة غير موجودة.');
+      final ticketId = ticketsRows.first['id']! as String;
+      final attendance = await tx.query(
+        DatabaseConstants.attendance,
+        where: 'ticket_id = ?',
+        whereArgs: [ticketId],
+        limit: 1,
+      );
+      if (attendance.isNotEmpty) {
+        throw StateError('لا يمكن إلغاء تسجيل تم استخدام تذكرته للحضور.');
+      }
+      await tx.update(
+        DatabaseConstants.tickets,
+        {'status': 'cancelled'},
+        where: 'id = ?',
+        whereArgs: [ticketId],
+      );
     });
   }
 

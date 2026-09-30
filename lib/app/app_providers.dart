@@ -248,6 +248,12 @@ final currentTicketProvider = FutureProvider<TicketModel?>((ref) async {
   return data.currentTicket(user.id);
 });
 
+final currentTicketsProvider = FutureProvider<List<TicketModel>>((ref) async {
+  final user = await requireCurrentUser(ref);
+  final data = await ref.watch(localAppDataProvider.future);
+  return data.currentTickets(user.id);
+});
+
 final ticketEventProvider = FutureProvider.family<Event?, TicketModel>((
   ref,
   ticket,
@@ -262,7 +268,11 @@ class RegistrationController extends FamilyAsyncNotifier<TicketModel?, String> {
   @override
   Future<TicketModel?> build(String eventId) async {
     _eventId = eventId;
-    return null;
+    final user = await requireCurrentUser(ref);
+    final data = await ref.watch(localAppDataProvider.future);
+    final registration = await data.registrations.findForUser(eventId, user.id);
+    if (registration == null) return null;
+    return data.tickets.findByRegistration(registration.id);
   }
 
   Future<void> register() async {
@@ -275,7 +285,22 @@ class RegistrationController extends FamilyAsyncNotifier<TicketModel?, String> {
         userId: user.id,
       );
       ref.invalidate(currentTicketProvider);
+      ref.invalidate(currentTicketsProvider);
+      ref.invalidate(registrationControllerProvider(_eventId));
       return ticket;
+    });
+  }
+
+  Future<void> cancel() async {
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(() async {
+      final user = await requireCurrentUser(ref);
+      final data = await ref.read(localAppDataProvider.future);
+      await data.cancelRegistration(eventId: _eventId, userId: user.id);
+      ref.invalidate(currentTicketProvider);
+      ref.invalidate(currentTicketsProvider);
+      ref.invalidate(registrationControllerProvider(_eventId));
+      return null;
     });
   }
 }

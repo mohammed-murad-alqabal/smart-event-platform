@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../lib/core/database/database_constants.dart';
+import '../../../lib/app/local_app_data.dart';
 import '../../../lib/features/attendance/data/repositories/attendance_repository_impl.dart';
 import '../../../lib/features/attendance/data/models/attendance_model.dart';
 import '../../../lib/features/events/data/repositories/registration_repository_impl.dart';
@@ -16,22 +17,132 @@ void main() {
     await database.insert(DatabaseConstants.events, eventValues());
 
     final registrationRepository = RegistrationRepositoryImpl(database);
-    final registration = RegistrationModel(id: 'registration-1', eventId: 'event-1', userId: 'user-1', createdAt: DateTime.utc(2026, 4, 1));
+    final registration = RegistrationModel(
+      id: 'registration-1',
+      eventId: 'event-1',
+      userId: 'user-1',
+      createdAt: DateTime.utc(2026, 4, 1),
+    );
     await registrationRepository.save(registration);
-    expect((await registrationRepository.findForUser('event-1', 'user-1'))?.id, 'registration-1');
+    expect(
+      (await registrationRepository.findForUser('event-1', 'user-1'))?.id,
+      'registration-1',
+    );
 
     final ticketRepository = TicketRepositoryImpl(database);
-    final ticket = TicketModel(id: 'ticket-1', registrationId: registration.id, qrNonce: 'nonce-1', issuedAt: DateTime.utc(2026, 4, 1), status: 'issued');
+    final ticket = TicketModel(
+      id: 'ticket-1',
+      registrationId: registration.id,
+      qrNonce: 'nonce-1',
+      issuedAt: DateTime.utc(2026, 4, 1),
+      status: 'issued',
+    );
     await ticketRepository.save(ticket);
-    expect((await ticketRepository.findByQrNonce('nonce-1'))?.registrationId, registration.id);
+    expect(
+      (await ticketRepository.findByQrNonce('nonce-1'))?.registrationId,
+      registration.id,
+    );
 
-    await database.insert(DatabaseConstants.sessions, {'id': 'session-1', 'event_id': 'event-1', 'title': 'جلسة', 'description': '', 'starts_at': '2026-05-01T10:00:00.000Z', 'ends_at': '2026-05-01T11:00:00.000Z'});
+    await database.insert(DatabaseConstants.sessions, {
+      'id': 'session-1',
+      'event_id': 'event-1',
+      'title': 'جلسة',
+      'description': '',
+      'starts_at': '2026-05-01T10:00:00.000Z',
+      'ends_at': '2026-05-01T11:00:00.000Z',
+    });
     final attendanceRepository = AttendanceRepositoryImpl(database);
-    final attendance = AttendanceModel(id: 'attendance-1', ticketId: ticket.id, sessionId: 'session-1', checkedInAt: DateTime.utc(2026, 5, 1, 10, 5));
+    final attendance = AttendanceModel(
+      id: 'attendance-1',
+      ticketId: ticket.id,
+      sessionId: 'session-1',
+      checkedInAt: DateTime.utc(2026, 5, 1, 10, 5),
+    );
     await attendanceRepository.checkIn(attendance);
-    await attendanceRepository.checkIn(AttendanceModel(id: 'attendance-2', ticketId: ticket.id, sessionId: 'session-1', checkedInAt: DateTime.utc(2026, 5, 1, 10, 6)));
+    await attendanceRepository.checkIn(
+      AttendanceModel(
+        id: 'attendance-2',
+        ticketId: ticket.id,
+        sessionId: 'session-1',
+        checkedInAt: DateTime.utc(2026, 5, 1, 10, 6),
+      ),
+    );
 
-    expect((await attendanceRepository.listBySession('session-1')), hasLength(1));
-    expect((await attendanceRepository.findForTicket(ticket.id, 'session-1'))?.id, 'attendance-1');
+    expect(
+      (await attendanceRepository.listBySession('session-1')),
+      hasLength(1),
+    );
+    expect(
+      (await attendanceRepository.findForTicket(ticket.id, 'session-1'))?.id,
+      'attendance-1',
+    );
+  });
+
+  test('يفرض السعة ويدعم إلغاء التسجيل وإعادة إصدار التذكرة', () async {
+    final database = await openTestDatabase();
+    await database.insert(DatabaseConstants.users, userValues(id: 'user-1'));
+    await database.insert(DatabaseConstants.users, userValues(id: 'user-2'));
+    await database.insert(DatabaseConstants.events, {
+      ...eventValues(id: 'event-1'),
+      'starts_at': '2027-05-01T09:00:00.000Z',
+      'ends_at': '2027-05-01T17:00:00.000Z',
+      'registration_closes_at': '2027-04-30T23:59:00.000Z',
+      'capacity': 1,
+    });
+    final data = LocalAppData.testing(database);
+    final firstTicket = await data.registerForEvent(
+      eventId: 'event-1',
+      userId: 'user-1',
+    );
+    await expectLater(
+      data.registerForEvent(eventId: 'event-1', userId: 'user-2'),
+      throwsA(isA<StateError>()),
+    );
+    await data.cancelRegistration(eventId: 'event-1', userId: 'user-1');
+    expect(
+      (await data.tickets.findByRegistration(firstTicket.registrationId))
+          ?.status,
+      'cancelled',
+    );
+    final reissued = await data.registerForEvent(
+      eventId: 'event-1',
+      userId: 'user-1',
+    );
+    expect(reissued.status, 'issued');
+    expect(reissued.id, firstTicket.id);
+  });
+
+  test('يرفض إلغاء تسجيل تذكرة استخدمت للحضور', () async {
+    final database = await openTestDatabase();
+    await database.insert(DatabaseConstants.users, userValues(id: 'user-1'));
+    await database.insert(DatabaseConstants.events, {
+      ...eventValues(id: 'event-1'),
+      'starts_at': '2027-05-01T09:00:00.000Z',
+      'ends_at': '2027-05-01T17:00:00.000Z',
+      'registration_closes_at': '2027-04-30T23:59:00.000Z',
+    });
+    await database.insert(DatabaseConstants.sessions, {
+      'id': 'session-1',
+      'event_id': 'event-1',
+      'title': 'جلسة',
+      'description': '',
+      'starts_at': '2027-05-01T10:00:00.000Z',
+      'ends_at': '2027-05-01T11:00:00.000Z',
+    });
+    final data = LocalAppData.testing(database);
+    final ticket = await data.registerForEvent(
+      eventId: 'event-1',
+      userId: 'user-1',
+    );
+    await database.insert(DatabaseConstants.attendance, {
+      'id': 'attendance-1',
+      'ticket_id': ticket.id,
+      'session_id': 'session-1',
+      'checked_in_at': '2027-05-01T10:05:00.000Z',
+    });
+    await expectLater(
+      data.cancelRegistration(eventId: 'event-1', userId: 'user-1'),
+      throwsA(isA<StateError>()),
+    );
   });
 }
