@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/notifications/local_notification_service.dart';
 import '../core/notifications/notification_plan.dart';
+import '../core/notifications/notification_preferences.dart';
 import '../core/security/secure_session.dart';
 import '../features/auth/domain/entities/user.dart';
 import '../features/events/domain/entities/event.dart';
@@ -18,11 +19,53 @@ final secureSessionProvider = Provider<SecureSession>(
   (ref) => const FlutterSecureSession(),
 );
 
-final notificationsEnabledProvider = StateProvider<bool>((ref) => true);
-
 final localNotificationServiceProvider = Provider<LocalNotificationService>(
   (ref) => LocalNotificationService.instance,
 );
+
+final notificationPreferencesProvider = Provider<NotificationPreferences>(
+  (ref) => const NotificationPreferences(),
+);
+
+class NotificationPreferencesController extends AsyncNotifier<bool> {
+  @override
+  Future<bool> build() =>
+      ref.read(notificationPreferencesProvider).readEnabled();
+
+  Future<void> setEnabled(bool enabled) async {
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(() async {
+      await ref.read(notificationPreferencesProvider).saveEnabled(enabled);
+      if (enabled) {
+        await _rescheduleForCurrentUser();
+      } else {
+        await ref.read(localNotificationServiceProvider).cancelAll();
+      }
+      return enabled;
+    });
+  }
+
+  Future<void> _rescheduleForCurrentUser() async {
+    final user = await ref.read(currentUserProvider.future);
+    if (user == null) return;
+    final data = await ref.read(localAppDataProvider.future);
+    final tickets = await data.currentTickets(user.id);
+    final service = ref.read(localNotificationServiceProvider);
+    for (final ticket in tickets.where((ticket) => ticket.status == 'issued')) {
+      final event = await data.eventForTicket(ticket);
+      if (event == null) continue;
+      final sessions = await data.sessions.listByEvent(event.id);
+      await service.schedule(
+        NotificationPlan.forEvent(event: event, sessions: sessions),
+      );
+    }
+  }
+}
+
+final notificationsEnabledProvider =
+    AsyncNotifierProvider<NotificationPreferencesController, bool>(
+      NotificationPreferencesController.new,
+    );
 
 final localAppDataProvider = FutureProvider<LocalAppData>((ref) async {
   final data = await LocalAppData.open();
@@ -299,7 +342,10 @@ class RegistrationController extends FamilyAsyncNotifier<TicketModel?, String> {
         eventId: _eventId,
         userId: user.id,
       );
-      if (ref.read(notificationsEnabledProvider)) {
+      final notificationsEnabled = await ref.read(
+        notificationsEnabledProvider.future,
+      );
+      if (notificationsEnabled) {
         final event = await data.events.findById(_eventId);
         if (event != null) {
           final sessions = await data.sessions.listByEvent(_eventId);

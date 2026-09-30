@@ -59,4 +59,9 @@ final class LocalNotificationService {
       await _plugin.cancel(id);
     }
   }
+
+  Future<void> cancelAll() async {
+    await initialize();
+    await _plugin.cancelAll();
+  }
 }

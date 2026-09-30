@@ -160,15 +160,27 @@ class _ProfileContent extends ConsumerWidget {
               onTap: () => Navigator.pushNamed(context, AppRoutes.myTicket),
             ),
             const Divider(height: 1),
-            SwitchListTile(
-              secondary: const Icon(Icons.notifications_outlined),
-              title: const Text('تذكيرات الفعاليات والجلسات'),
-              subtitle: const Text('تنبيه قبل الفعالية والجلسة تلقائياً'),
-              value: ref.watch(notificationsEnabledProvider),
-              onChanged: (enabled) =>
-                  ref.read(notificationsEnabledProvider.notifier).state =
-                      enabled,
-            ),
+            ref
+                .watch(notificationsEnabledProvider)
+                .when(
+                  loading: () => const ListTile(
+                    leading: Icon(Icons.notifications_outlined),
+                    title: Text('جاري تحميل إعداد التذكيرات...'),
+                  ),
+                  error: (_, __) => const ListTile(
+                    leading: Icon(Icons.error_outline),
+                    title: Text('تعذر تحميل إعداد التذكيرات'),
+                  ),
+                  data: (enabled) => SwitchListTile(
+                    secondary: const Icon(Icons.notifications_outlined),
+                    title: const Text('تذكيرات الفعاليات والجلسات'),
+                    subtitle: const Text('تنبيه قبل الفعالية والجلسة تلقائياً'),
+                    value: enabled,
+                    onChanged: (value) => ref
+                        .read(notificationsEnabledProvider.notifier)
+                        .setEnabled(value),
+                  ),
+                ),
           ],
         ),
       ),
