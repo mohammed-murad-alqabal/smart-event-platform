@@ -1,6 +1,7 @@
 import 'package:sqflite/sqflite.dart';
 
 import 'database_constants.dart';
+import 'sync_schema.dart';
 
 abstract final class DatabaseSchema {
   static Future<void> create(DatabaseExecutor db) async {
@@ -148,6 +149,7 @@ abstract final class DatabaseSchema {
     ''');
 
     await _createIndexes(db);
+    await SyncSchema.create(db);
   }
 
   static Future<void> _createIndexes(DatabaseExecutor db) async {

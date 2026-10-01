@@ -3,6 +3,9 @@ import 'package:sqflite/sqflite.dart';
 import '../core/database/database_constants.dart';
 import '../core/database/local_database.dart';
 import '../core/database/sqflite_local_database.dart';
+import '../core/sync/sync_manager.dart';
+import '../core/sync/sync_operation.dart';
+import '../core/sync/sync_queue_repository.dart';
 import '../features/attendance/data/repositories/attendance_repository_impl.dart';
 import '../features/auth/data/repositories/auth_repository_impl.dart';
 import '../features/auth/data/models/user_model.dart';
@@ -56,6 +59,8 @@ final class LocalAppData {
       contacts = BusinessContactRepositoryImpl(database),
       attendance = AttendanceRepositoryImpl(database),
       ratings = SessionRatingRepositoryImpl(database),
+      syncQueue = SyncQueueRepository(database),
+      syncManager = SyncManager(SyncQueueRepository(database)),
       organizerManagement = OrganizerManagementService(database),
       organizerReports = OrganizerReportService(
         OrganizerManagementService(database),
@@ -72,6 +77,8 @@ final class LocalAppData {
   final BusinessContactRepositoryImpl contacts;
   final AttendanceRepositoryImpl attendance;
   final SessionRatingRepositoryImpl ratings;
+  final SyncQueueRepository syncQueue;
+  final SyncManager syncManager;
   final OrganizerManagementService organizerManagement;
   final OrganizerReportService organizerReports;
 
@@ -226,7 +233,7 @@ final class LocalAppData {
       return existingTicket;
     }
     final now = DateTime.now().toUtc();
-    return database.transaction((tx) async {
+    final ticket = await database.transaction((tx) async {
       final eventRows = await tx.query(
         DatabaseConstants.events,
         where: 'id = ?',
@@ -290,6 +297,19 @@ final class LocalAppData {
       }
       return ticket;
     });
+    await syncQueue.enqueue(
+      entityType: 'registration',
+      entityId: 'registration-$eventId-$userId',
+      operation: existing == null ? SyncOperationType.create : SyncOperationType.update,
+      payload: {'id': 'registration-$eventId-$userId', 'event_id': eventId, 'user_id': userId, 'created_at': now.toIso8601String()},
+    );
+    await syncQueue.enqueue(
+      entityType: 'ticket',
+      entityId: ticket.id,
+      operation: existingTicket == null ? SyncOperationType.create : SyncOperationType.update,
+      payload: ticket.toMap(),
+    );
+    return ticket;
   }
 
   Future<void> cancelRegistration({
@@ -336,12 +356,16 @@ final class LocalAppData {
   Future<void> saveSessionForUser({
     required String userId,
     required String sessionId,
-  }) async => database.insert(DatabaseConstants.savedSessions, {
-    'id': 'saved-$userId-$sessionId',
-    'user_id': userId,
-    'session_id': sessionId,
-    'saved_at': DateTime.now().toUtc().toIso8601String(),
-  }, conflictAlgorithm: ConflictAlgorithm.ignore);
+  }) async {
+    final payload = {
+      'id': 'saved-$userId-$sessionId',
+      'user_id': userId,
+      'session_id': sessionId,
+      'saved_at': DateTime.now().toUtc().toIso8601String(),
+    };
+    await database.insert(DatabaseConstants.savedSessions, payload, conflictAlgorithm: ConflictAlgorithm.ignore);
+    await syncQueue.enqueue(entityType: 'saved_session', entityId: payload['id']! as String, operation: SyncOperationType.create, payload: payload);
+  }
 
   Future<bool> isSessionSavedForUser({
     required String userId,
@@ -359,11 +383,11 @@ final class LocalAppData {
   Future<void> removeSavedSessionForUser({
     required String userId,
     required String sessionId,
-  }) async => database.delete(
-    DatabaseConstants.savedSessions,
-    where: 'user_id = ? AND session_id = ?',
-    whereArgs: [userId, sessionId],
-  );
+  }) async {
+    final id = 'saved-$userId-$sessionId';
+    await database.delete(DatabaseConstants.savedSessions, where: 'user_id = ? AND session_id = ?', whereArgs: [userId, sessionId]);
+    await syncQueue.enqueue(entityType: 'saved_session', entityId: id, operation: SyncOperationType.delete, payload: {'id': id, 'user_id': userId, 'session_id': sessionId});
+  }
 
   Future<List<Session>> recommendationsForUser(String userId) async {
     final sessions = (await database.query(

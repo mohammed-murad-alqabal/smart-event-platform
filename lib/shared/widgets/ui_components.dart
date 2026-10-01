@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/app_providers.dart';
 import '../../app/app_theme.dart';
 import '../../features/events/domain/entities/event.dart';
 
@@ -30,8 +32,20 @@ class _EventMeta extends StatelessWidget {
   Widget build(BuildContext context) => Row(children: [Icon(icon, size: 18, color: AppColors.accent), const SizedBox(width: 8), Expanded(child: Text(text))]);
 }
 
-class OfflineBanner extends StatelessWidget {
+class OfflineBanner extends ConsumerWidget {
   const OfflineBanner({super.key});
   @override
-  Widget build(BuildContext context) => Container(width: double.infinity, padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10), color: const Color(0xFFFFF4E8), child: const Row(children: [Icon(Icons.wifi_off, color: AppColors.accent, size: 18), SizedBox(width: 8), Expanded(child: Text('تعمل البيانات المحلية دون اتصال بالإنترنت'))]));
+  Widget build(BuildContext context, WidgetRef ref) => ref.watch(syncSnapshotProvider).when(
+        loading: () => const _SyncBanner(text: 'جارٍ قراءة حالة التخزين المحلي...', icon: Icons.storage_outlined),
+        error: (_, __) => const _SyncBanner(text: 'التخزين المحلي متاح، تعذر قراءة طابور المزامنة', icon: Icons.warning_amber_outlined),
+        data: (snapshot) => _SyncBanner(text: snapshot.pendingCount == 0 ? 'البيانات محفوظة محلياً — لا توجد عمليات معلقة' : '${snapshot.pendingCount} عملية محلية بانتظار المزامنة', icon: snapshot.pendingCount == 0 ? Icons.wifi_off : Icons.sync_problem_outlined),
+      );
+}
+
+class _SyncBanner extends StatelessWidget {
+  const _SyncBanner({required this.text, required this.icon});
+  final String text;
+  final IconData icon;
+  @override
+  Widget build(BuildContext context) => Container(width: double.infinity, padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10), color: const Color(0xFFFFF4E8), child: Row(children: [Icon(icon, color: AppColors.accent, size: 18), const SizedBox(width: 8), Expanded(child: Text(text))]));
 }

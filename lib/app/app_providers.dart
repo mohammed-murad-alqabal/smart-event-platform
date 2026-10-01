@@ -4,6 +4,7 @@ import '../core/notifications/local_notification_service.dart';
 import '../core/notifications/notification_plan.dart';
 import '../core/notifications/notification_preferences.dart';
 import '../core/security/secure_session.dart';
+import '../core/sync/sync_manager.dart';
 import '../features/auth/domain/entities/user.dart';
 import '../features/events/domain/entities/event.dart';
 import '../features/program/domain/entities/room.dart';
@@ -455,6 +456,31 @@ final savedSessionControllerProvider =
     AsyncNotifierProviderFamily<SavedSessionController, bool, String>(
       SavedSessionController.new,
     );
+
+final syncSnapshotProvider = FutureProvider<SyncSnapshot>((ref) async {
+  final data = await ref.watch(localAppDataProvider.future);
+  return data.syncManager.snapshot();
+});
+
+class SyncController extends AsyncNotifier<SyncSnapshot> {
+  @override
+  Future<SyncSnapshot> build() async {
+    final data = await ref.watch(localAppDataProvider.future);
+    return data.syncManager.snapshot();
+  }
+
+  Future<void> synchronize() async {
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(() async {
+      final data = await ref.read(localAppDataProvider.future);
+      final snapshot = await data.syncManager.synchronize();
+      ref.invalidate(syncSnapshotProvider);
+      return snapshot;
+    });
+  }
+}
+
+final syncControllerProvider = AsyncNotifierProvider<SyncController, SyncSnapshot>(SyncController.new);
 
 class RateSessionController extends AsyncNotifier<void> {
   @override

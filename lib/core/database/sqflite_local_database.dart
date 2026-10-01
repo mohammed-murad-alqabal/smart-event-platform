@@ -4,6 +4,7 @@ import 'package:sqflite/sqflite.dart';
 import 'database_constants.dart';
 import 'database_schema.dart';
 import 'local_database.dart';
+import 'sync_schema.dart';
 
 /// تنفيذ SQLite المحلي. لا ينفذ أي قراءة أو كتابة عبر الشبكة.
 final class SqfliteLocalDatabase implements LocalDatabase {
@@ -111,7 +112,7 @@ abstract final class DatabaseMigrations {
     for (var version = oldVersion + 1; version <= newVersion; version++) {
       switch (version) {
         case 2:
-          // مثال مستقبلي: await db.execute('ALTER TABLE events ADD COLUMN ...');
+          await SyncSchema.create(db);
           break;
       }
     }

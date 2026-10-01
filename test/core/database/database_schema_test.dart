@@ -27,6 +27,8 @@ void main() {
       DatabaseConstants.savedSessions,
       DatabaseConstants.sessionRatings,
       DatabaseConstants.businessContacts,
+      DatabaseConstants.syncOperations,
+      DatabaseConstants.syncMetadata,
     ]));
   });
 
