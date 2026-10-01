@@ -1,7 +1,5 @@
 import 'dart:convert';
 
-import 'package:sqflite/sqflite.dart';
-
 import '../database/database_constants.dart';
 import '../database/local_database.dart';
 import 'sync_operation.dart';

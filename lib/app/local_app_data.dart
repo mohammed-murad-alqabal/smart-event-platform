@@ -364,7 +364,7 @@ final class LocalAppData {
       'saved_at': DateTime.now().toUtc().toIso8601String(),
     };
     await database.insert(DatabaseConstants.savedSessions, payload, conflictAlgorithm: ConflictAlgorithm.ignore);
-    await syncQueue.enqueue(entityType: 'saved_session', entityId: payload['id']! as String, operation: SyncOperationType.create, payload: payload);
+    await syncQueue.enqueue(entityType: 'saved_session', entityId: payload['id']!, operation: SyncOperationType.create, payload: payload);
   }
 
   Future<bool> isSessionSavedForUser({
