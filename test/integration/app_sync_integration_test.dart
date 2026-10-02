@@ -21,7 +21,7 @@ void main() {
   setUp(() async {
     final database = data.database;
     for (final table in ['attendance', 'tickets', 'registrations', 'saved_sessions', 'session_ratings', 'sessions', 'events', 'users', 'sync_operations', 'sync_metadata']) {
-      await database.delete(table);
+      await database.delete(table, where: '1 = ?', whereArgs: [1]);
     }
     participant = User(id: 'integration-user', name: 'مشارك التكامل', email: 'integration@example.test', role: 'participant', createdAt: DateTime.now().toUtc());
     final now = DateTime.now().toUtc();
