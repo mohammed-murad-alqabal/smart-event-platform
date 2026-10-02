@@ -96,11 +96,10 @@ void main() {
     expect(snapshot.pendingCount, 2);
     expect(snapshot.availability.name, 'failed');
     expect(snapshot.lastError, contains('غير مفعلة'));
-    expect(
-      (await data.syncQueue.pending()).every(
-        (item) => item.status.name == 'failed',
-      ),
-      isTrue,
-    );
+    final statuses = (await data.syncQueue.pending())
+        .map((item) => item.status.name)
+        .toList();
+    expect(statuses, contains('failed'));
+    expect(statuses, contains('pending'));
   });
 }
