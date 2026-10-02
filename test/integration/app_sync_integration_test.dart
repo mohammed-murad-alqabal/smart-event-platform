@@ -31,12 +31,16 @@ void main() {
 
   Widget harness(Widget child) => ProviderScope(overrides: [localAppDataProvider.overrideWith((ref) async => data), currentUserProvider.overrideWith((ref) async => participant)], child: MaterialApp(theme: AppTheme.light(), home: child));
 
+  Future<void> render(WidgetTester tester) async {
+    await tester.pump(const Duration(milliseconds: 500));
+  }
+
   testWidgets('يسجل المشارك من الواجهة ويحفظ التسجيل والتذكرة في طابور SQLite', (tester) async {
     await tester.pumpWidget(harness(EventDetailsPage(eventId: eventId)));
-    await tester.pumpAndSettle();
+    await render(tester);
     expect(find.text('فعالية اختبار التكامل'), findsOneWidget);
     await tester.tap(find.text('التسجيل في الفعالية'));
-    await tester.pumpAndSettle();
+    await render(tester);
 
     expect(find.textContaining('تم التسجيل محلياً'), findsOneWidget);
     expect(await data.currentTicket(participant.id), isNotNull);
@@ -47,10 +51,10 @@ void main() {
 
   testWidgets('يحفظ المشارك الجلسة من الواجهة ويضيف عملية إلى الطابور', (tester) async {
     await tester.pumpWidget(harness(SessionsPage(eventId: eventId)));
-    await tester.pumpAndSettle();
+    await render(tester);
     expect(find.text('جلسة التكامل المحلي'), findsOneWidget);
     await tester.tap(find.byTooltip('حفظ الجلسة'));
-    await tester.pumpAndSettle();
+    await render(tester);
 
     expect(await data.isSessionSavedForUser(userId: participant.id, sessionId: sessionId), isTrue);
     expect(await data.syncQueue.pendingCount(), 1);
@@ -61,9 +65,9 @@ void main() {
 
   testWidgets('يبقي التغييرات المحلية عند تعذر المزامنة البعيدة', (tester) async {
     await tester.pumpWidget(harness(EventDetailsPage(eventId: eventId)));
-    await tester.pumpAndSettle();
+    await render(tester);
     await tester.tap(find.text('التسجيل في الفعالية'));
-    await tester.pumpAndSettle();
+    await render(tester);
 
     final snapshot = await data.syncManager.synchronize();
     expect(snapshot.pendingCount, 2);
