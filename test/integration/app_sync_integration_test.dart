@@ -38,8 +38,8 @@ void main() {
   Widget harness(Widget child) => ProviderScope(overrides: [localAppDataProvider.overrideWith((ref) async => data), currentUserProvider.overrideWith((ref) async => participant), eventProvider(eventId).overrideWith((ref) async => event), sessionsProvider(eventId).overrideWith((ref) async => [session])], child: MaterialApp(theme: AppTheme.light(), home: child));
 
   Future<void> render(WidgetTester tester) async {
-    for (var index = 0; index < 10; index++) {
-      await tester.pump(const Duration(milliseconds: 100));
+    for (var index = 0; index < 20; index++) {
+      await tester.pump(const Duration(milliseconds: 250));
     }
   }
 
