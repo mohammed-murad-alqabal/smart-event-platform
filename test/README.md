@@ -7,7 +7,7 @@
 ```bash
 flutter pub get
 flutter test
-flutter test integration_test
+flutter test test/integration
 ```
 
 تشمل الاختبارات الحالية:

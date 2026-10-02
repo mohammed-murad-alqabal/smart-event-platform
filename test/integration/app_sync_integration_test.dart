@@ -1,18 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 
-import '../lib/app/app_providers.dart';
-import '../lib/app/app_theme.dart';
-import '../lib/app/local_app_data.dart';
-import '../lib/features/auth/domain/entities/user.dart';
-import '../lib/features/events/presentation/pages/event_details_page.dart';
-import '../lib/features/program/presentation/pages/sessions_page.dart';
-import '../test/helpers/database_test_support.dart';
+
+import '../../lib/app/app_providers.dart';
+import '../../lib/app/app_theme.dart';
+import '../../lib/app/local_app_data.dart';
+import '../../lib/features/auth/domain/entities/user.dart';
+import '../../lib/features/events/presentation/pages/event_details_page.dart';
+import '../../lib/features/program/presentation/pages/sessions_page.dart';
+import '../helpers/database_test_support.dart';
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  TestWidgetsFlutterBinding.ensureInitialized();
 
   late LocalAppData data;
   late User participant;

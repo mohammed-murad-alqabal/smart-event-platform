@@ -18,7 +18,7 @@ sync_operations
 
 ```bash
 flutter pub get
-flutter test integration_test
+flutter test test/integration
 ```
 
 ## السيناريوهات
