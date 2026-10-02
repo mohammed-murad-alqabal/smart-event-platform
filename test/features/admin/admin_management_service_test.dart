@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../../lib/features/admin/domain/admin_management_service.dart';
 import '../../../lib/features/auth/domain/entities/user.dart';
+import '../../../lib/features/events/data/models/event_model.dart';
 import '../../../lib/features/events/domain/entities/event.dart';
 import '../../helpers/database_test_support.dart';
 
@@ -26,7 +27,10 @@ void main() {
         'created_at': user.createdAt.toIso8601String(),
       });
     }
-    await database.insert('events', _event('event-1', organizer.id).toMap());
+    await database.insert(
+      'events',
+      EventModel.fromEntity(_event('event-1', organizer.id)).toMap(),
+    );
   });
 
   test('يرفض أي عملية Admin من غير المدير', () async {
