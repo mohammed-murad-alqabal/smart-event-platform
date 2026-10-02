@@ -5,8 +5,6 @@
 ```text
 Flutter Widget
   ↓
-Riverpod ProviderScope
-  ↓
 LocalAppData
   ↓
 SQLite FFI
@@ -27,4 +25,4 @@ flutter test test/integration
 - ضغط «حفظ الجلسة» والتحقق من تحديث واجهة الجلسات وجدول `saved_sessions` وإضافة عملية `saved_session`.
 - تعذر المزامنة البعيدة والتحقق من بقاء التغييرات محلياً بحالة `failed` وقابلة لإعادة المحاولة.
 
-لا تستخدم الاختبارات شبكة أو Firebase. تُستبدل قاعدة الإنتاج بقاعدة SQLite مؤقتة عبر `sqflite_common_ffi`، وتُستبدل جلسة المستخدم بمستخدم اختبار عبر Riverpod overrides.
+لا تستخدم الاختبارات شبكة أو Firebase. تُستبدل قاعدة الإنتاج بقاعدة SQLite مؤقتة عبر `sqflite_common_ffi`، وتستدعي واجهات الاختبار عمليات `LocalAppData` الفعلية التي تنشئ سجلات الطابور نفسه.

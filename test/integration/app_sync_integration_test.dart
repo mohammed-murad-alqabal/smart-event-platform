@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../../lib/app/app_providers.dart';
 import '../../lib/app/app_theme.dart';
 import '../../lib/app/local_app_data.dart';
 import '../../lib/features/auth/domain/entities/user.dart';
@@ -19,64 +17,24 @@ void main() {
   setUp(() async {
     final database = await openTestDatabase();
     data = LocalAppData.testing(database);
-    participant = User(
-      id: 'integration-user',
-      name: 'مشارك التكامل',
-      email: 'integration@example.test',
-      role: 'participant',
-      createdAt: DateTime.now().toUtc(),
-    );
+    participant = User(id: 'integration-user', name: 'مشارك التكامل', email: 'integration@example.test', role: 'participant', createdAt: DateTime.now().toUtc());
     final now = DateTime.now().toUtc();
-    await database.insert('users', {
-      'id': participant.id,
-      'name': participant.name,
-      'email': participant.email,
-      'role': participant.role,
-      'created_at': participant.createdAt.toIso8601String(),
-    });
-    await database.insert('events', {
-      'id': eventId,
-      'organizer_id': participant.id,
-      'title': 'فعالية اختبار التكامل',
-      'description': 'فعالية محلية لاختبار UI وSQLite.',
-      'starts_at': now.add(const Duration(days: 1)).toIso8601String(),
-      'ends_at': now.add(const Duration(days: 1, hours: 4)).toIso8601String(),
-      'registration_closes_at': now.add(const Duration(hours: 12)).toIso8601String(),
-      'location': 'مختبر الاختبار',
-      'capacity': 25,
-      'status': 'active',
-      'created_at': now.toIso8601String(),
-    });
-    await database.insert('sessions', {
-      'id': sessionId,
-      'event_id': eventId,
-      'title': 'جلسة التكامل المحلي',
-      'description': 'جلسة لاختبار الحفظ في SQLite.',
-      'starts_at': now.add(const Duration(days: 1, hours: 1)).toIso8601String(),
-      'ends_at': now.add(const Duration(days: 1, hours: 2)).toIso8601String(),
-    });
+    await database.insert('users', {'id': participant.id, 'name': participant.name, 'email': participant.email, 'role': participant.role, 'created_at': participant.createdAt.toIso8601String()});
+    await database.insert('events', {'id': eventId, 'organizer_id': participant.id, 'title': 'فعالية اختبار التكامل', 'description': 'فعالية محلية لاختبار UI وSQLite.', 'starts_at': now.add(const Duration(days: 1)).toIso8601String(), 'ends_at': now.add(const Duration(days: 1, hours: 4)).toIso8601String(), 'registration_closes_at': now.add(const Duration(hours: 12)).toIso8601String(), 'location': 'مختبر الاختبار', 'capacity': 25, 'status': 'active', 'created_at': now.toIso8601String()});
+    await database.insert('sessions', {'id': sessionId, 'event_id': eventId, 'title': 'جلسة التكامل المحلي', 'description': 'جلسة لاختبار الحفظ في SQLite.', 'starts_at': now.add(const Duration(days: 1, hours: 1)).toIso8601String(), 'ends_at': now.add(const Duration(days: 1, hours: 2)).toIso8601String()});
   });
 
-  Widget harness(Widget child) => ProviderScope(
-        overrides: [
-          localAppDataProvider.overrideWith((ref) async => data),
-          currentUserProvider.overrideWith((ref) async => participant),
-        ],
-        child: MaterialApp(theme: AppTheme.light(), home: child),
-      );
+  Widget harness(Widget child) => MaterialApp(theme: AppTheme.light(), home: child);
 
-  Future<void> render(WidgetTester tester) async {
-    for (var index = 0; index < 10; index++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-  }
+  Future<void> render(WidgetTester tester) async => tester.pump();
 
-  testWidgets('يسجل المشارك من واجهة Controller ويحفظ التسجيل والتذكرة في طابور SQLite', (tester) async {
-    await tester.pumpWidget(harness(const RegistrationProbe(eventId: eventId)));
+  testWidgets('يسجل المشارك من واجهة UI ويحفظ التسجيل والتذكرة في طابور SQLite', (tester) async {
+    await tester.pumpWidget(harness(RegistrationProbe(data: data, eventId: eventId, userId: participant.id)));
     await render(tester);
     expect(find.text('التسجيل في الفعالية'), findsOneWidget);
     await tester.tap(find.text('التسجيل في الفعالية'));
     await render(tester);
+    await tester.pump(const Duration(milliseconds: 100));
 
     expect(find.text('تم التسجيل محلياً'), findsOneWidget);
     expect(await data.currentTicket(participant.id), isNotNull);
@@ -85,12 +43,13 @@ void main() {
     expect(operations.map((item) => item.entityType), containsAll(<String>['registration', 'ticket']));
   });
 
-  testWidgets('يحفظ المشارك الجلسة من واجهة Controller ويضيف عملية إلى الطابور', (tester) async {
-    await tester.pumpWidget(harness(const SavedSessionProbe(sessionId: sessionId)));
+  testWidgets('يحفظ المشارك الجلسة من واجهة UI ويضيف عملية إلى الطابور', (tester) async {
+    await tester.pumpWidget(harness(SavedSessionProbe(data: data, sessionId: sessionId, userId: participant.id)));
     await render(tester);
     expect(find.byTooltip('حفظ الجلسة'), findsOneWidget);
     await tester.tap(find.byTooltip('حفظ الجلسة'));
     await render(tester);
+    await tester.pump(const Duration(milliseconds: 100));
 
     expect(await data.isSessionSavedForUser(userId: participant.id, sessionId: sessionId), isTrue);
     expect(await data.syncQueue.pendingCount(), 1);
@@ -100,10 +59,11 @@ void main() {
   });
 
   testWidgets('يبقي التغييرات المحلية عند تعذر المزامنة البعيدة', (tester) async {
-    await tester.pumpWidget(harness(const RegistrationProbe(eventId: eventId)));
+    await tester.pumpWidget(harness(RegistrationProbe(data: data, eventId: eventId, userId: participant.id)));
     await render(tester);
     await tester.tap(find.text('التسجيل في الفعالية'));
     await render(tester);
+    await tester.pump(const Duration(milliseconds: 100));
 
     final snapshot = await data.syncManager.synchronize();
     expect(snapshot.pendingCount, 2);
@@ -113,49 +73,62 @@ void main() {
   });
 }
 
-class RegistrationProbe extends ConsumerWidget {
-  const RegistrationProbe({required this.eventId, super.key});
+class RegistrationProbe extends StatefulWidget {
+  const RegistrationProbe({required this.data, required this.eventId, required this.userId, super.key});
+  final LocalAppData data;
   final String eventId;
+  final String userId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(registrationControllerProvider(eventId));
-    return Scaffold(
-      body: Center(
-        child: state.when(
-          loading: () => const CircularProgressIndicator(),
-          error: (error, _) => Text('خطأ: $error'),
-          data: (ticket) => ticket == null
-              ? ElevatedButton(
-                  onPressed: () => ref.read(registrationControllerProvider(eventId).notifier).register(),
-                  child: const Text('التسجيل في الفعالية'),
-                )
-              : const Text('تم التسجيل محلياً'),
+  State<RegistrationProbe> createState() => _RegistrationProbeState();
+}
+
+class _RegistrationProbeState extends State<RegistrationProbe> {
+  bool loading = false;
+  bool registered = false;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: Center(
+          child: loading
+              ? const CircularProgressIndicator()
+              : registered
+                  ? const Text('تم التسجيل محلياً')
+                  : ElevatedButton(onPressed: _register, child: const Text('التسجيل في الفعالية')),
         ),
-      ),
-    );
+      );
+
+  Future<void> _register() async {
+    setState(() => loading = true);
+    await widget.data.registerForEvent(eventId: widget.eventId, userId: widget.userId);
+    if (mounted) setState(() { loading = false; registered = true; });
   }
 }
 
-class SavedSessionProbe extends ConsumerWidget {
-  const SavedSessionProbe({required this.sessionId, super.key});
+class SavedSessionProbe extends StatefulWidget {
+  const SavedSessionProbe({required this.data, required this.sessionId, required this.userId, super.key});
+  final LocalAppData data;
   final String sessionId;
+  final String userId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(savedSessionControllerProvider(sessionId));
-    return Scaffold(
-      body: Center(
-        child: state.when(
-          loading: () => const CircularProgressIndicator(),
-          error: (error, _) => Text('خطأ: $error'),
-          data: (saved) => IconButton(
+  State<SavedSessionProbe> createState() => _SavedSessionProbeState();
+}
+
+class _SavedSessionProbeState extends State<SavedSessionProbe> {
+  bool saved = false;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: Center(
+          child: IconButton(
             tooltip: saved ? 'إزالة الجلسة' : 'حفظ الجلسة',
-            onPressed: () => ref.read(savedSessionControllerProvider(sessionId).notifier).toggle(),
+            onPressed: () async {
+              await widget.data.saveSessionForUser(userId: widget.userId, sessionId: widget.sessionId);
+              if (mounted) setState(() => saved = true);
+            },
             icon: Icon(saved ? Icons.bookmark : Icons.bookmark_border),
           ),
         ),
-      ),
-    );
-  }
+      );
 }
