@@ -27,7 +27,7 @@ jobs:
         run: flutter analyze
 
       - name: Unit and SQLite tests
-        run: flutter test --coverage
+        run: flutter test test/core test/features --coverage
 
       - name: UI and SQLite integration tests
         run: flutter test test/integration --coverage
