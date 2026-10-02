@@ -5,6 +5,7 @@ import '../core/notifications/notification_plan.dart';
 import '../core/notifications/notification_preferences.dart';
 import '../core/security/secure_session.dart';
 import '../core/sync/sync_manager.dart';
+import '../features/admin/domain/admin_management_service.dart';
 import '../features/auth/domain/entities/user.dart';
 import '../features/events/domain/entities/event.dart';
 import '../features/program/domain/entities/room.dart';
@@ -510,3 +511,72 @@ final rateSessionControllerProvider =
     AsyncNotifierProvider<RateSessionController, void>(
       RateSessionController.new,
     );
+
+
+final adminManagementServiceProvider = Provider<AdminManagementService>((ref) {
+  final data = ref.watch(localAppDataProvider).requireValue;
+  return data.adminManagement;
+});
+
+final adminUsersProvider = FutureProvider<List<User>>((ref) async {
+  final actor = await requireCurrentUser(ref);
+  return ref.watch(adminManagementServiceProvider).listUsers(actor: actor);
+});
+
+final adminEventsProvider = FutureProvider<List<Event>>((ref) async {
+  final actor = await requireCurrentUser(ref);
+  return ref.watch(adminManagementServiceProvider).listEvents(actor: actor);
+});
+
+class AdminController extends AsyncNotifier<void> {
+  @override
+  Future<void> build() async {}
+
+  Future<void> updateUser(User user) async {
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(() async {
+      final actor = await requireCurrentUser(ref);
+      await ref.read(adminManagementServiceProvider).updateUser(actor: actor, user: user);
+      ref.invalidate(adminUsersProvider);
+    });
+    _throwIfFailed();
+  }
+
+  Future<void> deleteUser(String userId) async {
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(() async {
+      final actor = await requireCurrentUser(ref);
+      await ref.read(adminManagementServiceProvider).deleteUser(actor: actor, userId: userId);
+      ref.invalidate(adminUsersProvider);
+    });
+    _throwIfFailed();
+  }
+
+  Future<void> updateEventStatus(String eventId, String status) async {
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(() async {
+      final actor = await requireCurrentUser(ref);
+      await ref.read(adminManagementServiceProvider).updateEventStatus(actor: actor, eventId: eventId, status: status);
+      ref.invalidate(adminEventsProvider);
+      ref.invalidate(eventsProvider);
+    });
+    _throwIfFailed();
+  }
+
+  Future<void> deleteEvent(String eventId) async {
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(() async {
+      final actor = await requireCurrentUser(ref);
+      await ref.read(adminManagementServiceProvider).deleteEvent(actor: actor, eventId: eventId);
+      ref.invalidate(adminEventsProvider);
+      ref.invalidate(eventsProvider);
+    });
+    _throwIfFailed();
+  }
+
+  void _throwIfFailed() {
+    if (state.hasError) throw state.error!;
+  }
+}
+
+final adminControllerProvider = AsyncNotifierProvider<AdminController, void>(AdminController.new);

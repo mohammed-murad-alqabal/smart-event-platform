@@ -6,6 +6,7 @@ import '../core/database/sqflite_local_database.dart';
 import '../core/sync/sync_manager.dart';
 import '../core/sync/sync_operation.dart';
 import '../core/sync/sync_queue_repository.dart';
+import '../features/admin/domain/admin_management_service.dart';
 import '../features/attendance/data/repositories/attendance_repository_impl.dart';
 import '../features/auth/data/repositories/auth_repository_impl.dart';
 import '../features/auth/data/models/user_model.dart';
@@ -61,6 +62,7 @@ final class LocalAppData {
       ratings = SessionRatingRepositoryImpl(database),
       syncQueue = SyncQueueRepository(database),
       syncManager = SyncManager(SyncQueueRepository(database)),
+      adminManagement = AdminManagementService(database),
       organizerManagement = OrganizerManagementService(database),
       organizerReports = OrganizerReportService(
         OrganizerManagementService(database),
@@ -79,6 +81,7 @@ final class LocalAppData {
   final SessionRatingRepositoryImpl ratings;
   final SyncQueueRepository syncQueue;
   final SyncManager syncManager;
+  final AdminManagementService adminManagement;
   final OrganizerManagementService organizerManagement;
   final OrganizerReportService organizerReports;
 

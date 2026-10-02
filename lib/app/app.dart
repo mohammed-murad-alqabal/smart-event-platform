@@ -7,6 +7,7 @@ import 'local_data_scope.dart';
 import 'router/app_routes.dart';
 import '../features/attendance/presentation/pages/qr_scanner_page.dart'
     as attendance_pages;
+import '../features/admin/presentation/pages/admin_dashboard_page.dart';
 import '../features/auth/presentation/pages/login_page.dart';
 import '../features/contacts/presentation/pages/business_card_ocr_page.dart'
     as contacts_pages;
@@ -66,6 +67,10 @@ class SmartEventApp extends ConsumerWidget {
         case AppRoutes.organizer:
           return MaterialPageRoute<void>(
             builder: (_) => const OrganizerDashboardPage(),
+          );
+        case AppRoutes.admin:
+          return MaterialPageRoute<void>(
+            builder: (_) => const AdminDashboardPage(),
           );
         case AppRoutes.splash:
           return MaterialPageRoute<void>(builder: (_) => const SplashPage());

@@ -5,6 +5,7 @@ abstract final class AppRoutes {
   static const sessions = '/sessions';
   static const myTicket = '/my-ticket';
   static const organizer = '/organizer';
+  static const admin = '/admin';
   static const adminUsers = '/admin/users';
   static const localReports = '/reports';
   static const splash = '/splash';

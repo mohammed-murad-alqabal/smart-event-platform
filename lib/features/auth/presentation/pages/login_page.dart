@@ -45,9 +45,11 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       );
       if (!mounted) return;
       Navigator.of(context).pushReplacementNamed(
-        user.role == AppRole.organizer.storageValue
-            ? AppRoutes.organizer
-            : AppRoutes.home,
+        user.role == AppRole.admin.storageValue
+            ? AppRoutes.admin
+            : user.role == AppRole.organizer.storageValue
+                ? AppRoutes.organizer
+                : AppRoutes.home,
       );
     } catch (error) {
       if (!mounted) return;
