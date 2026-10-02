@@ -14,9 +14,15 @@ void main() {
   const eventId = 'integration-event';
   const sessionId = 'integration-session';
 
+  setUpAll(() async {
+    data = LocalAppData.testing(await openTestDatabase());
+  });
+
   setUp(() async {
-    final database = await openTestDatabase();
-    data = LocalAppData.testing(database);
+    final database = data.database;
+    for (final table in ['attendance', 'tickets', 'registrations', 'saved_sessions', 'session_ratings', 'sessions', 'events', 'users', 'sync_operations', 'sync_metadata']) {
+      await database.delete(table);
+    }
     participant = User(id: 'integration-user', name: 'مشارك التكامل', email: 'integration@example.test', role: 'participant', createdAt: DateTime.now().toUtc());
     final now = DateTime.now().toUtc();
     await database.insert('users', {'id': participant.id, 'name': participant.name, 'email': participant.email, 'role': participant.role, 'created_at': participant.createdAt.toIso8601String()});
