@@ -48,7 +48,7 @@ final class ReportExportService {
           pw.Text('Event: ${report.eventTitle}'),
           pw.Text('Status: ${report.status}'),
           pw.SizedBox(height: 12),
-          pw.Table.fromTextArray(
+          pw.TableHelper.fromTextArray(
             headers: const ['Metric', 'Value'],
             data: [
               ['Sessions', '${report.sessionCount}'],
@@ -66,7 +66,7 @@ final class ReportExportService {
           if (report.attendees.isEmpty)
             pw.Text('No attendees match the selected filters.')
           else
-            pw.Table.fromTextArray(
+            pw.TableHelper.fromTextArray(
               headers: const ['Name', 'Email', 'Ticket', 'Sessions'],
               data: report.attendees
                   .map((item) => [
