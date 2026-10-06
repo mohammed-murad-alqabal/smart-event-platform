@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/app_providers.dart';
+import '../../../../app/router/app_routes.dart';
 import '../../../../features/auth/domain/entities/user.dart';
 import '../../../../features/events/domain/entities/event.dart';
 import '../../../../shared/widgets/state_views.dart';
@@ -25,6 +26,13 @@ class AdminDashboardPage extends ConsumerWidget {
           child: Scaffold(
             appBar: AppBar(
               title: const Text('إدارة النظام'),
+              actions: [
+                IconButton(
+                  tooltip: 'التقارير المحلية',
+                  onPressed: () => Navigator.pushNamed(context, AppRoutes.localReports),
+                  icon: const Icon(Icons.bar_chart_outlined),
+                ),
+              ],
               bottom: const TabBar(
                 tabs: [
                   Tab(icon: Icon(Icons.people_outline), text: 'المستخدمون'),

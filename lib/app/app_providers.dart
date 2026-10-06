@@ -13,6 +13,7 @@ import '../features/program/domain/entities/session.dart';
 import '../features/program/domain/entities/speaker.dart';
 import '../features/organizer/domain/organizer_management_service.dart';
 import '../features/organizer/domain/organizer_report_service.dart';
+import '../features/reports/domain/entities/local_report.dart';
 import '../features/tickets/data/models/ticket_model.dart';
 import 'app_models.dart';
 import 'local_app_data.dart';
@@ -580,3 +581,44 @@ class AdminController extends AsyncNotifier<void> {
 }
 
 final adminControllerProvider = AsyncNotifierProvider<AdminController, void>(AdminController.new);
+
+final localReportsServiceProvider = Provider((ref) {
+  final data = ref.watch(localAppDataProvider).requireValue;
+  return data.localReports;
+});
+
+final reportExportServiceProvider = Provider((ref) {
+  final data = ref.watch(localAppDataProvider).requireValue;
+  return data.reportExport;
+});
+
+final reportsEventsProvider = FutureProvider((ref) async {
+  final actor = await requireCurrentUser(ref);
+  return ref.watch(localReportsServiceProvider).accessibleEvents(actor: actor);
+});
+
+final localEventReportProvider = FutureProvider.family<LocalEventReport, ReportQuery>((ref, query) async {
+  final actor = await requireCurrentUser(ref);
+  return ref.watch(localReportsServiceProvider).eventReport(
+        actor: actor,
+        eventId: query.eventId,
+        filter: query.filter,
+      );
+});
+
+final localReportsSummaryProvider = FutureProvider.family<LocalReportsSummary, ReportFilter>((ref, filter) async {
+  final actor = await requireCurrentUser(ref);
+  return ref.watch(localReportsServiceProvider).summary(actor: actor, filter: filter);
+});
+
+class ReportQuery {
+  const ReportQuery({required this.eventId, this.filter = const ReportFilter()});
+  final String eventId;
+  final ReportFilter filter;
+
+  @override
+  bool operator ==(Object other) => other is ReportQuery && other.eventId == eventId && other.filter == filter;
+
+  @override
+  int get hashCode => Object.hash(eventId, filter);
+}

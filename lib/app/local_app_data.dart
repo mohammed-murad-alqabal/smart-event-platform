@@ -26,6 +26,8 @@ import '../features/ratings/domain/session_rating_failure.dart';
 import '../features/recommendations/domain/recommendation_engine.dart';
 import '../features/organizer/domain/organizer_management_service.dart';
 import '../features/organizer/domain/organizer_report_service.dart';
+import '../features/reports/data/services/report_export_service.dart';
+import '../features/reports/domain/local_reports_service.dart';
 import '../features/tickets/data/models/ticket_model.dart';
 import '../features/tickets/data/repositories/ticket_repository_impl.dart';
 
@@ -64,6 +66,8 @@ final class LocalAppData {
       syncManager = SyncManager(SyncQueueRepository(database)),
       adminManagement = AdminManagementService(database),
       organizerManagement = OrganizerManagementService(database),
+      localReports = LocalReportsService(database),
+      reportExport = ReportExportService(),
       organizerReports = OrganizerReportService(
         OrganizerManagementService(database),
       );
@@ -83,6 +87,8 @@ final class LocalAppData {
   final SyncManager syncManager;
   final AdminManagementService adminManagement;
   final OrganizerManagementService organizerManagement;
+  final LocalReportsService localReports;
+  final ReportExportService reportExport;
   final OrganizerReportService organizerReports;
 
   Future<User?> findUserById(String userId) async {

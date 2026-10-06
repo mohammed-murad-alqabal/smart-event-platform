@@ -21,6 +21,7 @@ import '../features/organizer/presentation/pages/organizer_reports_page.dart';
 import '../features/organizer/presentation/pages/organizer_event_editor_page.dart';
 import '../features/organizer/presentation/pages/organizer_sessions_page.dart';
 import '../features/program/presentation/pages/sessions_page.dart';
+import '../features/reports/presentation/pages/local_reports_page.dart';
 import '../features/tickets/presentation/pages/my_tickets_page.dart';
 
 class SmartEventApp extends ConsumerWidget {
@@ -71,6 +72,10 @@ class SmartEventApp extends ConsumerWidget {
         case AppRoutes.admin:
           return MaterialPageRoute<void>(
             builder: (_) => const AdminDashboardPage(),
+          );
+        case AppRoutes.localReports:
+          return MaterialPageRoute<void>(
+            builder: (_) => const LocalReportsPage(),
           );
         case AppRoutes.splash:
           return MaterialPageRoute<void>(builder: (_) => const SplashPage());
