@@ -18,8 +18,10 @@ import '../features/events/data/repositories/event_repository_impl.dart';
 import '../features/events/data/repositories/registration_repository_impl.dart';
 import '../features/events/domain/entities/event.dart';
 import '../features/program/data/models/session_model.dart';
+import '../features/program/data/repositories/saved_session_repository_impl.dart';
 import '../features/program/data/repositories/session_repository_impl.dart';
 import '../features/program/domain/entities/session.dart';
+import '../features/program/domain/entities/saved_session.dart';
 import '../features/ratings/data/models/session_rating_model.dart';
 import '../features/ratings/data/repositories/session_rating_repository_impl.dart';
 import '../features/ratings/domain/session_rating_failure.dart';
@@ -59,6 +61,7 @@ final class LocalAppData {
       registrations = RegistrationRepositoryImpl(database),
       tickets = TicketRepositoryImpl(database),
       sessions = SessionRepositoryImpl(database),
+      savedSessions = SavedSessionRepositoryImpl(database),
       contacts = BusinessContactRepositoryImpl(database),
       attendance = AttendanceRepositoryImpl(database),
       ratings = SessionRatingRepositoryImpl(database),
@@ -80,6 +83,7 @@ final class LocalAppData {
   final RegistrationRepositoryImpl registrations;
   final TicketRepositoryImpl tickets;
   final SessionRepositoryImpl sessions;
+  final SavedSessionRepositoryImpl savedSessions;
   final BusinessContactRepositoryImpl contacts;
   final AttendanceRepositoryImpl attendance;
   final SessionRatingRepositoryImpl ratings;
@@ -366,27 +370,31 @@ final class LocalAppData {
     required String userId,
     required String sessionId,
   }) async {
-    final payload = {
-      'id': 'saved-$userId-$sessionId',
-      'user_id': userId,
-      'session_id': sessionId,
-      'saved_at': DateTime.now().toUtc().toIso8601String(),
-    };
-    await database.insert(DatabaseConstants.savedSessions, payload, conflictAlgorithm: ConflictAlgorithm.ignore);
-    await syncQueue.enqueue(entityType: 'saved_session', entityId: payload['id']!, operation: SyncOperationType.create, payload: payload);
+    final saved = SavedSession(
+      id: 'saved-$userId-$sessionId',
+      userId: userId,
+      sessionId: sessionId,
+      savedAt: DateTime.now().toUtc(),
+    );
+    await savedSessions.save(saved);
+    await syncQueue.enqueue(
+      entityType: 'saved_session',
+      entityId: saved.id,
+      operation: SyncOperationType.create,
+      payload: {
+        'id': saved.id,
+        'user_id': saved.userId,
+        'session_id': saved.sessionId,
+        'saved_at': saved.savedAt.toIso8601String(),
+      },
+    );
   }
 
   Future<bool> isSessionSavedForUser({
     required String userId,
     required String sessionId,
   }) async {
-    final rows = await database.query(
-      DatabaseConstants.savedSessions,
-      where: 'user_id = ? AND session_id = ?',
-      whereArgs: [userId, sessionId],
-      limit: 1,
-    );
-    return rows.isNotEmpty;
+    return savedSessions.isSaved(userId, sessionId);
   }
 
   Future<void> removeSavedSessionForUser({
@@ -394,7 +402,7 @@ final class LocalAppData {
     required String sessionId,
   }) async {
     final id = 'saved-$userId-$sessionId';
-    await database.delete(DatabaseConstants.savedSessions, where: 'user_id = ? AND session_id = ?', whereArgs: [userId, sessionId]);
+    await savedSessions.delete(userId, sessionId);
     await syncQueue.enqueue(entityType: 'saved_session', entityId: id, operation: SyncOperationType.delete, payload: {'id': id, 'user_id': userId, 'session_id': sessionId});
   }
 
@@ -403,11 +411,7 @@ final class LocalAppData {
       DatabaseConstants.sessions,
       orderBy: 'starts_at ASC',
     )).map(SessionModel.fromMap).toList();
-    final savedRows = await database.query(
-      DatabaseConstants.savedSessions,
-      where: 'user_id = ?',
-      whereArgs: [userId],
-    );
+    final savedRows = await savedSessions.listForUser(userId);
     final ratedRows = await database.query(
       DatabaseConstants.sessionRatings,
       where: 'user_id = ?',
@@ -431,7 +435,7 @@ final class LocalAppData {
           .map((row) => row['session_id']! as String)
           .toSet(),
       savedSessionIds: savedRows
-          .map((row) => row['session_id']! as String)
+          .map((saved) => saved.sessionId)
           .toSet(),
       averageRatings: averages,
       now: DateTime.now().toUtc(),
