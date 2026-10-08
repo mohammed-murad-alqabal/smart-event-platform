@@ -592,6 +592,11 @@ final reportExportServiceProvider = Provider((ref) {
   return data.reportExport;
 });
 
+final ticketPdfServiceProvider = Provider((ref) {
+  final data = ref.watch(localAppDataProvider).requireValue;
+  return data.ticketPdf;
+});
+
 final reportsEventsProvider = FutureProvider((ref) async {
   final actor = await requireCurrentUser(ref);
   return ref.watch(localReportsServiceProvider).accessibleEvents(actor: actor);

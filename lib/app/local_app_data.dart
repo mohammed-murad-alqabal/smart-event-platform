@@ -32,6 +32,7 @@ import '../features/reports/data/services/report_export_service.dart';
 import '../features/reports/domain/local_reports_service.dart';
 import '../features/tickets/data/models/ticket_model.dart';
 import '../features/tickets/data/repositories/ticket_repository_impl.dart';
+import '../features/tickets/data/services/ticket_pdf_service.dart';
 
 final class ParticipantAttendanceRecord {
   const ParticipantAttendanceRecord({
@@ -60,6 +61,7 @@ final class LocalAppData {
       events = EventRepositoryImpl(database),
       registrations = RegistrationRepositoryImpl(database),
       tickets = TicketRepositoryImpl(database),
+      ticketPdf = TicketPdfService(),
       sessions = SessionRepositoryImpl(database),
       savedSessions = SavedSessionRepositoryImpl(database),
       contacts = BusinessContactRepositoryImpl(database),
@@ -82,6 +84,7 @@ final class LocalAppData {
   final EventRepositoryImpl events;
   final RegistrationRepositoryImpl registrations;
   final TicketRepositoryImpl tickets;
+  final TicketPdfService ticketPdf;
   final SessionRepositoryImpl sessions;
   final SavedSessionRepositoryImpl savedSessions;
   final BusinessContactRepositoryImpl contacts;

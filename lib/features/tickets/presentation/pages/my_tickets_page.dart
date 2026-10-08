@@ -60,14 +60,14 @@ class MyTicketsPage extends ConsumerWidget {
   );
 }
 
-class _TicketCard extends StatelessWidget {
+class _TicketCard extends ConsumerWidget {
   const _TicketCard({required this.ticket, this.event});
 
   final TicketModel ticket;
   final Event? event;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final isIssued = ticket.status == 'issued';
     final color = isIssued ? AppColors.success : AppColors.muted;
     return Card(
@@ -132,6 +132,30 @@ class _TicketCard extends StatelessWidget {
                 'يتم التحقق من الرمز محلياً عند الدخول',
                 style: TextStyle(color: AppColors.muted),
               ),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: () async {
+                try {
+                  final file = await ref.read(ticketPdfServiceProvider).export(
+                        ticket: ticket,
+                        event: event,
+                      );
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('تم حفظ التذكرة PDF محلياً: ${file.path}')),
+                    );
+                  }
+                } catch (error) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('تعذر تصدير التذكرة: $error')),
+                    );
+                  }
+                }
+              },
+              icon: const Icon(Icons.picture_as_pdf_outlined),
+              label: const Text('تصدير التذكرة PDF'),
+            ),
           ],
         ),
       ),
