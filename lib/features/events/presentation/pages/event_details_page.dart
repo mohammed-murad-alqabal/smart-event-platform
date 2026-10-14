@@ -4,6 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/app_providers.dart';
 import '../../../../app/app_theme.dart';
 import '../../../../app/router/app_routes.dart';
+import '../../../program/domain/entities/session.dart';
+import '../../../tickets/data/models/ticket_model.dart';
+import '../../domain/entities/event.dart';
 import '../../../../shared/widgets/ui_components.dart';
 
 class EventDetailsPage extends ConsumerWidget {
@@ -13,137 +16,32 @@ class EventDetailsPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final eventState = ref.watch(eventProvider(eventId));
+    final sessionsState = ref.watch(sessionsProvider(eventId));
     final registration = ref.watch(registrationControllerProvider(eventId));
     return Scaffold(
-      appBar: AppBar(title: const Text('تفاصيل الفعالية')),
-      body: eventState.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (_, __) => const EmptyStateView(
-          title: 'تعذر العرض',
-          message: 'حدث خطأ أثناء قراءة الفعالية المحلية.',
-          icon: Icons.error_outline,
+      body: SafeArea(
+        child: eventState.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (_, __) => const EmptyStateView(
+            title: 'تعذر العرض',
+            message: 'حدث خطأ أثناء قراءة الفعالية المحلية.',
+            icon: Icons.error_outline,
+          ),
+          data: (event) => event == null
+              ? const EmptyStateView(
+                  title: 'الفعالية غير موجودة',
+                  message: 'لم يتم العثور على سجل محلي مطابق.',
+                )
+              : _EventDetailsBody(
+                  event: event,
+                  sessionsState: sessionsState,
+                  registration: registration,
+                  onRegister: () => ref
+                      .read(registrationControllerProvider(eventId).notifier)
+                      .register(),
+                  onCancel: () => _cancel(context, ref),
+                ),
         ),
-        data: (event) => event == null
-            ? const EmptyStateView(
-                title: 'الفعالية غير موجودة',
-                message: 'لم يتم العثور على سجل محلي مطابق.',
-              )
-            : ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  Container(
-                    height: 12,
-                    decoration: BoxDecoration(
-                      color: AppColors.brand,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  Text(
-                    event.title,
-                    style: Theme.of(context).textTheme.headlineSmall
-                        ?.copyWith(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 16),
-                  _InfoTile(
-                    icon: Icons.calendar_month,
-                    title: 'التاريخ',
-                    value:
-                        '${event.startsAt.day}/${event.startsAt.month}/${event.startsAt.year}',
-                  ),
-                  _InfoTile(
-                    icon: Icons.location_on,
-                    title: 'الموقع',
-                    value: event.location,
-                  ),
-                  _InfoTile(
-                    icon: Icons.people,
-                    title: 'السعة',
-                    value: '${event.capacity} مقعد',
-                  ),
-                  const SizedBox(height: 20),
-                  const Text(
-                    'عن الفعالية',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(event.description),
-                  const SizedBox(height: 24),
-                  OutlinedButton.icon(
-                    onPressed: () => Navigator.pushNamed(
-                      context,
-                      AppRoutes.sessions,
-                      arguments: event.id,
-                    ),
-                    icon: const Icon(Icons.view_agenda_outlined),
-                    label: const Text('عرض البرنامج والجلسات'),
-                  ),
-                  const SizedBox(height: 12),
-                  registration.when(
-                    data: (ticket) =>
-                        ticket == null || ticket.status == 'cancelled'
-                        ? ElevatedButton.icon(
-                            onPressed: () => ref
-                                .read(
-                                  registrationControllerProvider(eventId)
-                                      .notifier,
-                                )
-                                .register(),
-                            icon: const Icon(Icons.how_to_reg),
-                            label: Text(
-                              ticket == null
-                                  ? 'التسجيل في الفعالية'
-                                  : 'إعادة التسجيل',
-                            ),
-                          )
-                        : Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              ElevatedButton.icon(
-                                onPressed: null,
-                                icon: const Icon(Icons.check),
-                                label: Text(
-                                  'تم التسجيل محلياً (${ticket.status})',
-                                ),
-                              ),
-                              TextButton.icon(
-                                onPressed: () => _cancel(context, ref),
-                                icon: const Icon(Icons.cancel_outlined),
-                                label: const Text('إلغاء التسجيل'),
-                              ),
-                            ],
-                          ),
-                    loading: () => const SizedBox(
-                      height: 52,
-                      child: Center(child: CircularProgressIndicator()),
-                    ),
-                    error: (_, __) => ElevatedButton.icon(
-                      onPressed: () => ref
-                          .read(
-                            registrationControllerProvider(eventId).notifier,
-                          )
-                          .register(),
-                      icon: const Icon(Icons.refresh),
-                      label: const Text('إعادة محاولة التسجيل'),
-                    ),
-                  ),
-                  if (registration.hasError)
-                    const Padding(
-                      padding: EdgeInsets.only(top: 8),
-                      child: Text(
-                        'تعذر حفظ التسجيل محلياً.',
-                        style: TextStyle(color: AppColors.danger),
-                      ),
-                    ),
-                  const SizedBox(height: 8),
-                  TextButton.icon(
-                    onPressed: () =>
-                        Navigator.pushNamed(context, AppRoutes.myTicket),
-                    icon: const Icon(Icons.qr_code_2),
-                    label: const Text('فتح تذكرتي'),
-                  ),
-                ],
-              ),
       ),
     );
   }
@@ -153,47 +51,249 @@ class EventDetailsPage extends ConsumerWidget {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('إلغاء التسجيل؟'),
-        content: const Text(
-          'ستصبح التذكرة ملغاة ويمكنك إعادة التسجيل لاحقاً إذا توفرت السعة.',
-        ),
+        content: const Text('ستصبح التذكرة ملغاة ويمكنك إعادة التسجيل لاحقاً إذا توفرت السعة.'),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('تراجع'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('إلغاء التسجيل'),
-          ),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('تراجع')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('إلغاء التسجيل')),
         ],
       ),
     );
     if (confirmed != true || !context.mounted) return;
     await ref.read(registrationControllerProvider(eventId).notifier).cancel();
     if (context.mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('تم إلغاء التسجيل.')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم إلغاء التسجيل محلياً.')));
     }
   }
 }
 
-class _InfoTile extends StatelessWidget {
-  const _InfoTile({
-    required this.icon,
-    required this.title,
-    required this.value,
+class _EventDetailsBody extends StatelessWidget {
+  const _EventDetailsBody({
+    required this.event,
+    required this.sessionsState,
+    required this.registration,
+    required this.onRegister,
+    required this.onCancel,
   });
+  final Event event;
+  final AsyncValue<List<Session>> sessionsState;
+  final AsyncValue<TicketModel?> registration;
+  final VoidCallback onRegister;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) => CustomScrollView(
+        slivers: [
+          SliverAppBar(
+            pinned: true,
+            expandedHeight: 220,
+            backgroundColor: AppColors.brand,
+            foregroundColor: Colors.white,
+            title: const Text('تفاصيل الفعالية'),
+            flexibleSpace: FlexibleSpaceBar(
+              background: Container(
+                color: AppColors.brand,
+                alignment: Alignment.center,
+                padding: const EdgeInsets.only(top: 48),
+                child: const Icon(Icons.auto_awesome, color: Colors.white, size: 76),
+              ),
+            ),
+          ),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Transform.translate(
+                    offset: const Offset(0, -28),
+                    child: _EventSummaryCard(event: event),
+                  ),
+                  Text(
+                    event.description,
+                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(height: 1.6),
+                  ),
+                  const SizedBox(height: 18),
+                  _TagRow(event: event),
+                  const SizedBox(height: 18),
+                  _CapacityCard(event: event),
+                  const SizedBox(height: 18),
+                  _SessionSummary(sessionsState: sessionsState),
+                  const SizedBox(height: 18),
+                  OutlinedButton.icon(
+                    onPressed: () => Navigator.pushNamed(context, AppRoutes.sessions, arguments: event.id),
+                    icon: const Icon(Icons.view_agenda_outlined),
+                    label: const Text('عرض البرنامج والجلسات'),
+                  ),
+                  const SizedBox(height: 10),
+                  _RegistrationAction(
+                    registration: registration,
+                    onRegister: onRegister,
+                    onCancel: onCancel,
+                  ),
+                  const SizedBox(height: 8),
+                  TextButton.icon(
+                    onPressed: () => Navigator.pushNamed(context, AppRoutes.myTicket),
+                    icon: const Icon(Icons.qr_code_2),
+                    label: const Text('فتح تذكرتي'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+}
+
+class _EventSummaryCard extends StatelessWidget {
+  const _EventSummaryCard({required this.event});
+  final Event event;
+
+  @override
+  Widget build(BuildContext context) => Card(
+        elevation: 3,
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                event.title,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.headlineSmall?.copyWith(color: AppColors.brand, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 14),
+              _InfoTile(icon: Icons.calendar_month, title: 'التاريخ', value: _date(event.startsAt)),
+              _InfoTile(icon: Icons.location_on, title: 'الموقع', value: event.location),
+              _InfoTile(icon: Icons.schedule, title: 'الوقت', value: '${_time(event.startsAt)} - ${_time(event.endsAt)}'),
+            ],
+          ),
+        ),
+      );
+}
+
+class _TagRow extends StatelessWidget {
+  const _TagRow({required this.event});
+  final Event event;
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          _Tag(label: 'فعالية محلية', icon: Icons.wifi_off),
+          _Tag(label: event.status == 'active' ? 'مفتوحة للتسجيل' : event.status, icon: Icons.event_available),
+          _Tag(label: '${event.capacity} مقعد', icon: Icons.people_outline),
+        ],
+      );
+}
+
+class _Tag extends StatelessWidget {
+  const _Tag({required this.label, required this.icon});
+  final String label;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) => Chip(
+        avatar: Icon(icon, size: 17, color: AppColors.accent),
+        label: Text(label),
+        side: const BorderSide(color: AppColors.accent),
+        backgroundColor: Colors.white,
+      );
+}
+
+class _CapacityCard extends StatelessWidget {
+  const _CapacityCard({required this.event});
+  final Event event;
+
+  @override
+  Widget build(BuildContext context) => Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(child: Text('السعة المتاحة', style: Theme.of(context).textTheme.titleMedium)),
+                  Text('${event.capacity} مقعد', style: const TextStyle(color: AppColors.brand, fontWeight: FontWeight.bold)),
+                ],
+              ),
+              const SizedBox(height: 10),
+              const LinearProgressIndicator(value: 0, minHeight: 8, color: AppColors.accent, backgroundColor: Color(0xFFE4E7EC)),
+              const SizedBox(height: 8),
+              const Text('يُحدّث عدد التسجيلات من قاعدة البيانات المحلية عند توفر السجل.', style: TextStyle(color: AppColors.muted)),
+            ],
+          ),
+        ),
+      );
+}
+
+class _SessionSummary extends StatelessWidget {
+  const _SessionSummary({required this.sessionsState});
+  final AsyncValue<List<Session>> sessionsState;
+
+  @override
+  Widget build(BuildContext context) => sessionsState.when(
+        loading: () => const Card(child: ListTile(leading: CircularProgressIndicator(), title: Text('جاري قراءة البرنامج...'))),
+        error: (_, __) => const Card(child: ListTile(leading: Icon(Icons.info_outline), title: Text('عدد الجلسات غير متاح محلياً'))),
+        data: (sessions) => Card(
+          child: ListTile(
+            leading: const Icon(Icons.view_agenda_outlined, color: AppColors.accent),
+            title: const Text('عدد الجلسات'),
+            trailing: Text('${sessions.length}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: AppColors.brand)),
+          ),
+        ),
+      );
+}
+
+class _RegistrationAction extends StatelessWidget {
+  const _RegistrationAction({required this.registration, required this.onRegister, required this.onCancel});
+  final AsyncValue<TicketModel?> registration;
+  final VoidCallback onRegister;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) => registration.when(
+        loading: () => const SizedBox(height: 52, child: Center(child: CircularProgressIndicator())),
+        error: (_, __) => ElevatedButton.icon(
+          onPressed: null,
+          icon: const Icon(Icons.error_outline),
+          label: const Text('تعذر قراءة التسجيل المحلي'),
+        ),
+        data: (ticket) => ticket == null || ticket.status == 'cancelled'
+            ? ElevatedButton.icon(
+                onPressed: onRegister,
+                icon: const Icon(Icons.how_to_reg),
+                label: Text(ticket == null ? 'التسجيل في الفعالية' : 'إعادة التسجيل'),
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ElevatedButton.icon(
+                    onPressed: null,
+                    icon: const Icon(Icons.check),
+                    label: Text('تم التسجيل محلياً (${ticket.status})'),
+                  ),
+                  TextButton.icon(onPressed: onCancel, icon: const Icon(Icons.cancel_outlined), label: const Text('إلغاء التسجيل')),
+                ],
+              ),
+      );
+}
+
+class _InfoTile extends StatelessWidget {
+  const _InfoTile({required this.icon, required this.title, required this.value});
   final IconData icon;
   final String title;
   final String value;
+
   @override
   Widget build(BuildContext context) => ListTile(
-    contentPadding: EdgeInsets.zero,
-    leading: CircleAvatar(
-      backgroundColor: AppColors.brand.withValues(alpha: .1),
-      child: Icon(icon, color: AppColors.brand),
-    ),
-    title: Text(title, style: const TextStyle(color: AppColors.muted)),
-    subtitle: Text(value, style: const TextStyle(fontWeight: FontWeight.bold)),
-  );
+        contentPadding: EdgeInsets.zero,
+        leading: CircleAvatar(backgroundColor: AppColors.brand.withValues(alpha: .1), child: Icon(icon, color: AppColors.brand)),
+        title: Text(title, style: const TextStyle(color: AppColors.muted)),
+        subtitle: Text(value, style: const TextStyle(fontWeight: FontWeight.bold)),
+      );
 }
+
+String _date(DateTime value) => '${value.day}/${value.month}/${value.year}';
+String _time(DateTime value) => '${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}';
