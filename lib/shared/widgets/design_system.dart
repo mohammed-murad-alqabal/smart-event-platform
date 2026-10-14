@@ -89,9 +89,10 @@ class _RolePill extends StatelessWidget {
 }
 
 class DesignSectionTitle extends StatelessWidget {
-  const DesignSectionTitle(this.title, {super.key, this.action});
+  const DesignSectionTitle(this.title, {super.key, this.action, this.onAction});
   final String title;
   final String? action;
+  final VoidCallback? onAction;
   @override
   Widget build(BuildContext context) => Row(
     children: [
@@ -111,7 +112,8 @@ class DesignSectionTitle extends StatelessWidget {
               ?.copyWith(color: AppColors.brand, fontWeight: FontWeight.w800),
         ),
       ),
-      if (action != null) TextButton(onPressed: () {}, child: Text(action!)),
+      if (action != null)
+        TextButton(onPressed: onAction, child: Text(action!)),
     ],
   );
 }
@@ -212,8 +214,9 @@ class DesignBottomNav extends StatelessWidget {
       currentIndex: selectedIndex,
       onTap: onTap,
       type: BottomNavigationBarType.fixed,
+      backgroundColor: organizer ? AppColors.brand : Colors.white,
       selectedItemColor: AppColors.accent,
-      unselectedItemColor: AppColors.muted,
+      unselectedItemColor: organizer ? Colors.white70 : AppColors.muted,
       items: [
         for (final item in items)
           BottomNavigationBarItem(icon: Icon(item.$2), label: item.$1),

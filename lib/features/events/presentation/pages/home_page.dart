@@ -102,10 +102,7 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    DesignSectionTitle(
-                      'فعاليات قادمة',
-                      action: filtered.isEmpty ? null : 'عرض الكل',
-                    ),
+                    const DesignSectionTitle('فعاليات قادمة'),
                     const SizedBox(height: 12),
                     if (filtered.isEmpty)
                       const EmptyStateView(

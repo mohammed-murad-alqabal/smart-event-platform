@@ -192,6 +192,60 @@ class _ReportContent extends StatelessWidget {
             ?.copyWith(fontWeight: FontWeight.bold),
       ),
       const SizedBox(height: 12),
+      const Text(
+        'تقارير محلية جاهزة',
+        style: TextStyle(
+          color: AppColors.brand,
+          fontSize: 18,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+      const SizedBox(height: 10),
+      _ReportPreviewCard(
+        title: 'تقرير الحضور الشامل',
+        description: 'إحصاءات التسجيل والحضور والمشاركين حسب الفعالية.',
+        value: '${report.attendedParticipantCount} حاضر',
+        icon: Icons.groups_outlined,
+        onPreview: () => _showPreview(
+          context,
+          'تقرير الحضور الشامل',
+          'التسجيلات: ${report.registrationCount}\nالحاضرون: ${report.attendedParticipantCount}\nنسبة الحضور: ${(report.attendanceRate * 100).toStringAsFixed(1)}%',
+        ),
+      ),
+      _ReportPreviewCard(
+        title: 'تقرير إشغال القاعات',
+        description: 'مؤشر تشغيلي مبني على التسجيلات والسعة المحلية.',
+        value: '${report.registrationCount} تسجيل',
+        icon: Icons.business_outlined,
+        onPreview: () => _showPreview(
+          context,
+          'تقرير إشغال القاعات',
+          'الجلسات المسجلة: ${report.sessionCount}\nالسعة التفصيلية للقاعات تتطلب بيانات القاعات المرتبطة بالجلسات.',
+        ),
+      ),
+      _ReportPreviewCard(
+        title: 'تقرير التقييمات',
+        description: 'مساحة مخصصة لنتائج تقييم الجلسات المحلية.',
+        value: 'ضمن التقرير المحلي',
+        icon: Icons.star_outline,
+        onPreview: () => _showPreview(
+          context,
+          'تقرير التقييمات',
+          'يُعرض متوسط التقييم عند توفر سجلات التقييم المحلية المرتبطة بالفعالية.',
+        ),
+      ),
+      _ReportPreviewCard(
+        title: 'تقرير التبادل الشبكي',
+        description: 'ملخص جهات الاتصال المستخرجة والمحفوظة محلياً.',
+        value: 'بيانات محلية',
+        icon: Icons.qr_code_2_outlined,
+        onPreview: () => _showPreview(
+          context,
+          'تقرير التبادل الشبكي',
+          'تظل جهات الاتصال داخل SQLite ولا تُرسل إلى أي خدمة خارجية.',
+        ),
+      ),
+      const SizedBox(height: 12),
       GridView.count(
         crossAxisCount: 2,
         shrinkWrap: true,
@@ -258,6 +312,56 @@ class _ReportContent extends StatelessWidget {
     ],
   );
 
+  static Future<void> _showPreview(
+    BuildContext context,
+    String title,
+    String content,
+  ) async {
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: Text(content),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('إغلاق'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ReportPreviewCard extends StatelessWidget {
+  const _ReportPreviewCard({
+    required this.title,
+    required this.description,
+    required this.value,
+    required this.icon,
+    required this.onPreview,
+  });
+
+  final String title;
+  final String description;
+  final String value;
+  final IconData icon;
+  final VoidCallback onPreview;
+
+  @override
+  Widget build(BuildContext context) => Card(
+        child: ListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          leading: Icon(icon, color: AppColors.brand, size: 32),
+          title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
+          subtitle: Text('$description\n$value'),
+          isThreeLine: true,
+          trailing: OutlinedButton(
+            onPressed: onPreview,
+            child: const Text('معاينة'),
+          ),
+        ),
+      );
   static Future<void> _copy(
     BuildContext context,
     String content,

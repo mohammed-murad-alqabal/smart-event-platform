@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -73,6 +75,26 @@ class _BusinessCardOcrPageState extends ConsumerState<BusinessCardOcrPage> {
       setState(() => errorMessage = 'انتهت الجلسة؛ سجّل الدخول ثم أعد المحاولة.');
       return;
     }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('تأكيد حفظ جهة الاتصال'),
+        content: const Text(
+          'ستُحفظ البيانات التي راجعتها محلياً على هذا الجهاز فقط. هل تريد المتابعة؟',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('مراجعة لاحقاً'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('حفظ محلياً'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
     final now = DateTime.now().toUtc();
     final contact = BusinessContactModel(
       id: 'contact-${user.id}-${now.microsecondsSinceEpoch}',
@@ -116,17 +138,33 @@ class _BusinessCardOcrPageState extends ConsumerState<BusinessCardOcrPage> {
                 ),
                 child: imagePath == null
                     ? const Center(
-                        child: Icon(
-                          Icons.document_scanner_outlined,
-                          size: 76,
-                          color: AppColors.brand,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.document_scanner_outlined, size: 76, color: AppColors.brand),
+                            SizedBox(height: 8),
+                            Text('ضع بطاقة العمل داخل الإطار', style: TextStyle(color: AppColors.brand)),
+                          ],
                         ),
                       )
-                    : const Center(
-                        child: Icon(
-                          Icons.check_circle,
-                          size: 76,
-                          color: AppColors.success,
+                    : ClipRRect(
+                        borderRadius: BorderRadius.circular(14),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            Image.file(File(imagePath!), fit: BoxFit.cover),
+                            const Align(
+                              alignment: AlignmentDirectional.topEnd,
+                              child: Padding(
+                                padding: EdgeInsets.all(10),
+                                child: StatusPill(
+                                  label: 'تم الالتقاط',
+                                  color: AppColors.success,
+                                  icon: Icons.check_circle,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
               ),
