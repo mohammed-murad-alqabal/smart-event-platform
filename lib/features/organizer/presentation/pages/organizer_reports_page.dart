@@ -312,6 +312,17 @@ class _ReportContent extends StatelessWidget {
     ],
   );
 
+  static Future<void> _copy(
+    BuildContext context,
+    String content,
+    String message,
+  ) async {
+    await Clipboard.setData(ClipboardData(text: content));
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    }
+  }
+
   static Future<void> _showPreview(
     BuildContext context,
     String title,
@@ -362,16 +373,6 @@ class _ReportPreviewCard extends StatelessWidget {
           ),
         ),
       );
-  static Future<void> _copy(
-    BuildContext context,
-    String content,
-    String message,
-  ) async {
-    await Clipboard.setData(ClipboardData(text: content));
-    if (context.mounted)
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
-  }
 }
 
 class _AttendanceLog extends ConsumerWidget {
