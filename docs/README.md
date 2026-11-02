@@ -33,6 +33,7 @@
 | 27 | [نموذج التشغيل والتحليل](27-product-operating-model-and-swot.md) | Personas وSWOT والسيناريوهات |
 | 28 | [مطابقة تصاميم الواجهات مع التنفيذ](28-ui-implementation-mapping.md) | ربط الشاشات الخمس والعشرين بكود Flutter |
 | 29 | [خدمات الكاميرا وQR وOCR](29-device-services-camera-qr-ocr.md) | منطق الجهاز والاختبارات وحدود المنصات |
+| 30 | [دليل ربط Firebase Auth وFirestore](firebase-auth-firestore-integration-guide-ar.md) | إعداد Firebase وخريطة تحويل المصادقة المحلية |
 
 ## المخططات القابلة لإعادة الاستخدام
 
