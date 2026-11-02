@@ -30,6 +30,7 @@ dev_dependencies:
     sdk: flutter
   flutter_lints: ^6.0.0
   sqflite_common_ffi: ^2.3.5+1
+  flutter_launcher_icons: ^0.14.4
 
 flutter:
   uses-material-design: true
@@ -43,6 +44,16 @@ flutter:
         - asset: assets/fonts/NotoSansArabic-Regular.ttf
         - asset: assets/fonts/NotoSansArabic-Bold.ttf
           weight: 700
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: assets/branding/smart_event_launcher_icon.png
+  remove_alpha_ios: true
+  background_color_ios: "#004C4C"
+  adaptive_icon_background: "#004C4C"
+  adaptive_icon_foreground: assets/branding/smart_event_launcher_foreground.png
+  adaptive_icon_foreground_inset: 0
 
 # image 4.11 uses ZLibDecoder.decodeLazy, added after the lockfile's archive 4.0.9.
 dependency_overrides:
