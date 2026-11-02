@@ -32,6 +32,9 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/branding/smart_event_logo.png
+    - assets/events/
   fonts:
     - family: NotoSansArabic
       fonts:

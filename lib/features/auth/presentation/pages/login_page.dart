@@ -80,10 +80,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                   ),
                   child: const Column(
                     children: [
-                      Icon(
-                        Icons.event_available,
-                        color: Colors.white,
-                        size: 56,
+                      Image.asset(
+                        'assets/branding/smart_event_logo.png',
+                        width: 64,
+                        height: 64,
                       ),
                       SizedBox(height: 12),
                       Text(

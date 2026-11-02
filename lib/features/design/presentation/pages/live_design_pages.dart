@@ -24,7 +24,7 @@ class SplashPage extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Icon(Icons.event_available_rounded, color: Colors.white, size: 92),
+              Image.asset('assets/branding/smart_event_logo.png', width: 92, height: 92),
               const SizedBox(height: 24),
               const Text('نظام إدارة الفعاليات الذكي', textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.w800)),
               const SizedBox(height: 8),

@@ -5,6 +5,7 @@ import '../../../../app/app_providers.dart';
 import '../../../../app/app_theme.dart';
 import '../../../../app/router/app_routes.dart';
 import '../../../../shared/widgets/design_system.dart';
+import '../../../../shared/widgets/event_cover.dart';
 import '../../../../shared/widgets/ui_components.dart';
 import '../../../recommendations/presentation/pages/recommendations_page.dart';
 import '../../domain/entities/event.dart';
@@ -277,15 +278,7 @@ class _HomeEventCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Container(
-                  height: 92,
-                  color: AppColors.brand,
-                  child: const Icon(
-                    Icons.event_available_rounded,
-                    color: Colors.white,
-                    size: 44,
-                  ),
-                ),
+                EventCover(event: event, height: 92),
                 Expanded(
                   child: Padding(
                     padding: const EdgeInsets.all(12),

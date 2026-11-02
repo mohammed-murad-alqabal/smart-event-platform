@@ -8,6 +8,7 @@ import '../../../program/domain/entities/session.dart';
 import '../../../tickets/data/models/ticket_model.dart';
 import '../../domain/entities/event.dart';
 import '../../../../shared/widgets/ui_components.dart';
+import '../../../../shared/widgets/event_cover.dart';
 
 class EventDetailsPage extends ConsumerWidget {
   const EventDetailsPage({super.key, required this.eventId});
@@ -90,11 +91,12 @@ class _EventDetailsBody extends StatelessWidget {
             foregroundColor: Colors.white,
             title: const Text('تفاصيل الفعالية'),
             flexibleSpace: FlexibleSpaceBar(
-              background: Container(
-                color: AppColors.brand,
-                alignment: Alignment.center,
-                padding: const EdgeInsets.only(top: 48),
-                child: const Icon(Icons.auto_awesome, color: Colors.white, size: 76),
+              background: Stack(
+                fit: StackFit.expand,
+                children: [
+                  EventCover(event: event, height: 220),
+                  Container(color: AppColors.brand.withValues(alpha: .32)),
+                ],
               ),
             ),
           ),
