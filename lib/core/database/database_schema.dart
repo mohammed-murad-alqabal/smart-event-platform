@@ -11,7 +11,18 @@ abstract final class DatabaseSchema {
         name TEXT NOT NULL,
         email TEXT NOT NULL UNIQUE,
         role TEXT NOT NULL CHECK (role IN ('participant', 'organizer', 'admin')),
+        phone TEXT NOT NULL DEFAULT '',
         created_at TEXT NOT NULL
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE ${DatabaseConstants.localCredentials} (
+        user_id TEXT PRIMARY KEY,
+        salt TEXT NOT NULL,
+        password_hash TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (user_id) REFERENCES ${DatabaseConstants.users}(id) ON DELETE CASCADE
       )
     ''');
 
@@ -153,11 +164,23 @@ abstract final class DatabaseSchema {
   }
 
   static Future<void> _createIndexes(DatabaseExecutor db) async {
-    await db.execute('CREATE INDEX idx_events_organizer ON events(organizer_id)');
-    await db.execute('CREATE INDEX idx_events_dates ON events(starts_at, ends_at)');
-    await db.execute('CREATE INDEX idx_sessions_event_dates ON sessions(event_id, starts_at)');
-    await db.execute('CREATE INDEX idx_registrations_user ON registrations(user_id)');
-    await db.execute('CREATE INDEX idx_attendance_session ON attendance(session_id)');
-    await db.execute('CREATE INDEX idx_contacts_owner ON business_contacts(owner_id)');
+    await db.execute(
+      'CREATE INDEX idx_events_organizer ON events(organizer_id)',
+    );
+    await db.execute(
+      'CREATE INDEX idx_events_dates ON events(starts_at, ends_at)',
+    );
+    await db.execute(
+      'CREATE INDEX idx_sessions_event_dates ON sessions(event_id, starts_at)',
+    );
+    await db.execute(
+      'CREATE INDEX idx_registrations_user ON registrations(user_id)',
+    );
+    await db.execute(
+      'CREATE INDEX idx_attendance_session ON attendance(session_id)',
+    );
+    await db.execute(
+      'CREATE INDEX idx_contacts_owner ON business_contacts(owner_id)',
+    );
   }
 }

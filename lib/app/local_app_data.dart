@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:math';
+
 import 'package:sqflite/sqflite.dart';
 
 import '../core/database/database_constants.dart';
@@ -114,6 +117,20 @@ final class LocalAppData {
 
   Future<List<Event>> listEvents({String? organizerId}) =>
       events.list(organizerId: organizerId);
+
+  Future<int> activeRegistrationCount(String eventId) => database.transaction(
+    (transaction) async =>
+        Sqflite.firstIntValue(
+          await transaction.rawQuery(
+            '''SELECT COUNT(*) FROM ${DatabaseConstants.registrations} r
+               INNER JOIN ${DatabaseConstants.tickets} t ON t.registration_id = r.id
+               WHERE r.event_id = ? AND t.status != 'cancelled' ''',
+            [eventId],
+          ),
+        ) ??
+        0,
+  );
+
   Future<List<Session>> listSessions(String eventId) =>
       sessions.listByEvent(eventId);
 
@@ -294,17 +311,25 @@ final class LocalAppData {
       } else {
         await tx.insert(DatabaseConstants.registrations, registration.toMap());
       }
+      final random = Random.secure();
+      final nonce = base64Url.encode(
+        List<int>.generate(32, (_) => random.nextInt(256)),
+      );
       final ticket = TicketModel(
         id: 'ticket-${registration.id}',
         registrationId: registration.id,
-        qrNonce: 'nonce-${registration.id}',
+        qrNonce: nonce,
         issuedAt: now,
         status: 'issued',
       );
       if (existingTicket != null) {
         await tx.update(
           DatabaseConstants.tickets,
-          {'issued_at': now.toIso8601String(), 'status': 'issued'},
+          {
+            'qr_nonce': ticket.qrNonce,
+            'issued_at': now.toIso8601String(),
+            'status': 'issued',
+          },
           where: 'id = ?',
           whereArgs: [existingTicket.id],
         );
@@ -316,13 +341,22 @@ final class LocalAppData {
     await syncQueue.enqueue(
       entityType: 'registration',
       entityId: 'registration-$eventId-$userId',
-      operation: existing == null ? SyncOperationType.create : SyncOperationType.update,
-      payload: {'id': 'registration-$eventId-$userId', 'event_id': eventId, 'user_id': userId, 'created_at': now.toIso8601String()},
+      operation: existing == null
+          ? SyncOperationType.create
+          : SyncOperationType.update,
+      payload: {
+        'id': 'registration-$eventId-$userId',
+        'event_id': eventId,
+        'user_id': userId,
+        'created_at': now.toIso8601String(),
+      },
     );
     await syncQueue.enqueue(
       entityType: 'ticket',
       entityId: ticket.id,
-      operation: existingTicket == null ? SyncOperationType.create : SyncOperationType.update,
+      operation: existingTicket == null
+          ? SyncOperationType.create
+          : SyncOperationType.update,
       payload: ticket.toMap(),
     );
     return ticket;
@@ -406,7 +440,12 @@ final class LocalAppData {
   }) async {
     final id = 'saved-$userId-$sessionId';
     await savedSessions.delete(userId, sessionId);
-    await syncQueue.enqueue(entityType: 'saved_session', entityId: id, operation: SyncOperationType.delete, payload: {'id': id, 'user_id': userId, 'session_id': sessionId});
+    await syncQueue.enqueue(
+      entityType: 'saved_session',
+      entityId: id,
+      operation: SyncOperationType.delete,
+      payload: {'id': id, 'user_id': userId, 'session_id': sessionId},
+    );
   }
 
   Future<List<Session>> recommendationsForUser(String userId) async {
@@ -437,9 +476,7 @@ final class LocalAppData {
       ratedSessionIds: ratedRows
           .map((row) => row['session_id']! as String)
           .toSet(),
-      savedSessionIds: savedRows
-          .map((saved) => saved.sessionId)
-          .toSet(),
+      savedSessionIds: savedRows.map((saved) => saved.sessionId).toSet(),
       averageRatings: averages,
       now: DateTime.now().toUtc(),
     );

@@ -1,59 +1,51 @@
 # مطابقة تصاميم الواجهات مع تنفيذ Flutter
 
-تمت مراجعة أصول `design/ui/assets/screens/` وعددها 25 شاشة. يميز هذا السجل بين الواجهة الإنتاجية الفعلية و`reference scaffold` حتى لا تُعد الصفحات الثابتة أو التجريبية تنفيذًا نهائيًا.
+هذه الخريطة تربط الشاشات المرجعية الخمس والعشرين في `design/ui/assets/screens/` بالتنفيذ الحالي. كلمة «منفذة» تعني وجود مسار وبيانات/إجراء فعليين، ولا تعني تطابقاً بكسلياً مع الصور. ما زالت هناك مراجعة بصرية على أجهزة فعلية مطلوبة.
 
-## القواعد المرئية المعتمدة
+## الأسس المشتركة
 
-- **الاتجاه:** RTL وMobile-First.
-- **الهوية:** `#004C4C` للرأس والهوية، و`#E36414` للأفعال والحالات النشطة.
-- **الخلفية:** `#F7F9F9` مع بطاقات بيضاء وحواف مستديرة.
-- **التنقل:** أربع وجهات للمشارك وخمس وجهات للمنظم.
-- **الحالات:** تحميل، فراغ، خطأ، نجاح، Offline، ورفض الصلاحية برسالة نصية لا تعتمد على اللون وحده.
-- **الخصوصية:** OCR يعرض نتيجة للمراجعة قبل الحفظ، والمزامنة السحابية غير مفعلة في MVP المحلي.
+- اللغة العربية واتجاه RTL، مع خط Noto Sans Arabic، وألوان العلامة الأساسية `#004C4C` و`#E36414`.
+- أصبح الشعار الموجود في `assets/branding/smart_event_logo.png` مستخدماً في شاشة البدء والرؤوس المشتركة، وأضيف أصل أيقونة مربّع 512×512 في `assets/branding/smart_event_app_icon.png`.
+- التخزين المحلي عبر SQLite هو مصدر الحقيقة في الإصدار الحالي. الشاشة لا تدّعي وجود اتصال أو مزامنة سحابية غير مفعّلة.
+- تدعم المسارات حالات تحميل/فراغ/خطأ أساسية؛ لا يوجد حتى الآن اختبار Golden لكل شاشة أو لكل مقاس.
 
-## سجل التنفيذ
+## سجل الشاشات
 
-| # | التصميم | المسار/التنفيذ | الحالة |
+| # | الشاشة المرجعية | التنفيذ | الحالة الحالية والحدود |
 |---:|---|---|---|
-| 1 | Splash Screen | `SplashPage` — `/splash` | مرجع بصري؛ ليست نقطة بدء التطبيق بعد |
-| 2 | Login Screen | `LoginPage` | منفذ ومربوط |
-| 3 | Registration Screen | `RegistrationPage` — `/register` | مرجع شكلي؛ الربط المحلي الكامل لاحق |
-| 4 | Profile Screen | `ProfilePage` — `/profile` | مرجع شكلي؛ يوجد محتوى ملف داخل `HomePage` |
-| 5 | Home Screen | `HomePage` + رأس البحث و`DesignBottomNav` | منفذ وظيفياً وبصرياً ضمن P0 |
-| 6 | Event Details | `EventDetailsPage` | منفذ وظيفياً وبصرياً ضمن P0 |
-| 7 | Sessions List | `SessionsPage` | منفذ وظيفياً |
-| 8 | Digital Badge QR | `MyTicketsPage` + QR فعلي؛ `DigitalBadgePage` مرجع | منفذ وظيفياً؛ المرجع القديم غير إنتاجي |
-| 9 | Recommendations | `RecommendationsPage` | منفذ وظيفياً من SQLite |
-| 10 | Session Details & Rating | `SessionsPage` + `RateSessionDialog` | منفذ وظيفياً بعد الحضور |
-| 11 | Business Card OCR | `BusinessCardOcrPage` — `/contacts/ocr` | منفذ فعلياً مع معاينة وتأكيد حفظ محلي ضمن P1 |
-| 12 | Contacts / Networking | `ContactsPage` — `/contacts` | مرجع/حالة فارغة؛ CRUD مستقل لاحق |
-| 13 | Organizer Dashboard | `OrganizerDashboardPage` | منفذ وظيفياً وبصرياً ضمن P0 |
-| 14 | Create Event | `OrganizerCreateEventPage` — `/organizer/events/create` | منفذ بصرياً؛ CRUD الكامل مرحلة لاحقة |
-| 15 | Manage Sessions | `ManageSessionsPage` — `/organizer/sessions` | منفذ بصرياً؛ CRUD الكامل مرحلة لاحقة |
-| 16 | Attendees Management | `AttendeesPage` — `/organizer/attendees` | منفذ بصرياً |
-| 17 | QR Scanner | `QrScannerPage` — `/organizer/scan` | منفذ فعلياً عبر mobile_scanner وخدمة تحقق SQLite |
-| 18 | Attendance Log | `AttendanceLogPage` — `/organizer/attendance` | منفذ بصرياً مع سجل محلي قائم |
-| 19 | Ratings & Feedback | `RatingsFeedbackPage` — `/organizer/ratings` | منفذ بصرياً مع تقييم المشارك قائم |
-| 20 | Export Reports | `OrganizerReportsPage` — `/organizer/reports` | منفذ محلياً ببطاقات معاينة وCSV؛ PDF/JSON عبر مسار التقارير العام |
-| 21 | Settings | `SettingsPage` — `/settings` | منفذ مع توضيح التخزين المحلي |
-| 22 | Offline Status | `OfflineStatusPage` — `/offline` | منفذ ومطابق لقرار Offline-First |
-| 23 | Search | بحث محلي داخل `HomePage`؛ `SearchPage` مرجع | منفذ جزئياً؛ التصفية المحلية متاحة في الشاشة الرئيسية |
-| 24 | Notifications | `NotificationsPage` — `/notifications` | مرجع بصري؛ إعداد التذكيرات المحلي منفذ، والمركز الكامل لاحق |
-| 25 | My Tickets | `MyTicketsPage` | منفذ وظيفياً مع SQLite |
+| 1 | Splash Screen | `SplashPage` و`_SessionGate` | شاشة بدء بعلامة التطبيق، تستعيد الجلسة وتوجّه حسب الدور؛ لا توجد حركة/انتقال مطابق للصورة. |
+| 2 | Login Screen | `LoginPage` و`AuthController` | دخول محلي يتحقق من كلمة المرور والدور المخزّن، مع إظهار/إخفاء كلمة المرور، وأخطاء واضحة، ومتابعة كزائر. لا يوجد دخول سحابي. |
+| 3 | Registration Screen | `RegistrationPage` | اسم وبريد وهاتف اختياري وكلمة مرور وتأكيد واختيار مشارك/منظم؛ الحساب محلي. إنشاء المدير غير متاح من شاشة التسجيل. |
+| 4 | Profile Screen | `ProfilePage` وملف Home | الاسم والبريد والهاتف والدور وتاريخ الإنشاء والتذاكر والإعدادات وتسجيل الخروج ديناميكية؛ لا يوجد تحرير للاسم/الهاتف أو اهتمامات محفوظة. |
+| 5 | Home Screen | `HomePage` | تحية ديناميكية، فعاليات من SQLite، بحث وبطاقات مرتبطة بالتفاصيل، وشريط تنقل؛ الأبعاد والتفاصيل لا تزال تقريبية مقارنة بالمرجع. |
+| 6 | Event Details | `EventDetailsPage` | التفاصيل والجلسات والتسجيل والإلغاء؛ عداد المقاعد ونسبة الامتلاء يقرآن التسجيلات غير الملغاة محلياً، مع استمرار التحقق النهائي داخل معاملة SQLite. |
+| 7 | Sessions List | `SessionsPage` | جلسات الفعالية الفعلية وحالات الحفظ والتوصية؛ يلزم اختبار يدوي للتخطيط على مقاسات هاتف مختلفة. |
+| 8 | Digital Badge QR | `DigitalBadgePage` → `MyTicketsPage` | يعرض QR حقيقياً مرتبطاً بتذكرة، مع nonce عشوائي 32 بايت؛ شاشة الشارة المستقلة لا تزال إحالة إلى التذاكر. |
+| 9 | Recommendations | `RecommendationsPage` | اقتراحات محلية مبنية على الجلسات والتقييمات/الحفظ المتاحة؛ fallback عند قلة البيانات محلي. |
+| 10 | Session Details & Rating | `SessionsPage` و`RateSessionDialog` | لا يسمح بالتقييم إلا بعد تحقق الحضور، ويمنع التكرار؛ تفاصيل الشاشة ليست مطابقة تماماً للصورة. |
+| 11 | Business Card OCR Scanner | `BusinessCardOcrPage` | التقاط على الجهاز ومراجعة وموافقة قبل الحفظ؛ محرك ML Kit المستخدم يدعم النص اللاتيني، وأضيف إدخال يدوي واضح للبطاقات العربية. |
+| 12 | Contacts / Networking | `ContactsPage` | بيانات محلية قابلة للبحث والإضافة من OCR والحذف بعد تأكيد؛ التحرير والمشاركة الشبكية غير مفعّلين. |
+| 13 | Organizer Dashboard | `OrganizerDashboardPage` | ملخص تشغيل فعلي من بيانات المنظم؛ الرسوم الحالية مؤشرات سعة مبسطة وليست نسخة مطابقة للمرجع. |
+| 14 | Create Event | `OrganizerEventEditorPage` | إنشاء وتحرير فعالية وربط المنظم؛ يلزم اختبار الجهاز النهائي وGolden للمقاسات. |
+| 15 | Manage Sessions | `OrganizerSessionsPage` | إدارة الجلسات محلياً ضمن ملكية الفعالية؛ تجربة إضافة/تعديل متاحة، مع حاجة لاستكمال المطابقة البصرية. |
+| 16 | Attendees Management | `OrganizerAttendeesPage` | قائمة المشاركين وحالات التذاكر والحضور الفعلية ضمن صلاحية مالك الفعالية. |
+| 17 | QR Scanner | `QrScannerPage` | مسح عبر `mobile_scanner` والتحقق من nonce/الفعالية/الجلسة/الحضور محلياً؛ لم يُختبر على كاميرا جهاز ضمن هذه الدورة. |
+| 18 | Attendance Log | `AttendanceLogPage` | سجل SQLite مع اختيار الفعالية؛ لم يعد يقتصر على أول فعالية للمنظم. |
+| 19 | Ratings & Feedback | `RatingsFeedbackPage` | ملخص تقييم فعلي مع اختيار الفعالية؛ لا توجد مراجعة تفصيلية لكل تعليق نصي. |
+| 20 | Export Reports | `OrganizerReportsPage` و`LocalReportsPage` | تقارير محلية، CSV/PDF وفق الخدمات الموجودة؛ لم يُختبر حفظ الملف على Android/iOS فعلي. |
+| 21 | Settings | `SettingsPage` | تفضيل التذكيرات المحلية وحالة التخزين وتسجيل خروج مؤكد؛ اللغة/المظهر المتقدم غير قابلين للتغيير حالياً. |
+| 22 | Offline Status Indicator | `OfflineStatusPage` | تعرض حالة الطابور المحلي بصدق وتوضح عدم تفعيل السحابة؛ لا تعرض اتصال الشبكة لأن التطبيق لا يقيسه حالياً. |
+| 23 | Search | `SearchPage` والبحث في Home | بحث محلي قابل للمسح في الفعاليات حسب الاسم/الموقع/الوصف؛ لا يشمل كل أنواع الكيانات في المرجع. |
+| 24 | Notifications | `NotificationsPage` | تذكيرات مشتقة من التذاكر الصادرة والفعاليات القادمة مع انتقال للتفاصيل؛ لا يوجد مركز إشعارات مستقل بحالة قراءة/أرشفة. |
+| 25 | My Tickets | `MyTicketsPage` | تذكرة المشارك وموعد الفعالية وQR والتحقق المحلي والتصدير PDF وسجل الحضور. |
 
-## المكونات المشتركة
+## المعمارية والأمن المرتبطان بالواجهات
 
-نفذت المكونات التالية في `lib/shared/widgets/design_system.dart`:
+- الدخول والتسجيل محليان، وتخزن كلمات المرور كاشتقاق PBKDF2-HMAC-SHA256 مع ملح عشوائي مستقل؛ لا تخزن كلمة المرور الخام.
+- تغيير قاعدة البيانات إلى الإصدار 3 يضيف الهاتف وجدول بيانات اعتماد منفصلاً مع ترحيل غير هدّام لسجلات المستخدمين السابقة.
+- حراسة الدور موجودة لمسارات المشارك والمنظم والمدير، بالإضافة إلى تحقق الملكية داخل خدمات المجال.
+- تفاصيل التنفيذ والاختبارات والقيود وخطة الإغلاق في [تقرير التدقيق الحالي](reviews/2026-11-02-comprehensive-audit-ar.md) و[سياسة الأمن](12-security-privacy-and-permissions.md).
 
-- `DesignHeader`
-- `DesignSectionTitle`
-- `DesignCard`
-- `StatusPill`
-- `FakeQrCode`
-- `DesignBottomNav`
-- `MetricTile`
-- `PageScaffold`
+## حدود ما قبل الإصدار
 
-## حدود المرحلة
-
-الصفحات الجديدة تغطي التصميم البصري والتنقل والحالات الأساسية، وأضيفت خدمات الكاميرا وQR وOCR الفعلية مع اختبارات وحدة. يبقى اختبار العدسة الفعلية وإعداد ملفات منصات Android/iOS خطوة تشغيلية مستقلة. لا تعرض الواجهة وعداً بمزامنة سحابية، وتبقى SQLite مصدر الحقيقة في النسخة الحالية.
+المستودع لا يتضمن مجلدات منصة Android/iOS/Web، لذلك لا يمكن بناء APK/IPA أو ربط أصل الأيقونة بملفات launcher أو تنفيذ اختبار فعلي للكاميرا والإشعارات. اجتياز التحليل والاختبارات المحلية لا يثبت وحده سلامة التشغيل على الجهاز. كما لم تُنفذ بعد مقارنة Golden آلية للشاشات الخمس والعشرين.

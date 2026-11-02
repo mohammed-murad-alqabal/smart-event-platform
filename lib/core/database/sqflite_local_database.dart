@@ -25,10 +25,9 @@ final class SqfliteLocalDatabase implements LocalDatabase {
   Future<void> open() async {
     if (_database != null) return;
 
-    final filePath = _databasePath ?? path.join(
-      await getDatabasesPath(),
-      DatabaseConstants.databaseName,
-    );
+    final filePath =
+        _databasePath ??
+        path.join(await getDatabasesPath(), DatabaseConstants.databaseName);
 
     _database = await openDatabase(
       filePath,
@@ -82,14 +81,14 @@ final class SqfliteLocalDatabase implements LocalDatabase {
     int? limit,
     int? offset,
   }) => _db.query(
-        table,
-        columns: columns,
-        where: where,
-        whereArgs: whereArgs,
-        orderBy: orderBy,
-        limit: limit,
-        offset: offset,
-      );
+    table,
+    columns: columns,
+    where: where,
+    whereArgs: whereArgs,
+    orderBy: orderBy,
+    limit: limit,
+    offset: offset,
+  );
 
   @override
   Future<Map<String, Object?>?> findById(String table, String id) async {
@@ -113,6 +112,20 @@ abstract final class DatabaseMigrations {
       switch (version) {
         case 2:
           await SyncSchema.create(db);
+          break;
+        case 3:
+          await db.execute(
+            "ALTER TABLE ${DatabaseConstants.users} ADD COLUMN phone TEXT NOT NULL DEFAULT ''",
+          );
+          await db.execute('''
+            CREATE TABLE ${DatabaseConstants.localCredentials} (
+              user_id TEXT PRIMARY KEY,
+              salt TEXT NOT NULL,
+              password_hash TEXT NOT NULL,
+              created_at TEXT NOT NULL,
+              FOREIGN KEY (user_id) REFERENCES ${DatabaseConstants.users}(id) ON DELETE CASCADE
+            )
+          ''');
           break;
       }
     }

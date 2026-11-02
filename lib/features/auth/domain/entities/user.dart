@@ -5,6 +5,7 @@ class User {
     required this.email,
     required this.role,
     required this.createdAt,
+    this.phone = '',
   });
 
   final String id;
@@ -12,4 +13,5 @@ class User {
   final String email;
   final String role;
   final DateTime createdAt;
+  final String phone;
 }

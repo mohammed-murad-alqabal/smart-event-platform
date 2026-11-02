@@ -1,6 +1,7 @@
 import '../../../../core/database/database_constants.dart';
 import '../../../../core/database/local_database.dart';
 import '../../domain/entities/user.dart';
+import '../../domain/entities/local_password_credential.dart';
 import '../../domain/repositories/auth_repository.dart';
 import '../models/user_model.dart';
 
@@ -19,7 +20,43 @@ final class AuthRepositoryImpl implements AuthRepository {
   }
 
   @override
+  Future<LocalPasswordCredential?> findCredentialByUserId(String userId) async {
+    final rows = await database.query(
+      DatabaseConstants.localCredentials,
+      where: 'user_id = ?',
+      whereArgs: [userId],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    final row = rows.first;
+    return LocalPasswordCredential(
+      userId: row['user_id']! as String,
+      salt: row['salt']! as String,
+      passwordHash: row['password_hash']! as String,
+      createdAt: DateTime.parse(row['created_at']! as String),
+    );
+  }
+
+  @override
   Future<void> saveUser(User user) => database
       .insert(DatabaseConstants.users, UserModel.fromEntity(user).toMap())
       .then((_) {});
+
+  @override
+  Future<void> registerWithPassword({
+    required User user,
+    required String salt,
+    required String passwordHash,
+  }) => database.transaction((transaction) async {
+    await transaction.insert(
+      DatabaseConstants.users,
+      UserModel.fromEntity(user).toMap(),
+    );
+    await transaction.insert(DatabaseConstants.localCredentials, {
+      'user_id': user.id,
+      'salt': salt,
+      'password_hash': passwordHash,
+      'created_at': user.createdAt.toUtc().toIso8601String(),
+    });
+  });
 }

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../lib/app/local_app_data.dart';
@@ -74,7 +76,8 @@ void main() {
       userId: participant.id,
     );
     expect(ticket.status, 'issued');
-    expect(ticket.qrNonce, contains('mvp-event'));
+    expect(ticket.qrNonce, isNot(contains('mvp-event')));
+    expect(base64Url.decode(ticket.qrNonce), hasLength(32));
 
     await data.saveSessionForUser(
       userId: participant.id,
@@ -89,7 +92,8 @@ void main() {
     );
 
     final checkIn = await QrAttendanceService(database).checkIn(
-      rawValue: 'smart-event://ticket?nonce=${Uri.encodeComponent(ticket.qrNonce)}',
+      rawValue:
+          'smart-event://ticket?nonce=${Uri.encodeComponent(ticket.qrNonce)}',
       sessionId: 'mvp-session-1',
       organizerId: organizer.id,
     );
@@ -107,8 +111,14 @@ void main() {
     );
 
     final recommendations = await data.recommendationsForUser(participant.id);
-    expect(recommendations.map((session) => session.id), contains('mvp-session-2'));
-    expect(recommendations.map((session) => session.id), isNot(contains('mvp-session-1')));
+    expect(
+      recommendations.map((session) => session.id),
+      contains('mvp-session-2'),
+    );
+    expect(
+      recommendations.map((session) => session.id),
+      isNot(contains('mvp-session-1')),
+    );
 
     final report = await data.localReports.eventReport(
       actor: organizer,
@@ -127,7 +137,8 @@ void main() {
     expect(await data.currentTicket(participant.id), isNotNull);
     expect(await database.query(DatabaseConstants.attendance), hasLength(1));
     expect(
-      (await data.recommendationsForUser(participant.id)).map((session) => session.id),
+      (await data.recommendationsForUser(participant.id))
+          .map((session) => session.id),
       contains('mvp-session-2'),
     );
   });

@@ -9,17 +9,19 @@ import '../../../../core/utils/input_validators.dart';
 
 class LoginPage extends ConsumerStatefulWidget {
   const LoginPage({super.key});
+
   @override
   ConsumerState<LoginPage> createState() => _LoginPageState();
 }
 
 class _LoginPageState extends ConsumerState<LoginPage> {
-  final emailController = TextEditingController(
-    text: 'participant@example.test',
-  );
-  final passwordController = TextEditingController(text: 'password');
+  final _formKey = GlobalKey<FormState>();
+  final emailController = TextEditingController();
+  final passwordController = TextEditingController();
   AppRole selectedRole = AppRole.participant;
   bool loading = false;
+  bool showPassword = false;
+  String? errorMessage;
 
   @override
   void dispose() {
@@ -28,38 +30,59 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     super.dispose();
   }
 
+  String _destinationFor(String role) => switch (role) {
+    'admin' => AppRoutes.admin,
+    'organizer' => AppRoutes.organizer,
+    _ => AppRoutes.home,
+  };
+
   Future<void> _continue() async {
-    final emailError = InputValidators.email(emailController.text);
-    final passwordError = InputValidators.password(passwordController.text);
-    if (emailError != null || passwordError != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(emailError ?? passwordError!)),
-      );
-      return;
-    }
-    setState(() => loading = true);
+    if (!_formKey.currentState!.validate()) return;
+    setState(() {
+      loading = true;
+      errorMessage = null;
+    });
     try {
-      final user = await ref.read(authControllerProvider.notifier).signIn(
-        email: emailController.text,
-        role: selectedRole,
-      );
+      final user = await ref
+          .read(authControllerProvider.notifier)
+          .signIn(
+            email: emailController.text,
+            password: passwordController.text,
+            role: selectedRole,
+          );
       if (!mounted) return;
-      Navigator.of(context).pushReplacementNamed(
-        user.role == AppRole.admin.storageValue
-            ? AppRoutes.admin
-            : user.role == AppRole.organizer.storageValue
-                ? AppRoutes.organizer
-                : AppRoutes.home,
-      );
+      Navigator.of(context)
+          .pushNamedAndRemoveUntil(_destinationFor(user.role), (_) => false);
     } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error.toString().replaceFirst('Bad state: ', ''))),
-      );
+      if (mounted) {
+        setState(() => errorMessage = _message(error));
+      }
     } finally {
       if (mounted) setState(() => loading = false);
     }
   }
+
+  Future<void> _continueAsGuest() async {
+    setState(() {
+      loading = true;
+      errorMessage = null;
+    });
+    try {
+      final user = await ref
+          .read(authControllerProvider.notifier)
+          .signInAsGuest();
+      if (!mounted) return;
+      Navigator.of(context)
+          .pushNamedAndRemoveUntil(_destinationFor(user.role), (_) => false);
+    } catch (error) {
+      if (mounted) setState(() => errorMessage = _message(error));
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  String _message(Object error) =>
+      error.toString().replaceFirst('Bad state: ', '');
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -69,103 +92,158 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           padding: const EdgeInsets.all(24),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 480),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(22),
-                  decoration: BoxDecoration(
-                    color: AppColors.brand,
-                    borderRadius: BorderRadius.circular(28),
+            child: Form(
+              key: _formKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(22),
+                    decoration: BoxDecoration(
+                      color: AppColors.brand,
+                      borderRadius: BorderRadius.circular(28),
+                    ),
+                    child: Column(
+                      children: [
+                        Image.asset(
+                          'assets/branding/smart_event_logo.png',
+                          width: 76,
+                          height: 76,
+                          semanticLabel: 'شعار منصة الفعاليات الذكية',
+                        ),
+                        const SizedBox(height: 12),
+                        const Text(
+                          'نظام إدارة الفعاليات الذكي',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 24,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        const Text(
+                          'إدارة محلية آمنة تعمل دون اتصال',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: Colors.white70, fontSize: 15),
+                        ),
+                      ],
+                    ),
                   ),
-                  child: Column(
-                    children: [
-                      Image.asset(
-                        'assets/branding/smart_event_logo.png',
-                        width: 64,
-                        height: 64,
-                      ),
-                      SizedBox(height: 12),
-                      Text(
-                        'Smart Event Platform',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 24,
-                          fontWeight: FontWeight.bold,
+                  const SizedBox(height: 28),
+                  Text(
+                    'تسجيل الدخول',
+                    style: Theme.of(context).textTheme.headlineSmall
+                        ?.copyWith(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text('أدخل بيانات الحساب المحفوظ على هذا الجهاز.'),
+                  const SizedBox(height: 22),
+                  TextFormField(
+                    controller: emailController,
+                    keyboardType: TextInputType.emailAddress,
+                    textInputAction: TextInputAction.next,
+                    autofillHints: const [
+                      AutofillHints.username,
+                      AutofillHints.email,
+                    ],
+                    decoration: const InputDecoration(
+                      labelText: 'البريد الإلكتروني',
+                      prefixIcon: Icon(Icons.email_outlined),
+                    ),
+                    validator: InputValidators.email,
+                  ),
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    controller: passwordController,
+                    obscureText: !showPassword,
+                    textInputAction: TextInputAction.done,
+                    autofillHints: const [AutofillHints.password],
+                    onFieldSubmitted: (_) => loading ? null : _continue(),
+                    decoration: InputDecoration(
+                      labelText: 'كلمة المرور',
+                      prefixIcon: const Icon(Icons.lock_outline),
+                      suffixIcon: IconButton(
+                        tooltip: showPassword
+                            ? 'إخفاء كلمة المرور'
+                            : 'إظهار كلمة المرور',
+                        onPressed: () =>
+                            setState(() => showPassword = !showPassword),
+                        icon: Icon(
+                          showPassword
+                              ? Icons.visibility_off
+                              : Icons.visibility,
                         ),
                       ),
-                      SizedBox(height: 6),
-                      Text(
-                        'نظام إدارة الفعاليات الذكي',
-                        style: TextStyle(color: Colors.white70, fontSize: 15),
-                      ),
-                    ],
+                    ),
+                    validator: InputValidators.password,
                   ),
-                ),
-                const SizedBox(height: 28),
-                Text(
-                  'تسجيل الدخول',
-                  style: Theme.of(context).textTheme.headlineSmall
-                      ?.copyWith(fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'ادخل إلى مساحتك المحلية لإدارة الفعاليات دون اتصال.',
-                ),
-                const SizedBox(height: 22),
-                TextField(
-                  controller: emailController,
-                  keyboardType: TextInputType.emailAddress,
-                  decoration: const InputDecoration(
-                    labelText: 'البريد الإلكتروني',
-                    prefixIcon: Icon(Icons.email_outlined),
+                  const SizedBox(height: 18),
+                  Text(
+                    'نوع الحساب',
+                    style: Theme.of(context).textTheme.labelLarge,
                   ),
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: passwordController,
-                  obscureText: true,
-                  decoration: const InputDecoration(
-                    labelText: 'كلمة المرور',
-                    prefixIcon: Icon(Icons.lock_outline),
-                  ),
-                ),
-                const SizedBox(height: 20),
-                Text(
-                  'الدور المحلي',
-                  style: Theme.of(context).textTheme.labelLarge,
-                ),
-                const SizedBox(height: 8),
-                SegmentedButton<AppRole>(
-                  segments: AppRole.values
-                      .map(
-                        (role) =>
-                            ButtonSegment(value: role, label: Text(role.label)),
-                      )
-                      .toList(),
-                  selected: {selectedRole},
-                  onSelectionChanged: (value) =>
-                      setState(() => selectedRole = value.first),
-                ),
-                const SizedBox(height: 24),
-                ElevatedButton.icon(
-                  onPressed: loading ? null : _continue,
-                  icon: const Icon(Icons.arrow_back),
-                  label: loading
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
+                  const SizedBox(height: 8),
+                  SegmentedButton<AppRole>(
+                    segments: AppRole.values
+                        .map(
+                          (role) => ButtonSegment(
+                            value: role,
+                            label: Text(role.label),
+                          ),
                         )
-                      : const Text('متابعة'),
-                ),
-                const SizedBox(height: 12),
-                TextButton(
-                  onPressed: () =>
-                      Navigator.pushNamed(context, AppRoutes.register),
-                  child: const Text('إنشاء حساب جديد'),
-                ),
-              ],
+                        .toList(),
+                    selected: {selectedRole},
+                    onSelectionChanged: loading
+                        ? null
+                        : (value) => setState(() => selectedRole = value.first),
+                  ),
+                  if (errorMessage != null) ...[
+                    const SizedBox(height: 14),
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        errorMessage!,
+                        style: const TextStyle(color: AppColors.danger),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 20),
+                  ElevatedButton.icon(
+                    onPressed: loading ? null : _continue,
+                    icon: loading
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.login),
+                    label: Text(loading ? 'جارٍ التحقق...' : 'تسجيل الدخول'),
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    onPressed: loading ? null : _continueAsGuest,
+                    icon: const Icon(Icons.person_outline),
+                    label: const Text('المتابعة كزائر'),
+                  ),
+                  const SizedBox(height: 4),
+                  TextButton(
+                    onPressed: loading
+                        ? null
+                        : () =>
+                              Navigator.pushNamed(context, AppRoutes.register),
+                    child: const Text('إنشاء حساب جديد'),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'بيانات الدخول محلية على هذا الجهاز؛ لا توجد مزامنة سحابية للحسابات.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: AppColors.muted, fontSize: 12),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
