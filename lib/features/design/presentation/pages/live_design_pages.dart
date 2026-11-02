@@ -10,8 +10,6 @@ import '../../../../features/auth/data/models/user_model.dart';
 import '../../../../features/auth/domain/entities/user.dart';
 import '../../../../features/contacts/presentation/pages/business_card_ocr_page.dart';
 import '../../../../features/events/domain/entities/event.dart';
-import '../../../../features/organizer/domain/organizer_management_service.dart';
-import '../../../../features/reports/domain/entities/local_report.dart';
 import '../../../../features/tickets/presentation/pages/my_tickets_page.dart';
 import '../../../../shared/widgets/design_system.dart';
 import '../../../../shared/widgets/ui_components.dart';
@@ -220,14 +218,100 @@ class _RatingBody extends ConsumerWidget {
 
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) => PageScaffold(title: 'الإعدادات', child: ListView(padding: const EdgeInsets.all(16), children: [const DesignSectionTitle('الإعدادات العامة'), const SizedBox(height: 8), DesignCard(child: ref.watch(notificationsEnabledProvider).when(loading: () => const ListTile(title: Text('جاري تحميل إعداد التذكيرات...')), error: (e, _) => ListTile(title: const Text('تعذر تحميل الإعداد'), subtitle: Text('$e')), data: (enabled) => SwitchListTile(value: enabled, onChanged: (value) => ref.read(notificationsEnabledProvider.notifier).setEnabled(value), title: const Text('التنبيهات المحلية'), subtitle: const Text('تذكيرات الفعاليات والجلسات'), secondary: const Icon(Icons.notifications_outlined))), const SizedBox(height: 16), OutlinedButton.icon(onPressed: () => Navigator.pushNamed(context, AppRoutes.offlineStatus), icon: const Icon(Icons.storage_outlined), label: const Text('حالة التخزين والمزامنة المحلية'))]));
+  Widget build(BuildContext context, WidgetRef ref) => PageScaffold(
+        title: 'الإعدادات',
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            const DesignSectionTitle('الإعدادات العامة'),
+            const SizedBox(height: 8),
+            DesignCard(
+              child: ref.watch(notificationsEnabledProvider).when(
+                    loading: () => const ListTile(
+                      title: Text('جاري تحميل إعداد التذكيرات...'),
+                    ),
+                    error: (e, _) => ListTile(
+                      title: const Text('تعذر تحميل الإعداد'),
+                      subtitle: Text('$e'),
+                    ),
+                    data: (enabled) => SwitchListTile(
+                      value: enabled,
+                      onChanged: (value) => ref
+                          .read(notificationsEnabledProvider.notifier)
+                          .setEnabled(value),
+                      title: const Text('التنبيهات المحلية'),
+                      subtitle: const Text('تذكيرات الفعاليات والجلسات'),
+                      secondary: const Icon(Icons.notifications_outlined),
+                    ),
+                  ),
+            ),
+            const SizedBox(height: 16),
+            OutlinedButton.icon(
+              onPressed: () => Navigator.pushNamed(
+                context,
+                AppRoutes.offlineStatus,
+              ),
+              icon: const Icon(Icons.storage_outlined),
+              label: const Text('حالة التخزين والمزامنة المحلية'),
+            ),
+          ],
+        ),
+      );
 }
 
 class OfflineStatusPage extends ConsumerWidget {
   const OfflineStatusPage({super.key});
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) => PageScaffold(title: 'حالة الاتصال', child: ref.watch(syncSnapshotProvider).when(loading: () => const Center(child: CircularProgressIndicator()), error: (e, _) => EmptyStateView(title: 'تعذر قراءة حالة التخزين', message: e.toString(), icon: Icons.error_outline), data: (snapshot) => ListView(padding: const EdgeInsets.all(16), children: [DesignCard(child: Column(children: [StatusPill(label: 'Offline-First: ${snapshot.availability.name}', color: AppColors.success, icon: Icons.cloud_off), const SizedBox(height: 14), const Text('SQLite هو مصدر الحقيقة الحالي. المزامنة السحابية مؤجلة.', textAlign: TextAlign.center), const SizedBox(height: 16), _SyncRow(label: 'عمليات قيد الانتظار', value: '${snapshot.pendingCount}'), if (snapshot.lastError != null) _SyncRow(label: 'آخر خطأ', value: snapshot.lastError!)])), const SizedBox(height: 14), FilledButton.icon(onPressed: () => ref.read(syncControllerProvider.notifier).synchronize(), icon: const Icon(Icons.sync), label: const Text('تشغيل معالجة الطابور المحلي'))]));
+  Widget build(BuildContext context, WidgetRef ref) => PageScaffold(
+        title: 'حالة الاتصال',
+        child: ref.watch(syncSnapshotProvider).when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (e, _) => EmptyStateView(
+            title: 'تعذر قراءة حالة التخزين',
+            message: e.toString(),
+            icon: Icons.error_outline,
+          ),
+          data: (snapshot) => ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              DesignCard(
+                child: Column(
+                  children: [
+                    StatusPill(
+                      label: 'Offline-First: ${snapshot.availability.name}',
+                      color: AppColors.success,
+                      icon: Icons.cloud_off,
+                    ),
+                    const SizedBox(height: 14),
+                    const Text(
+                      'SQLite هو مصدر الحقيقة الحالي. المزامنة السحابية مؤجلة.',
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 16),
+                    _SyncRow(
+                      label: 'عمليات قيد الانتظار',
+                      value: '${snapshot.pendingCount}',
+                    ),
+                    if (snapshot.lastError != null)
+                      _SyncRow(label: 'آخر خطأ', value: snapshot.lastError!),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              FilledButton.icon(
+                onPressed: () => ref
+                    .read(syncControllerProvider.notifier)
+                    .synchronize(),
+                icon: const Icon(Icons.sync),
+                label: const Text('تشغيل معالجة الطابور المحلي'),
+              ),
+            ],
+          ),
+        ),
+      );
 }
 
 class _SyncRow extends StatelessWidget {
@@ -246,8 +330,67 @@ class SearchPage extends ConsumerStatefulWidget {
 
 class _SearchPageState extends ConsumerState<SearchPage> {
   String query = '';
+
   @override
-  Widget build(BuildContext context) => PageScaffold(title: 'البحث', child: ref.watch(eventsProvider).when(loading: () => const Center(child: CircularProgressIndicator()), error: (e, _) => EmptyStateView(title: 'تعذر البحث', message: e.toString(), icon: Icons.error_outline), data: (events) { final filtered = events.where((event) => query.trim().isEmpty || '${event.title} ${event.location} ${event.description}'.toLowerCase().contains(query.toLowerCase())).toList(); return Column(children: [Padding(padding: const EdgeInsets.all(16), child: TextField(onChanged: (value) => setState(() => query = value), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'ابحث عن فعالية'))), Expanded(child: filtered.isEmpty ? const EmptyStateView(title: 'لا توجد نتائج', message: 'جرّب كلمة بحث مختلفة.', icon: Icons.search_off) : ListView(padding: const EdgeInsets.symmetric(horizontal: 16), children: filtered.map((event) => EventCard(event: event, onTap: () => Navigator.pushNamed(context, AppRoutes.eventDetails, arguments: event.id))).toList())]); }));
+  Widget build(BuildContext context) => PageScaffold(
+        title: 'البحث',
+        child: ref.watch(eventsProvider).when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (e, _) => EmptyStateView(
+            title: 'تعذر البحث',
+            message: e.toString(),
+            icon: Icons.error_outline,
+          ),
+          data: (events) {
+            final filtered = events
+                .where(
+                  (event) =>
+                      query.trim().isEmpty ||
+                      '${event.title} ${event.location} ${event.description}'
+                          .toLowerCase()
+                          .contains(query.toLowerCase()),
+                )
+                .toList();
+            return Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: TextField(
+                    onChanged: (value) => setState(() => query = value),
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.search),
+                      hintText: 'ابحث عن فعالية',
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: filtered.isEmpty
+                      ? const EmptyStateView(
+                          title: 'لا توجد نتائج',
+                          message: 'جرّب كلمة بحث مختلفة.',
+                          icon: Icons.search_off,
+                        )
+                      : ListView(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          children: filtered
+                              .map(
+                                (event) => EventCard(
+                                  event: event,
+                                  onTap: () => Navigator.pushNamed(
+                                    context,
+                                    AppRoutes.eventDetails,
+                                    arguments: event.id,
+                                  ),
+                                ),
+                              )
+                              .toList(),
+                        ),
+                ),
+              ],
+            );
+          },
+        ),
+      );
 }
 
 class NotificationsPage extends ConsumerWidget {
