@@ -11,7 +11,7 @@ import '../features/admin/presentation/pages/admin_dashboard_page.dart';
 import '../features/auth/presentation/pages/login_page.dart';
 import '../features/contacts/presentation/pages/business_card_ocr_page.dart'
     as contacts_pages;
-import '../features/design/presentation/pages/design_reference_pages.dart';
+import '../features/design/presentation/pages/live_design_pages.dart';
 import '../features/events/presentation/pages/event_details_page.dart';
 import '../features/events/presentation/pages/home_page.dart';
 import '../features/events/domain/entities/event.dart';

@@ -7,6 +7,7 @@ import '../core/security/secure_session.dart';
 import '../core/sync/sync_manager.dart';
 import '../features/admin/domain/admin_management_service.dart';
 import '../features/auth/domain/entities/user.dart';
+import '../features/contacts/data/models/business_contact_model.dart';
 import '../features/events/domain/entities/event.dart';
 import '../features/program/domain/entities/room.dart';
 import '../features/program/domain/entities/session.dart';
@@ -126,6 +127,12 @@ Future<User> requireCurrentUser(Ref ref) async {
 final eventsProvider = FutureProvider<List<Event>>((ref) async {
   final data = await ref.watch(localAppDataProvider.future);
   return data.listEvents();
+});
+
+final contactsProvider = FutureProvider<List<BusinessContactModel>>((ref) async {
+  final user = await requireCurrentUser(ref);
+  final data = await ref.watch(localAppDataProvider.future);
+  return data.contacts.listForOwner(user.id);
 });
 
 final organizerEventsProvider = FutureProvider<List<Event>>((ref) async {
