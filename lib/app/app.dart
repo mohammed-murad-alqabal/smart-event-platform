@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app_models.dart';
@@ -33,10 +34,26 @@ class SmartEventApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final data = ref.watch(localAppDataProvider);
     return data.when(
-      loading: () =>
-          MaterialApp(theme: AppTheme.light(), home: const _BootstrapView()),
+      loading: () => MaterialApp(
+        theme: AppTheme.light(),
+        locale: const Locale('ar'),
+        supportedLocales: const [Locale('ar'), Locale('en')],
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        home: const _BootstrapView(),
+      ),
       error: (error, _) => MaterialApp(
         theme: AppTheme.light(),
+        locale: const Locale('ar'),
+        supportedLocales: const [Locale('ar'), Locale('en')],
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
         home: _BootstrapError(message: error.toString()),
       ),
       data: (localData) =>
@@ -49,7 +66,12 @@ class SmartEventApp extends ConsumerWidget {
     debugShowCheckedModeBanner: false,
     theme: AppTheme.light(),
     locale: const Locale('ar'),
-    supportedLocales: const [Locale('ar')],
+    supportedLocales: const [Locale('ar'), Locale('en')],
+    localizationsDelegates: const [
+      GlobalMaterialLocalizations.delegate,
+      GlobalWidgetsLocalizations.delegate,
+      GlobalCupertinoLocalizations.delegate,
+    ],
     home: const _SessionGate(),
     onGenerateRoute: (settings) {
       switch (settings.name) {
