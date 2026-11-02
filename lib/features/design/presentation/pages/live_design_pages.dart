@@ -120,7 +120,17 @@ class _RegistrationPageState extends ConsumerState<RegistrationPage> {
         'admin' => AppRoutes.admin,
         _ => AppRoutes.home,
       };
+      final messenger = ScaffoldMessenger.of(context);
       Navigator.of(context).pushNamedAndRemoveUntil(destination, (_) => false);
+      if (role == AppRole.organizer) {
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text(
+              'تم إنشاء حساب مشارك، وحُفظ طلب صلاحية المنظم للمراجعة.',
+            ),
+          ),
+        );
+      }
     } catch (e) {
       if (mounted)
         setState(() => error = e.toString().replaceFirst('Bad state: ', ''));
@@ -141,7 +151,7 @@ class _RegistrationPageState extends ConsumerState<RegistrationPage> {
           const Icon(Icons.person_add_alt_1, color: AppColors.brand, size: 58),
           const SizedBox(height: 18),
           const Text(
-            'أنشئ حسابك المحلي',
+            'أنشئ حسابك عبر Firebase',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 24,
@@ -232,6 +242,14 @@ class _RegistrationPageState extends ConsumerState<RegistrationPage> {
                 ? null
                 : (value) => setState(() => role = value.first),
           ),
+          const SizedBox(height: 8),
+          Text(
+            role == AppRole.organizer
+                ? 'سيُنشأ الحساب كمشارك، ويُحفظ طلب صلاحية المنظم للمراجعة.'
+                : 'يُنشأ الحساب بدور مشارك، ويمكن طلب صلاحية المنظم لاحقاً.',
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: AppColors.muted, fontSize: 12),
+          ),
           if (error != null) ...[
             const SizedBox(height: 12),
             Semantics(
@@ -284,7 +302,7 @@ class ProfilePage extends ConsumerWidget {
           ),
           data: (user) => user == null
               ? const EmptyStateView(
-                  title: 'لا توجد جلسة محلية',
+                  title: 'لا توجد جلسة نشطة',
                   message: 'سجّل الدخول لعرض ملفك الشخصي.',
                   icon: Icons.person_off_outlined,
                 )

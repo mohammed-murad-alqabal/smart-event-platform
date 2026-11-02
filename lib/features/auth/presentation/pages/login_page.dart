@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../app/app_models.dart';
 import '../../../../app/app_providers.dart';
 import '../../../../app/app_theme.dart';
 import '../../../../app/router/app_routes.dart';
@@ -18,7 +17,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   final _formKey = GlobalKey<FormState>();
   final emailController = TextEditingController();
   final passwordController = TextEditingController();
-  AppRole selectedRole = AppRole.participant;
   bool loading = false;
   bool showPassword = false;
   String? errorMessage;
@@ -48,7 +46,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           .signIn(
             email: emailController.text,
             password: passwordController.text,
-            role: selectedRole,
           );
       if (!mounted) return;
       Navigator.of(context)
@@ -57,6 +54,34 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       if (mounted) {
         setState(() => errorMessage = _message(error));
       }
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  Future<void> _resetPassword() async {
+    final email = emailController.text.trim();
+    final validationMessage = InputValidators.email(email);
+    if (validationMessage != null) {
+      setState(() => errorMessage = validationMessage);
+      return;
+    }
+    setState(() {
+      loading = true;
+      errorMessage = null;
+    });
+    try {
+      await ref
+          .read(authControllerProvider.notifier)
+          .sendPasswordResetEmail(email);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('إذا كان البريد مسجلاً فستصلك تعليمات إعادة التعيين.'),
+        ),
+      );
+    } catch (error) {
+      if (mounted) setState(() => errorMessage = _message(error));
     } finally {
       if (mounted) setState(() => loading = false);
     }
@@ -109,7 +134,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                           'assets/branding/smart_event_logo.png',
                           width: 76,
                           height: 76,
-                          semanticLabel: 'شعار منصة الفعاليات الذكية',
+                          semanticLabel: 'شعار منصة إدارة الفعاليات',
                         ),
                         const SizedBox(height: 12),
                         const Text(
@@ -123,7 +148,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                         ),
                         const SizedBox(height: 6),
                         const Text(
-                          'إدارة محلية آمنة تعمل دون اتصال',
+                          'تسجيل آمن عبر Firebase',
                           textAlign: TextAlign.center,
                           style: TextStyle(color: Colors.white70, fontSize: 15),
                         ),
@@ -137,7 +162,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                         ?.copyWith(fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 8),
-                  const Text('أدخل بيانات الحساب المحفوظ على هذا الجهاز.'),
+                  const Text('أدخل بيانات حسابك في منصة إدارة الفعاليات.'),
                   const SizedBox(height: 22),
                   TextFormField(
                     controller: emailController,
@@ -178,25 +203,12 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     ),
                     validator: InputValidators.password,
                   ),
-                  const SizedBox(height: 18),
-                  Text(
-                    'نوع الحساب',
-                    style: Theme.of(context).textTheme.labelLarge,
-                  ),
-                  const SizedBox(height: 8),
-                  SegmentedButton<AppRole>(
-                    segments: AppRole.values
-                        .map(
-                          (role) => ButtonSegment(
-                            value: role,
-                            label: Text(role.label),
-                          ),
-                        )
-                        .toList(),
-                    selected: {selectedRole},
-                    onSelectionChanged: loading
-                        ? null
-                        : (value) => setState(() => selectedRole = value.first),
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: TextButton(
+                      onPressed: loading ? null : _resetPassword,
+                      child: const Text('نسيت كلمة المرور؟'),
+                    ),
                   ),
                   if (errorMessage != null) ...[
                     const SizedBox(height: 14),
@@ -238,7 +250,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    'بيانات الدخول محلية على هذا الجهاز؛ لا توجد مزامنة سحابية للحسابات.',
+                    'تتم إدارة الحسابات عبر Firebase. بيانات الفعاليات تبقى محلية على هذا الجهاز حالياً.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: AppColors.muted, fontSize: 12),
                   ),

@@ -38,9 +38,19 @@ final class AuthRepositoryImpl implements AuthRepository {
   }
 
   @override
-  Future<void> saveUser(User user) => database
-      .insert(DatabaseConstants.users, UserModel.fromEntity(user).toMap())
-      .then((_) {});
+  Future<void> saveUser(User user) => database.transaction((transaction) async {
+    final existing = await transaction.query(
+      DatabaseConstants.users,
+      where: 'id = ?',
+      whereArgs: [user.id],
+      limit: 1,
+    );
+    if (existing.isNotEmpty) return;
+    await transaction.insert(
+      DatabaseConstants.users,
+      UserModel.fromEntity(user).toMap(),
+    );
+  });
 
   @override
   Future<void> registerWithPassword({

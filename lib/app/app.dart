@@ -319,7 +319,7 @@ class _RetrySession extends ConsumerWidget {
             const Icon(Icons.error_outline, color: AppColors.danger, size: 44),
             const SizedBox(height: 12),
             const Text(
-              'تعذر استعادة الجلسة المحلية.',
+              'تعذر استعادة جلسة الحساب.',
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 8),
@@ -329,6 +329,14 @@ class _RetrySession extends ConsumerWidget {
               onPressed: () => ref.invalidate(currentUserProvider),
               icon: const Icon(Icons.refresh),
               label: const Text('إعادة المحاولة'),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () async {
+                await ref.read(authControllerProvider.notifier).signOut();
+              },
+              icon: const Icon(Icons.logout),
+              label: const Text('تسجيل الخروج والعودة للدخول'),
             ),
           ],
         ),

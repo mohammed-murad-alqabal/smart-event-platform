@@ -1,13 +1,16 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart' as firebase_auth;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/notifications/local_notification_service.dart';
 import '../core/notifications/notification_plan.dart';
 import '../core/notifications/notification_preferences.dart';
 import '../core/security/secure_session.dart';
-import '../core/security/password_hasher.dart';
 import '../core/sync/sync_manager.dart';
 import '../features/admin/domain/admin_management_service.dart';
 import '../features/auth/domain/entities/user.dart';
+import '../features/auth/data/repositories/firebase_auth_repository.dart';
+import '../features/auth/domain/repositories/cloud_auth_repository.dart';
 import '../features/contacts/data/models/business_contact_model.dart';
 import '../features/events/domain/entities/event.dart';
 import '../features/program/domain/entities/room.dart';
@@ -24,9 +27,24 @@ final secureSessionProvider = Provider<SecureSession>(
   (ref) => const FlutterSecureSession(),
 );
 
-final passwordHasherProvider = Provider<PasswordHasher>(
-  (ref) => const PasswordHasher(),
+final firebaseAuthProvider = Provider<firebase_auth.FirebaseAuth>(
+  (ref) => firebase_auth.FirebaseAuth.instance,
 );
+
+final firestoreProvider = Provider<FirebaseFirestore>(
+  (ref) => FirebaseFirestore.instance,
+);
+
+final cloudAuthRepositoryProvider = Provider<CloudAuthRepository>((ref) {
+  return FirebaseAuthRepository(
+    auth: ref.watch(firebaseAuthProvider),
+    firestore: ref.watch(firestoreProvider),
+  );
+});
+
+final cloudAuthStateProvider = StreamProvider<User?>((ref) {
+  return ref.watch(cloudAuthRepositoryProvider).watchAuthState();
+});
 
 final localNotificationServiceProvider = Provider<LocalNotificationService>(
   (ref) => LocalNotificationService.instance,
@@ -83,9 +101,25 @@ final localAppDataProvider = FutureProvider<LocalAppData>((ref) async {
 });
 
 final currentUserProvider = FutureProvider<User?>((ref) async {
-  final userId = await ref.watch(secureSessionProvider).readUserId();
-  if (userId == null || userId.isEmpty) return null;
+  final cloudUser = await ref.watch(cloudAuthStateProvider.future);
   final data = await ref.watch(localAppDataProvider.future);
+  if (cloudUser != null) {
+    final localUser = await data.findUserById(cloudUser.id);
+    if (localUser != null) return cloudUser;
+    final emailConflict = await data.findUserByEmail(
+      cloudUser.email.trim().toLowerCase(),
+    );
+    if (emailConflict != null && emailConflict.id != cloudUser.id) {
+      throw StateError(
+        'يوجد حساب محلي قديم يستخدم هذا البريد. استخدم بريداً آخر أو أزل بيانات الحساب القديم من هذا الجهاز.',
+      );
+    }
+    await data.auth.saveUser(cloudUser);
+    return cloudUser;
+  }
+
+  final userId = await ref.watch(secureSessionProvider).readUserId();
+  if (userId == null || !userId.startsWith('guest-')) return null;
   return data.findUserById(userId);
 });
 
@@ -93,40 +127,21 @@ class AuthController extends AsyncNotifier<User?> {
   @override
   Future<User?> build() => ref.watch(currentUserProvider.future);
 
-  Future<User> signIn({
-    required String email,
-    required String password,
-    required AppRole role,
-  }) async {
+  Future<User> signIn({required String email, required String password}) async {
     state = const AsyncLoading();
     state = await AsyncValue.guard(() async {
-      final data = await ref.read(localAppDataProvider.future);
-      final user = await data.findUserByEmail(email.trim().toLowerCase());
-      if (user == null) throw StateError('لا يوجد مستخدم بهذا البريد محلياً.');
-      if (user.role != role.storageValue) {
-        throw StateError('الدور المختار لا يطابق دور هذا المستخدم.');
-      }
-      final credential = await data.auth.findCredentialByUserId(user.id);
-      if (credential == null) {
-        throw StateError(
-          'هذا الحساب المحلي لا يحتوي على بيانات كلمة مرور. أنشئ حساباً جديداً أو تابع كزائر.',
-        );
-      }
-      final validPassword = await ref
-          .read(passwordHasherProvider)
-          .verify(
-            password: password,
-            salt: credential.salt,
-            expectedHash: credential.passwordHash,
-          );
-      if (!validPassword) throw StateError('كلمة المرور غير صحيحة.');
-      await ref.read(secureSessionProvider).saveUserId(user.id);
+      final user = await ref
+          .read(cloudAuthRepositoryProvider)
+          .signIn(email: email, password: password);
+      await _cacheCloudUser(user);
+      await ref.read(secureSessionProvider).clear();
+      ref.invalidate(cloudAuthStateProvider);
       ref.invalidate(currentUserProvider);
       return user;
     });
     if (state.hasError) throw state.error!;
     final user = state.requireValue;
-    if (user == null) throw StateError('تعذر إنشاء الجلسة المحلية.');
+    if (user == null) throw StateError('تعذر إنشاء جلسة الحساب.');
     return user;
   }
 
@@ -142,38 +157,34 @@ class AuthController extends AsyncNotifier<User?> {
       if (role == AppRole.admin) {
         throw StateError('لا يمكن إنشاء حساب مدير من شاشة التسجيل.');
       }
-      final normalizedEmail = email.trim().toLowerCase();
-      final data = await ref.read(localAppDataProvider.future);
-      if (await data.findUserByEmail(normalizedEmail) != null) {
-        throw StateError('يوجد حساب محلي بهذا البريد الإلكتروني.');
-      }
-      final user = User(
-        id: 'user-${DateTime.now().microsecondsSinceEpoch}',
-        name: name.trim(),
-        email: normalizedEmail,
-        phone: phone.trim(),
-        role: role.storageValue,
-        createdAt: DateTime.now().toUtc(),
-      );
-      final digest = await ref.read(passwordHasherProvider).hash(password);
-      await data.auth.registerWithPassword(
-        user: user,
-        salt: digest.salt,
-        passwordHash: digest.hash,
-      );
-      await ref.read(secureSessionProvider).saveUserId(user.id);
+      final user = await ref
+          .read(cloudAuthRepositoryProvider)
+          .register(
+            name: name,
+            email: email,
+            phone: phone,
+            password: password,
+            requestedRole: role.storageValue,
+          );
+      await _cacheCloudUser(user);
+      await ref.read(secureSessionProvider).clear();
+      ref.invalidate(cloudAuthStateProvider);
       ref.invalidate(currentUserProvider);
       return user;
     });
     if (state.hasError) throw state.error!;
     final user = state.requireValue;
-    if (user == null) throw StateError('تعذر إنشاء الحساب المحلي.');
+    if (user == null) throw StateError('تعذر إنشاء حساب Firebase.');
     return user;
   }
+
+  Future<void> sendPasswordResetEmail(String email) =>
+      ref.read(cloudAuthRepositoryProvider).sendPasswordResetEmail(email);
 
   Future<User> signInAsGuest() async {
     state = const AsyncLoading();
     state = await AsyncValue.guard(() async {
+      await ref.read(cloudAuthRepositoryProvider).signOut();
       final now = DateTime.now().toUtc();
       final id = 'guest-${now.microsecondsSinceEpoch}';
       final user = User(
@@ -186,6 +197,7 @@ class AuthController extends AsyncNotifier<User?> {
       final data = await ref.read(localAppDataProvider.future);
       await data.auth.saveUser(user);
       await ref.read(secureSessionProvider).saveUserId(user.id);
+      ref.invalidate(cloudAuthStateProvider);
       ref.invalidate(currentUserProvider);
       return user;
     });
@@ -196,9 +208,25 @@ class AuthController extends AsyncNotifier<User?> {
   }
 
   Future<void> signOut() async {
+    await ref.read(cloudAuthRepositoryProvider).signOut();
     await ref.read(secureSessionProvider).clear();
+    ref.invalidate(cloudAuthStateProvider);
     ref.invalidate(currentUserProvider);
     state = const AsyncData(null);
+  }
+
+  Future<void> _cacheCloudUser(User user) async {
+    final data = await ref.read(localAppDataProvider.future);
+    if (await data.findUserById(user.id) != null) return;
+    final emailConflict = await data.findUserByEmail(
+      user.email.trim().toLowerCase(),
+    );
+    if (emailConflict != null && emailConflict.id != user.id) {
+      throw StateError(
+        'يوجد حساب محلي قديم يستخدم هذا البريد. استخدم بريداً آخر أو أزل بيانات الحساب القديم من هذا الجهاز.',
+      );
+    }
+    await data.auth.saveUser(user);
   }
 }
 
