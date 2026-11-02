@@ -1,7 +1,8 @@
 abstract final class DatabaseConstants {
   static const databaseName = 'smart_event_platform.sqlite';
-  static const databaseVersion = 2;
+  static const databaseVersion = 3;
   static const users = 'users';
+  static const localCredentials = 'local_credentials';
   static const events = 'events';
   static const registrations = 'registrations';
   static const tickets = 'tickets';

@@ -26,10 +26,19 @@ class DesignHeader extends StatelessWidget {
           children: [
             if (organizer) const _RolePill(label: 'منظم'),
             const Spacer(),
-            const Icon(
-              Icons.calendar_month_rounded,
-              color: Colors.white,
-              size: 42,
+            Container(
+              width: 52,
+              height: 52,
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Image.asset(
+                'assets/branding/smart_event_logo.png',
+                fit: BoxFit.contain,
+                semanticLabel: 'شعار منصة الفعاليات الذكية',
+              ),
             ),
           ],
         ),
@@ -112,8 +121,7 @@ class DesignSectionTitle extends StatelessWidget {
               ?.copyWith(color: AppColors.brand, fontWeight: FontWeight.w800),
         ),
       ),
-      if (action != null)
-        TextButton(onPressed: onAction, child: Text(action!)),
+      if (action != null) TextButton(onPressed: onAction, child: Text(action!)),
     ],
   );
 }

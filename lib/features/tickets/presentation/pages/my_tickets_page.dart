@@ -4,6 +4,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../../app/app_providers.dart';
 import '../../../../app/app_theme.dart';
+import '../../../../app/router/app_routes.dart';
 import '../../../../shared/widgets/ui_components.dart';
 import '../../../events/domain/entities/event.dart';
 import '../../data/models/ticket_model.dart';
@@ -70,6 +71,7 @@ class _TicketCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final isIssued = ticket.status == 'issued';
     final color = isIssued ? AppColors.success : AppColors.muted;
+    final userName = ref.watch(currentUserProvider).valueOrNull?.name;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(20),
@@ -100,6 +102,28 @@ class _TicketCard extends ConsumerWidget {
                 ),
               ],
             ),
+            if (userName != null) ...[
+              const SizedBox(height: 12),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(
+                  Icons.person_outline,
+                  color: AppColors.brand,
+                ),
+                title: const Text('المشارك'),
+                subtitle: Text(userName),
+              ),
+            ],
+            if (event != null)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(
+                  Icons.calendar_month_outlined,
+                  color: AppColors.brand,
+                ),
+                title: const Text('موعد الفعالية'),
+                subtitle: Text(_eventDate(event!.startsAt)),
+              ),
             const SizedBox(height: 18),
             if (isIssued)
               Container(
@@ -118,7 +142,7 @@ class _TicketCard extends ConsumerWidget {
             const SizedBox(height: 12),
             Text(
               isIssued
-                  ? 'التذكرة صالحة'
+                  ? 'التذكرة صالحة للتحقق المحلي'
                   : 'التذكرة ${_statusLabel(ticket.status)}',
               style: TextStyle(color: color, fontWeight: FontWeight.bold),
             ),
@@ -132,17 +156,30 @@ class _TicketCard extends ConsumerWidget {
                 'يتم التحقق من الرمز محلياً عند الدخول',
                 style: TextStyle(color: AppColors.muted),
               ),
+            if (event != null)
+              TextButton.icon(
+                onPressed: () => Navigator.pushNamed(
+                  context,
+                  AppRoutes.eventDetails,
+                  arguments: event!.id,
+                ),
+                icon: const Icon(Icons.event_outlined),
+                label: const Text('تفاصيل الفعالية'),
+              ),
             const SizedBox(height: 12),
             OutlinedButton.icon(
               onPressed: () async {
                 try {
-                  final file = await ref.read(ticketPdfServiceProvider).export(
-                        ticket: ticket,
-                        event: event,
-                      );
+                  final file = await ref
+                      .read(ticketPdfServiceProvider)
+                      .export(ticket: ticket, event: event);
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('تم حفظ التذكرة PDF محلياً: ${file.path}')),
+                      SnackBar(
+                        content: Text(
+                          'تم حفظ التذكرة PDF محلياً: ${file.path}',
+                        ),
+                      ),
                     );
                   }
                 } catch (error) {
@@ -168,6 +205,9 @@ class _TicketCard extends ConsumerWidget {
     'expired' => 'منتهية',
     _ => status,
   };
+
+  static String _eventDate(DateTime value) =>
+      '${value.day}/${value.month}/${value.year} • ${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}';
 }
 
 class _AttendanceHistory extends ConsumerWidget {

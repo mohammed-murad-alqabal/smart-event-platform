@@ -1,3 +1,5 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart' as firebase_auth;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/notifications/local_notification_service.dart';
@@ -7,6 +9,8 @@ import '../core/security/secure_session.dart';
 import '../core/sync/sync_manager.dart';
 import '../features/admin/domain/admin_management_service.dart';
 import '../features/auth/domain/entities/user.dart';
+import '../features/auth/data/repositories/firebase_auth_repository.dart';
+import '../features/auth/domain/repositories/cloud_auth_repository.dart';
 import '../features/contacts/data/models/business_contact_model.dart';
 import '../features/events/domain/entities/event.dart';
 import '../features/program/domain/entities/room.dart';
@@ -22,6 +26,25 @@ import 'local_app_data.dart';
 final secureSessionProvider = Provider<SecureSession>(
   (ref) => const FlutterSecureSession(),
 );
+
+final firebaseAuthProvider = Provider<firebase_auth.FirebaseAuth>(
+  (ref) => firebase_auth.FirebaseAuth.instance,
+);
+
+final firestoreProvider = Provider<FirebaseFirestore>(
+  (ref) => FirebaseFirestore.instance,
+);
+
+final cloudAuthRepositoryProvider = Provider<CloudAuthRepository>((ref) {
+  return FirebaseAuthRepository(
+    auth: ref.watch(firebaseAuthProvider),
+    firestore: ref.watch(firestoreProvider),
+  );
+});
+
+final cloudAuthStateProvider = StreamProvider<User?>((ref) {
+  return ref.watch(cloudAuthRepositoryProvider).watchAuthState();
+});
 
 final localNotificationServiceProvider = Provider<LocalNotificationService>(
   (ref) => LocalNotificationService.instance,
@@ -78,9 +101,25 @@ final localAppDataProvider = FutureProvider<LocalAppData>((ref) async {
 });
 
 final currentUserProvider = FutureProvider<User?>((ref) async {
-  final userId = await ref.watch(secureSessionProvider).readUserId();
-  if (userId == null || userId.isEmpty) return null;
+  final cloudUser = await ref.watch(cloudAuthStateProvider.future);
   final data = await ref.watch(localAppDataProvider.future);
+  if (cloudUser != null) {
+    final localUser = await data.findUserById(cloudUser.id);
+    if (localUser != null) return cloudUser;
+    final emailConflict = await data.findUserByEmail(
+      cloudUser.email.trim().toLowerCase(),
+    );
+    if (emailConflict != null && emailConflict.id != cloudUser.id) {
+      throw StateError(
+        'يوجد حساب محلي قديم يستخدم هذا البريد. استخدم بريداً آخر أو أزل بيانات الحساب القديم من هذا الجهاز.',
+      );
+    }
+    await data.auth.saveUser(cloudUser);
+    return cloudUser;
+  }
+
+  final userId = await ref.watch(secureSessionProvider).readUserId();
+  if (userId == null || !userId.startsWith('guest-')) return null;
   return data.findUserById(userId);
 });
 
@@ -88,29 +127,106 @@ class AuthController extends AsyncNotifier<User?> {
   @override
   Future<User?> build() => ref.watch(currentUserProvider.future);
 
-  Future<User> signIn({required String email, required AppRole role}) async {
+  Future<User> signIn({required String email, required String password}) async {
     state = const AsyncLoading();
     state = await AsyncValue.guard(() async {
-      final data = await ref.read(localAppDataProvider.future);
-      final user = await data.findUserByEmail(email);
-      if (user == null) throw StateError('لا يوجد مستخدم بهذا البريد محلياً.');
-      if (user.role != role.storageValue) {
-        throw StateError('الدور المختار لا يطابق دور هذا المستخدم.');
-      }
-      await ref.read(secureSessionProvider).saveUserId(user.id);
+      final user = await ref
+          .read(cloudAuthRepositoryProvider)
+          .signIn(email: email, password: password);
+      await _cacheCloudUser(user);
+      await ref.read(secureSessionProvider).clear();
+      ref.invalidate(cloudAuthStateProvider);
       ref.invalidate(currentUserProvider);
       return user;
     });
     if (state.hasError) throw state.error!;
     final user = state.requireValue;
-    if (user == null) throw StateError('تعذر إنشاء الجلسة المحلية.');
+    if (user == null) throw StateError('تعذر إنشاء جلسة الحساب.');
+    return user;
+  }
+
+  Future<User> register({
+    required String name,
+    required String email,
+    required String phone,
+    required String password,
+    required AppRole role,
+  }) async {
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(() async {
+      if (role == AppRole.admin) {
+        throw StateError('لا يمكن إنشاء حساب مدير من شاشة التسجيل.');
+      }
+      final user = await ref
+          .read(cloudAuthRepositoryProvider)
+          .register(
+            name: name,
+            email: email,
+            phone: phone,
+            password: password,
+            requestedRole: role.storageValue,
+          );
+      await _cacheCloudUser(user);
+      await ref.read(secureSessionProvider).clear();
+      ref.invalidate(cloudAuthStateProvider);
+      ref.invalidate(currentUserProvider);
+      return user;
+    });
+    if (state.hasError) throw state.error!;
+    final user = state.requireValue;
+    if (user == null) throw StateError('تعذر إنشاء حساب Firebase.');
+    return user;
+  }
+
+  Future<void> sendPasswordResetEmail(String email) =>
+      ref.read(cloudAuthRepositoryProvider).sendPasswordResetEmail(email);
+
+  Future<User> signInAsGuest() async {
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(() async {
+      await ref.read(cloudAuthRepositoryProvider).signOut();
+      final now = DateTime.now().toUtc();
+      final id = 'guest-${now.microsecondsSinceEpoch}';
+      final user = User(
+        id: id,
+        name: 'زائر',
+        email: '$id@local.invalid',
+        role: AppRole.participant.storageValue,
+        createdAt: now,
+      );
+      final data = await ref.read(localAppDataProvider.future);
+      await data.auth.saveUser(user);
+      await ref.read(secureSessionProvider).saveUserId(user.id);
+      ref.invalidate(cloudAuthStateProvider);
+      ref.invalidate(currentUserProvider);
+      return user;
+    });
+    if (state.hasError) throw state.error!;
+    final user = state.requireValue;
+    if (user == null) throw StateError('تعذر بدء جلسة الزائر.');
     return user;
   }
 
   Future<void> signOut() async {
+    await ref.read(cloudAuthRepositoryProvider).signOut();
     await ref.read(secureSessionProvider).clear();
+    ref.invalidate(cloudAuthStateProvider);
     ref.invalidate(currentUserProvider);
     state = const AsyncData(null);
+  }
+
+  Future<void> _cacheCloudUser(User user) async {
+    final data = await ref.read(localAppDataProvider.future);
+    if (await data.findUserById(user.id) != null) return;
+    final emailConflict = await data.findUserByEmail(
+      user.email.trim().toLowerCase(),
+    );
+    if (emailConflict != null && emailConflict.id != user.id) {
+      throw StateError(
+        'يوجد حساب محلي قديم يستخدم هذا البريد. استخدم بريداً آخر أو أزل بيانات الحساب القديم من هذا الجهاز.',
+      );
+    }
+    await data.auth.saveUser(user);
   }
 }
 
@@ -129,7 +245,9 @@ final eventsProvider = FutureProvider<List<Event>>((ref) async {
   return data.listEvents();
 });
 
-final contactsProvider = FutureProvider<List<BusinessContactModel>>((ref) async {
+final contactsProvider = FutureProvider<List<BusinessContactModel>>((
+  ref,
+) async {
   final user = await requireCurrentUser(ref);
   final data = await ref.watch(localAppDataProvider.future);
   return data.contacts.listForOwner(user.id);
@@ -313,6 +431,14 @@ final eventProvider = FutureProvider.family<Event?, String>((
   return data.events.findById(eventId);
 });
 
+final eventRegistrationCountProvider = FutureProvider.family<int, String>((
+  ref,
+  eventId,
+) async {
+  final data = await ref.watch(localAppDataProvider.future);
+  return data.activeRegistrationCount(eventId);
+});
+
 final sessionsProvider = FutureProvider.family<List<Session>, String>((
   ref,
   eventId,
@@ -397,6 +523,7 @@ class RegistrationController extends FamilyAsyncNotifier<TicketModel?, String> {
               );
         }
       }
+      ref.invalidate(eventRegistrationCountProvider(_eventId));
       ref.invalidate(currentTicketProvider);
       ref.invalidate(currentTicketsProvider);
       ref.invalidate(registrationControllerProvider(_eventId));
@@ -414,6 +541,7 @@ class RegistrationController extends FamilyAsyncNotifier<TicketModel?, String> {
       await ref
           .read(localNotificationServiceProvider)
           .cancelForEvent(NotificationPlan.idsForEvent(_eventId, sessions));
+      ref.invalidate(eventRegistrationCountProvider(_eventId));
       ref.invalidate(currentTicketProvider);
       ref.invalidate(currentTicketsProvider);
       ref.invalidate(registrationControllerProvider(_eventId));
@@ -489,7 +617,8 @@ class SyncController extends AsyncNotifier<SyncSnapshot> {
   }
 }
 
-final syncControllerProvider = AsyncNotifierProvider<SyncController, SyncSnapshot>(SyncController.new);
+final syncControllerProvider =
+    AsyncNotifierProvider<SyncController, SyncSnapshot>(SyncController.new);
 
 class RateSessionController extends AsyncNotifier<void> {
   @override
@@ -520,7 +649,6 @@ final rateSessionControllerProvider =
       RateSessionController.new,
     );
 
-
 final adminManagementServiceProvider = Provider<AdminManagementService>((ref) {
   final data = ref.watch(localAppDataProvider).requireValue;
   return data.adminManagement;
@@ -544,7 +672,9 @@ class AdminController extends AsyncNotifier<void> {
     state = const AsyncLoading();
     state = await AsyncValue.guard(() async {
       final actor = await requireCurrentUser(ref);
-      await ref.read(adminManagementServiceProvider).updateUser(actor: actor, user: user);
+      await ref
+          .read(adminManagementServiceProvider)
+          .updateUser(actor: actor, user: user);
       ref.invalidate(adminUsersProvider);
     });
     _throwIfFailed();
@@ -554,7 +684,9 @@ class AdminController extends AsyncNotifier<void> {
     state = const AsyncLoading();
     state = await AsyncValue.guard(() async {
       final actor = await requireCurrentUser(ref);
-      await ref.read(adminManagementServiceProvider).deleteUser(actor: actor, userId: userId);
+      await ref
+          .read(adminManagementServiceProvider)
+          .deleteUser(actor: actor, userId: userId);
       ref.invalidate(adminUsersProvider);
     });
     _throwIfFailed();
@@ -564,7 +696,9 @@ class AdminController extends AsyncNotifier<void> {
     state = const AsyncLoading();
     state = await AsyncValue.guard(() async {
       final actor = await requireCurrentUser(ref);
-      await ref.read(adminManagementServiceProvider).updateEventStatus(actor: actor, eventId: eventId, status: status);
+      await ref
+          .read(adminManagementServiceProvider)
+          .updateEventStatus(actor: actor, eventId: eventId, status: status);
       ref.invalidate(adminEventsProvider);
       ref.invalidate(eventsProvider);
     });
@@ -575,7 +709,9 @@ class AdminController extends AsyncNotifier<void> {
     state = const AsyncLoading();
     state = await AsyncValue.guard(() async {
       final actor = await requireCurrentUser(ref);
-      await ref.read(adminManagementServiceProvider).deleteEvent(actor: actor, eventId: eventId);
+      await ref
+          .read(adminManagementServiceProvider)
+          .deleteEvent(actor: actor, eventId: eventId);
       ref.invalidate(adminEventsProvider);
       ref.invalidate(eventsProvider);
     });
@@ -587,7 +723,9 @@ class AdminController extends AsyncNotifier<void> {
   }
 }
 
-final adminControllerProvider = AsyncNotifierProvider<AdminController, void>(AdminController.new);
+final adminControllerProvider = AsyncNotifierProvider<AdminController, void>(
+  AdminController.new,
+);
 
 final localReportsServiceProvider = Provider((ref) {
   final data = ref.watch(localAppDataProvider).requireValue;
@@ -609,27 +747,42 @@ final reportsEventsProvider = FutureProvider((ref) async {
   return ref.watch(localReportsServiceProvider).accessibleEvents(actor: actor);
 });
 
-final localEventReportProvider = FutureProvider.family<LocalEventReport, ReportQuery>((ref, query) async {
-  final actor = await requireCurrentUser(ref);
-  return ref.watch(localReportsServiceProvider).eventReport(
-        actor: actor,
-        eventId: query.eventId,
-        filter: query.filter,
-      );
-});
+final localEventReportProvider =
+    FutureProvider.family<LocalEventReport, ReportQuery>((ref, query) async {
+      final actor = await requireCurrentUser(ref);
+      return ref
+          .watch(localReportsServiceProvider)
+          .eventReport(
+            actor: actor,
+            eventId: query.eventId,
+            filter: query.filter,
+          );
+    });
 
-final localReportsSummaryProvider = FutureProvider.family<LocalReportsSummary, ReportFilter>((ref, filter) async {
-  final actor = await requireCurrentUser(ref);
-  return ref.watch(localReportsServiceProvider).summary(actor: actor, filter: filter);
-});
+final localReportsSummaryProvider =
+    FutureProvider.family<LocalReportsSummary, ReportFilter>((
+      ref,
+      filter,
+    ) async {
+      final actor = await requireCurrentUser(ref);
+      return ref
+          .watch(localReportsServiceProvider)
+          .summary(actor: actor, filter: filter);
+    });
 
 class ReportQuery {
-  const ReportQuery({required this.eventId, this.filter = const ReportFilter()});
+  const ReportQuery({
+    required this.eventId,
+    this.filter = const ReportFilter(),
+  });
   final String eventId;
   final ReportFilter filter;
 
   @override
-  bool operator ==(Object other) => other is ReportQuery && other.eventId == eventId && other.filter == filter;
+  bool operator ==(Object other) =>
+      other is ReportQuery &&
+      other.eventId == eventId &&
+      other.filter == filter;
 
   @override
   int get hashCode => Object.hash(eventId, filter);

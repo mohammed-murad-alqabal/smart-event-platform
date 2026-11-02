@@ -26,6 +26,7 @@ void main() {
     test('ترفض كلمة المرور الفارغة', () {
       expect(InputValidators.password(''), isNotNull);
       expect(InputValidators.password('password'), isNull);
+      expect(InputValidators.password('short'), isNotNull);
     });
   });
 }

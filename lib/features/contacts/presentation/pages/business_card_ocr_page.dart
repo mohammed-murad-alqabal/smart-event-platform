@@ -14,7 +14,8 @@ import '../../data/services/business_card_ocr_service.dart';
 class BusinessCardOcrPage extends ConsumerStatefulWidget {
   const BusinessCardOcrPage({super.key});
   @override
-  ConsumerState<BusinessCardOcrPage> createState() => _BusinessCardOcrPageState();
+  ConsumerState<BusinessCardOcrPage> createState() =>
+      _BusinessCardOcrPageState();
 }
 
 class _BusinessCardOcrPageState extends ConsumerState<BusinessCardOcrPage> {
@@ -28,6 +29,9 @@ class _BusinessCardOcrPageState extends ConsumerState<BusinessCardOcrPage> {
   String? rawText;
   String? errorMessage;
   bool processing = false;
+  bool saving = false;
+  bool showFields = false;
+  bool manualMode = false;
 
   @override
   void dispose() {
@@ -53,6 +57,8 @@ class _BusinessCardOcrPageState extends ConsumerState<BusinessCardOcrPage> {
       final draft = await ocr.recognizeFile(image.path);
       imagePath = image.path;
       rawText = draft.rawText;
+      showFields = true;
+      manualMode = false;
       name.text = draft.name;
       company.text = draft.company;
       email.text = draft.email;
@@ -72,7 +78,9 @@ class _BusinessCardOcrPageState extends ConsumerState<BusinessCardOcrPage> {
     }
     final user = await ref.read(currentUserProvider.future);
     if (user == null) {
-      setState(() => errorMessage = 'انتهت الجلسة؛ سجّل الدخول ثم أعد المحاولة.');
+      setState(
+        () => errorMessage = 'انتهت الجلسة؛ سجّل الدخول ثم أعد المحاولة.',
+      );
       return;
     }
     final confirmed = await showDialog<bool>(
@@ -103,15 +111,29 @@ class _BusinessCardOcrPageState extends ConsumerState<BusinessCardOcrPage> {
       company: company.text.trim(),
       email: email.text.trim(),
       phone: phone.text.trim(),
-      source: 'ocr',
+      source: manualMode ? 'manual' : 'ocr',
       consentedAt: now,
       createdAt: now,
       updatedAt: now,
     );
-    await LocalDataScope.of(context).contacts.save(contact);
-    if (mounted) {
-      _notice('تم حفظ جهة الاتصال بعد المراجعة');
-      Navigator.pop(context);
+    setState(() {
+      saving = true;
+      errorMessage = null;
+    });
+    try {
+      await LocalDataScope.of(context).contacts.save(contact);
+      if (mounted) {
+        _notice('تم حفظ جهة الاتصال بعد المراجعة');
+        Navigator.pop(context);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => errorMessage = 'تعذر حفظ جهة الاتصال في التخزين المحلي.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => saving = false);
     }
   }
 
@@ -141,9 +163,16 @@ class _BusinessCardOcrPageState extends ConsumerState<BusinessCardOcrPage> {
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(Icons.document_scanner_outlined, size: 76, color: AppColors.brand),
+                            Icon(
+                              Icons.document_scanner_outlined,
+                              size: 76,
+                              color: AppColors.brand,
+                            ),
                             SizedBox(height: 8),
-                            Text('ضع بطاقة العمل داخل الإطار', style: TextStyle(color: AppColors.brand)),
+                            Text(
+                              'ضع بطاقة العمل داخل الإطار',
+                              style: TextStyle(color: AppColors.brand),
+                            ),
                           ],
                         ),
                       )
@@ -171,7 +200,7 @@ class _BusinessCardOcrPageState extends ConsumerState<BusinessCardOcrPage> {
               const SizedBox(height: 12),
               Text(
                 imagePath == null
-                    ? 'التقط بطاقة العمل ليتم تحليلها على الجهاز'
+                    ? 'التقط البطاقة لتحليل النص اللاتيني على الجهاز'
                     : 'تمت القراءة؛ راجع الحقول قبل الحفظ',
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: AppColors.muted),
@@ -203,7 +232,26 @@ class _BusinessCardOcrPageState extends ConsumerState<BusinessCardOcrPage> {
             processing ? 'جارٍ تحليل البطاقة...' : 'التقاط وتحليل البطاقة',
           ),
         ),
-        if (rawText != null) ...[
+        const SizedBox(height: 8),
+        const Text(
+          'التعرّف الآلي الحالي مخصص للنصوص اللاتينية. لإدخال بيانات البطاقة العربية، استخدم الإدخال اليدوي أدناه.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: AppColors.muted),
+        ),
+        TextButton.icon(
+          onPressed: processing
+              ? null
+              : () => setState(() {
+                  showFields = true;
+                  manualMode = true;
+                  imagePath = null;
+                  rawText = null;
+                  errorMessage = null;
+                }),
+          icon: const Icon(Icons.edit_outlined),
+          label: const Text('إدخال البيانات يدوياً'),
+        ),
+        if (showFields) ...[
           const SizedBox(height: 18),
           const DesignSectionTitle('مراجعة البيانات المستخرجة'),
           const SizedBox(height: 10),
@@ -239,27 +287,33 @@ class _BusinessCardOcrPageState extends ConsumerState<BusinessCardOcrPage> {
             ),
           ),
           const SizedBox(height: 14),
-          OutlinedButton(
-            onPressed: () => showDialog<void>(
-              context: context,
-              builder: (_) => AlertDialog(
-                title: const Text('النص الخام'),
-                content: Text(rawText!),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text('إغلاق'),
-                  ),
-                ],
+          if (rawText != null && rawText!.isNotEmpty)
+            OutlinedButton(
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (_) => AlertDialog(
+                  title: const Text('النص الخام'),
+                  content: Text(rawText!),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('إغلاق'),
+                    ),
+                  ],
+                ),
               ),
+              child: const Text('عرض النص الخام'),
             ),
-            child: const Text('عرض النص الخام'),
-          ),
           const SizedBox(height: 8),
           ElevatedButton.icon(
-            onPressed: _save,
-            icon: const Icon(Icons.save_outlined),
-            label: const Text('مراجعة وحفظ محلياً'),
+            onPressed: saving ? null : _save,
+            icon: saving
+                ? const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.save_outlined),
+            label: Text(saving ? 'جارٍ الحفظ...' : 'مراجعة وحفظ محلياً'),
           ),
         ],
       ],

@@ -14,6 +14,7 @@ dependencies:
   path: ^1.9.1
   sqflite: ^2.4.2
   flutter_secure_storage: ^9.2.4
+  cryptography: ^2.7.0
   mobile_scanner: ^7.0.1
   qr_flutter: ^4.1.0
   flutter_local_notifications: ^19.4.0
@@ -23,17 +24,22 @@ dependencies:
   image_picker: ^1.2.3
   path_provider: ^2.1.5
   pdf: ^3.11.3
+  firebase_core: ^5.1.0
+  firebase_auth: ^7.0.1
+  cloud_firestore: ^7.1.0
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
   sqflite_common_ffi: ^2.3.5+1
+  flutter_launcher_icons: ^0.14.4
 
 flutter:
   uses-material-design: true
   assets:
     - assets/branding/smart_event_logo.png
+    - assets/branding/smart_event_app_icon.png
     - assets/events/
   fonts:
     - family: NotoSansArabic
@@ -41,3 +47,17 @@ flutter:
         - asset: assets/fonts/NotoSansArabic-Regular.ttf
         - asset: assets/fonts/NotoSansArabic-Bold.ttf
           weight: 700
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: assets/branding/smart_event_launcher_icon.png
+  remove_alpha_ios: true
+  background_color_ios: "#004C4C"
+  adaptive_icon_background: "#004C4C"
+  adaptive_icon_foreground: assets/branding/smart_event_launcher_foreground.png
+  adaptive_icon_foreground_inset: 0
+
+# image 4.11 uses ZLibDecoder.decodeLazy, added after the lockfile's archive 4.0.9.
+dependency_overrides:
+  archive: ^4.6.0
