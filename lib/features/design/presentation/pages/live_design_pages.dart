@@ -35,7 +35,7 @@ class SplashPage extends StatelessWidget {
           ),
           const SizedBox(height: 24),
           const Text(
-            'نظام إدارة الفعاليات الذكي',
+            'منصة إدارة الفعاليات',
             textAlign: TextAlign.center,
             style: TextStyle(
               color: Colors.white,

@@ -45,7 +45,7 @@ class SmartEventApp extends ConsumerWidget {
   }
 
   MaterialApp _materialApp() => MaterialApp(
-    title: 'نظام إدارة الفعاليات الذكي',
+    title: 'منصة إدارة الفعاليات',
     debugShowCheckedModeBanner: false,
     theme: AppTheme.light(),
     locale: const Locale('ar'),

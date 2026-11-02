@@ -113,7 +113,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                         ),
                         const SizedBox(height: 12),
                         const Text(
-                          'نظام إدارة الفعاليات الذكي',
+                          'منصة إدارة الفعاليات',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             color: Colors.white,
