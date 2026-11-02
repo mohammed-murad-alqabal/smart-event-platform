@@ -78,7 +78,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     color: AppColors.brand,
                     borderRadius: BorderRadius.circular(28),
                   ),
-                  child: const Column(
+                  child: Column(
                     children: [
                       Image.asset(
                         'assets/branding/smart_event_logo.png',
