@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -35,6 +36,10 @@ class _BusinessCardOcrPageState extends ConsumerState<BusinessCardOcrPage> {
 
   @override
   void dispose() {
+    final capturedImagePath = imagePath;
+    if (capturedImagePath != null) {
+      unawaited(_deleteTemporaryCapture(capturedImagePath));
+    }
     ocr.close();
     name.dispose();
     company.dispose();
@@ -54,8 +59,13 @@ class _BusinessCardOcrPageState extends ConsumerState<BusinessCardOcrPage> {
         imageQuality: 92,
       );
       if (image == null) return;
-      final draft = await ocr.recognizeFile(image.path);
+      final previousImagePath = imagePath;
       imagePath = image.path;
+      if (previousImagePath != null && previousImagePath != image.path) {
+        unawaited(_deleteTemporaryCapture(previousImagePath));
+      }
+      final draft = await ocr.recognizeFile(image.path);
+      if (!mounted) return;
       rawText = draft.rawText;
       showFields = true;
       manualMode = false;
@@ -63,6 +73,8 @@ class _BusinessCardOcrPageState extends ConsumerState<BusinessCardOcrPage> {
       company.text = draft.company;
       email.text = draft.email;
       phone.text = draft.phone;
+    } on BusinessCardOcrException catch (error) {
+      errorMessage = error.message;
     } catch (_) {
       errorMessage =
           'تعذر فتح الكاميرا أو قراءة البطاقة. يمكنك إدخال البيانات يدوياً.';
@@ -141,6 +153,14 @@ class _BusinessCardOcrPageState extends ConsumerState<BusinessCardOcrPage> {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(message)));
 
+  Future<void> _deleteTemporaryCapture(String path) async {
+    try {
+      await File(path).delete();
+    } on FileSystemException {
+      // image_picker may already have cleared its cache file.
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('مسح بطاقة العمل')),
@@ -200,7 +220,7 @@ class _BusinessCardOcrPageState extends ConsumerState<BusinessCardOcrPage> {
               const SizedBox(height: 12),
               Text(
                 imagePath == null
-                    ? 'التقط البطاقة لتحليل النص اللاتيني على الجهاز'
+                    ? 'التقط البطاقة لتحليل العربية والإنجليزية محلياً'
                     : 'تمت القراءة؛ راجع الحقول قبل الحفظ',
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: AppColors.muted),
@@ -234,7 +254,7 @@ class _BusinessCardOcrPageState extends ConsumerState<BusinessCardOcrPage> {
         ),
         const SizedBox(height: 8),
         const Text(
-          'التعرّف الآلي الحالي مخصص للنصوص اللاتينية. لإدخال بيانات البطاقة العربية، استخدم الإدخال اليدوي أدناه.',
+          'يعالج Tesseract الصورة محلياً دون رفعها. راجع الحقول وصححها قبل الحفظ؛ يبقى الإدخال اليدوي متاحاً.',
           textAlign: TextAlign.center,
           style: TextStyle(color: AppColors.muted),
         ),
@@ -242,6 +262,10 @@ class _BusinessCardOcrPageState extends ConsumerState<BusinessCardOcrPage> {
           onPressed: processing
               ? null
               : () => setState(() {
+                  final capturedImagePath = imagePath;
+                  if (capturedImagePath != null) {
+                    unawaited(_deleteTemporaryCapture(capturedImagePath));
+                  }
                   showFields = true;
                   manualMode = true;
                   imagePath = null;

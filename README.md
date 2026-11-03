@@ -2,7 +2,7 @@
 
 **Smart Event Platform** هو تطبيق Flutter عربي لإدارة الفعاليات بأسلوب **Offline-First**. يدير Firebase Authentication حسابات المستخدمين وملفاتهم الأساسية في Cloud Firestore؛ بينما تبقى بيانات الفعاليات والتسجيل والتذاكر وQR والحضور والتقييمات والتوصيات وجهات الاتصال في SQLite محلياً حتى تُصمم مزامنتها.
 
-> **الحالة:** Android وiOS مسجلان في Firebase بالمعرّف `com.smarteventplatform.app`، ومزود Email/Password مفعّل، وقاعدة Firestore في `me-central2` وقواعد أمانها منشورة. اجتاز `flutter analyze` و60 اختباراً؛ لم يُبنَ APK لغياب Android SDK في بيئة التحقق، وبناء iOS يتطلب macOS وXcode.
+> **الحالة:** Android وiOS مسجلان في Firebase بالمعرّف `com.smarteventplatform.app`، ومزود Email/Password مفعّل، وقاعدة Firestore في `me-central2` وقواعد أمانها منشورة. لم يُبنَ APK في بيئة التحقق السابقة لغياب Android SDK، وبناء iOS يتطلب macOS وXcode. راجع تقرير التدقيق لمعرفة أحدث نتائج التحقق.
 
 ## المشكلة والحل
 تعتمد كثير من عمليات الفعاليات على اتصال مستمر، مما يسبب تعطل التسجيل والتحقق عند ضعف الشبكة، ويشتت بيانات الحضور والبرنامج. يحتفظ المشروع بدورة حياة الفعالية في SQLite لتعمل محلياً؛ أما المزامنة السحابية لهذه البيانات فتظل مؤجلة إلى أن تحدد مصادر الحقيقة وحل التعارضات.
@@ -14,9 +14,9 @@
 - مسح QR وتسجيل الحضور دون إنترنت.
 - تقييم الجلسة مرة واحدة بعد تحقق الحضور.
 - توصيات محلية لأفضل خمس جلسات قادمة لم يقيّمها المشارك.
-- OCR لبطاقات الأعمال مع مراجعة بشرية قبل الحفظ.
+- OCR محلي عربي/إنجليزي لبطاقات الأعمال عبر Tesseract، مع مراجعة بشرية قبل الحفظ.
 - تسجيل ودخول بالبريد وكلمة المرور عبر Firebase Authentication، وإعادة تعيين كلمة المرور، وملف حساب في Firestore؛ دخول الزائر وجلسة الزائر محليان.
-- ملف شخصي ديناميكي، حراسة لمسارات الأدوار، تذكيرات محلية مشتقة من التذاكر، وأصل أيقونة 512×512 مشتق من الشعار الحالي.
+- ملف شخصي ديناميكي، حراسة لمسارات الأدوار، تذكيرات محلية مشتقة من التذاكر، وأيقونات تطبيق للمنصتين.
 - إدارة منفصلة للمستخدمين والأدوار، وتقارير محلية للفعاليات.
 
 ## الأدوار
@@ -27,7 +27,7 @@
 | المدير | إدارة المستخدمين والأدوار فقط، مع تقارير الفعاليات المحلية وفق الصلاحية؛ لا يدير محتوى الفعاليات نيابة عن المنظم |
 
 ## التقنيات
-Flutter 3.47.0، Dart 3.13.0، SQLite عبر `sqflite` لبيانات الفعاليات، Firebase Authentication وCloud Firestore للهوية وملف الحساب فقط، `flutter_secure_storage` لجلسة الزائر، `mobile_scanner`، `google_mlkit_text_recognition`، ومكتبات PDF وQR. تفاصيل القرار في [وثيقة المعمارية](docs/11-architecture-and-technology-decisions.md).
+Flutter 3.47.0، Dart 3.13.0، SQLite عبر `sqflite` لبيانات الفعاليات، Firebase Authentication وCloud Firestore للهوية وملف الحساب فقط، Firebase Cloud Messaging للتنبيهات، `flutter_secure_storage` لجلسة الزائر، `mobile_scanner`، وfork محلي من `flutter_tesseract_ocr` مع نموذجي `ara+eng`، ومكتبات PDF وQR. يعالج OCR البطاقة كاملة ثم يستخدم تمريرتين منفصلتين بقوائم أحرف للبريد والهاتف. لا تزال مزامنة بيانات الأعمال إلى السحابة مؤجلة. تفاصيل القرار في [وثيقة المعمارية](docs/11-architecture-and-technology-decisions.md).
 
 ## إعداد Firebase الحالي
 معرّف المشروع `smart-event-platform-63433` على خطة Spark، وطريقة Email/Password مفعّلة. قاعدة Firestore `(default)` إقليمية في الدمام (`me-central2`)؛ القواعد المنشورة تسمح للمستخدم بملفه فقط وتمنع منح دور المنظم أو المدير من العميل. التحليلات والنسخ الاحتياطي المجدول غير مفعّلين. راجع [دليل Firebase](docs/firebase-auth-firestore-integration-guide-ar.md) لإعداد CLI والنشر وحدود البيانات.
@@ -42,19 +42,14 @@ Flutter 3.47.0، Dart 3.13.0، SQLite عبر `sqflite` لبيانات الفعا
 ```bash
 git clone https://github.com/mohammed-murad-alqabal/smart-event-platform.git
 cd smart-event-platform
-```
-
-للتحقق من الكود والاختبارات بعد تثبيت Flutter 3.47.0:
-```bash
 flutter pub get
 flutter analyze
 flutter test
 ```
 
-الحسابات التجريبية/المحلية القديمة لا تنتقل تلقائياً إلى Firebase؛ أنشئ حساب Firebase جديداً أو تابع كزائر محلي. اختيار «منظم» يسجل طلباً للمراجعة ولا يمنح صلاحية، كما لا يمكن إنشاء مدير من التسجيل. أداة OCR الحالية للتعرف اللاتيني فقط؛ إدخال العربية متاح يدوياً. لم يُختبر APK/IPA أو الكاميرا والإشعارات على جهاز فعلي بعد. انظر [خريطة مطابقة الشاشات](docs/28-ui-implementation-mapping.md) و[تقرير التدقيق الحالي](docs/reviews/2026-11-02-comprehensive-audit-ar.md) للقيود وخطة الإغلاق.
+تتضمن أصول OCR نموذجي العربية والإنجليزية من `tessdata_fast` بحجم إجمالي يقارب 5.3 MiB قبل ضغط التطبيق، مع الترخيص والمصدر والبصمات في `assets/tessdata/README.md`. ينفذ OCR قراءة عامة ثم تمريرتين بقوائم أحرف مخصصة للبريد والهاتف، ويعود إلى القراءة العامة عند تعذر المرور المتخصص. تطبع الخدمة الأرقام العربية والفارسية إلى ASCII دون تخمين رمز البلد. راجع نتائج الأسماء والشركات يدوياً؛ ولا يعد تحليل الحقول تلقائياً معصوماً من الخطأ. لم يُختبر native Tesseract عملياً على جهاز؛ بناء iOS يتطلب macOS وXcode. راجع [خريطة مطابقة الشاشات](docs/28-ui-implementation-mapping.md) و[تقرير التدقيق الحالي](docs/reviews/2026-11-02-comprehensive-audit-ar.md).
 
 ## توليد أيقونات التطبيق
-
 إعداد `flutter_launcher_icons` موجود في `pubspec.yaml`. عند تغيير التصميم، استبدل `assets/branding/smart_event_launcher_icon.png`، واستبدل `assets/branding/smart_event_launcher_foreground.png` أيضاً إذا تغير شكل طبقة Android التكيفية، ثم شغّل:
 
 ```bash

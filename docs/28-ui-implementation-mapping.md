@@ -23,16 +23,16 @@
 | 8 | Digital Badge QR | `DigitalBadgePage` → `MyTicketsPage` | يعرض QR حقيقياً مرتبطاً بتذكرة، مع nonce عشوائي 32 بايت؛ شاشة الشارة المستقلة لا تزال إحالة إلى التذاكر. |
 | 9 | Recommendations | `RecommendationsPage` | اقتراحات محلية مبنية على الجلسات والتقييمات/الحفظ المتاحة؛ fallback عند قلة البيانات محلي. |
 | 10 | Session Details & Rating | `SessionsPage` و`RateSessionDialog` | لا يسمح بالتقييم إلا بعد تحقق الحضور، ويمنع التكرار؛ تفاصيل الشاشة ليست مطابقة تماماً للصورة. |
-| 11 | Business Card OCR Scanner | `BusinessCardOcrPage` | التقاط على الجهاز ومراجعة وموافقة قبل الحفظ؛ محرك ML Kit المستخدم يدعم النص اللاتيني، وأضيف إدخال يدوي واضح للبطاقات العربية. |
+| 11 | Business Card OCR Scanner | `BusinessCardOcrPage` | Tesseract محلي بنموذجي `ara+eng`؛ قراءة عامة ثم تمريرتان بقوائم أحرف للبريد والهاتف، تصحيح EXIF وتغيير حجم آمن، وتطبيع الأرقام العربية/الفارسية؛ النتائج قابلة للمراجعة قبل الحفظ ويلزم اختبارها على أجهزة فعلية. |
 | 12 | Contacts / Networking | `ContactsPage` | بيانات محلية قابلة للبحث والإضافة من OCR والحذف بعد تأكيد؛ التحرير والمشاركة الشبكية غير مفعّلين. |
 | 13 | Organizer Dashboard | `OrganizerDashboardPage` | ملخص تشغيل فعلي من بيانات المنظم؛ الرسوم الحالية مؤشرات سعة مبسطة وليست نسخة مطابقة للمرجع. |
 | 14 | Create Event | `OrganizerEventEditorPage` | إنشاء وتحرير فعالية وربط المنظم؛ يلزم اختبار الجهاز النهائي وGolden للمقاسات. |
 | 15 | Manage Sessions | `OrganizerSessionsPage` | إدارة الجلسات محلياً ضمن ملكية الفعالية؛ تجربة إضافة/تعديل متاحة، مع حاجة لاستكمال المطابقة البصرية. |
 | 16 | Attendees Management | `OrganizerAttendeesPage` | قائمة المشاركين وحالات التذاكر والحضور الفعلية ضمن صلاحية مالك الفعالية. |
-| 17 | QR Scanner | `QrScannerPage` | مسح عبر `mobile_scanner` والتحقق من nonce/الفعالية/الجلسة/الحضور محلياً؛ لم يُختبر على كاميرا جهاز ضمن هذه الدورة. |
+| 17 | QR Scanner | `QrScannerPage` | مسح عبر `mobile_scanner` والتحقق من nonce/الفعالية/الجلسة/الحضور محلياً؛ يلزم اختبار كاميرا جهاز. |
 | 18 | Attendance Log | `AttendanceLogPage` | سجل SQLite مع اختيار الفعالية؛ لم يعد يقتصر على أول فعالية للمنظم. |
 | 19 | Ratings & Feedback | `RatingsFeedbackPage` | ملخص تقييم فعلي مع اختيار الفعالية؛ لا توجد مراجعة تفصيلية لكل تعليق نصي. |
-| 20 | Export Reports | `OrganizerReportsPage` و`LocalReportsPage` | تقارير محلية، CSV/PDF وفق الخدمات الموجودة؛ لم يُختبر حفظ الملف على Android/iOS فعلي. |
+| 20 | Export Reports | `OrganizerReportsPage` و`LocalReportsPage` | تقارير محلية، CSV/PDF وفق الخدمات الموجودة؛ يلزم اختبار حفظ الملف على Android/iOS فعلي. |
 | 21 | Settings | `SettingsPage` | تفضيل التذكيرات المحلية وحالة التخزين وتسجيل خروج مؤكد؛ اللغة/المظهر المتقدم غير قابلين للتغيير حالياً. |
 | 22 | Offline Status Indicator | `OfflineStatusPage` | بيانات الفعاليات والعمليات محلية؛ المصادقة وملف الحساب سحابيان. لا تعرض الصفحة اتصال الشبكة لأن التطبيق لا يقيسه حالياً. |
 | 23 | Search | `SearchPage` والبحث في Home | بحث محلي قابل للمسح في الفعاليات حسب الاسم/الموقع/الوصف؛ لا يشمل كل أنواع الكيانات في المرجع. |
@@ -43,9 +43,10 @@
 
 - يدير Firebase Authentication كلمة المرور ولا يحفظ التطبيق كلمة المرور أو تجزئتها. ملف Firestore مقيد بملكية UID، ولا تسمح القواعد بمنح المستخدم دوره بنفسه.
 - خيار الزائر محلي؛ بيانات الفعاليات تبقى في SQLite، ولا توجد مزامنة لأحداث الأعمال إلى Firestore بعد.
+- يستخدم OCR ملفات `ara.traineddata` و`eng.traineddata` من `tessdata_fast`؛ المصدر والترخيص والبصمات موثقة في `assets/tessdata/README.md`.
 - حراسة الدور في Flutter تحسن التنقل، لكنها ليست بديلاً عن قواعد Firestore؛ تعيين دور المنظم/المدير يحتاج مسار اعتماد موثوقاً.
 - تفاصيل التنفيذ والاختبارات والقيود وخطة الإغلاق في [تقرير التدقيق الحالي](reviews/2026-11-02-comprehensive-audit-ar.md) و[سياسة الأمن](12-security-privacy-and-permissions.md).
 
 ## حدود ما قبل الإصدار
 
-أضيفت قوالب منصتي Android وiOS، مع Application ID وBundle ID `com.smarteventplatform.app` وإذن الكاميرا ووصف استخدامها. سُجل التطبيقان في Firebase، وفُعّل Email/Password، وأُنشئت قاعدة Firestore في `me-central2` ونُشرت قواعد UID المقيدة. وُلّدت أيقونات launcher للمنصتين من شعار المشروع؛ يمكن إعادة توليدها عبر `dart run flutter_launcher_icons`. لم يُبنَ APK لغياب Android SDK في بيئة التحقق، وبناء IPA يحتاج macOS وXcode. كما لم تُختبر الكاميرا والإشعارات أو تدفق Firebase على جهاز فعلي، ولم تُنفذ مقارنة Golden للشاشات الخمس والعشرين.
+أضيفت قوالب منصتي Android وiOS، مع Application ID وBundle ID `com.smarteventplatform.app` وإذن الكاميرا ووصف استخدامها. سُجل التطبيقان في Firebase، وفُعّل Email/Password، وأُنشئت قاعدة Firestore في `me-central2` ونُشرت قواعد UID المقيدة. وُلّدت أيقونات launcher للمنصتين من شعار المشروع؛ يمكن إعادة توليدها عبر `dart run flutter_launcher_icons`. يتطلب بناء iOS macOS وXcode. يلزم التحقق من بناء Android ونسخ ملفات tessdata ثم اختبار الكاميرا وOCR على جهاز حقيقي، ولم تُنفذ مقارنة Golden للشاشات الخمس والعشرين.
