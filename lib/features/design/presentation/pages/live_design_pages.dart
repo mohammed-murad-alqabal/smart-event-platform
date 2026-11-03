@@ -857,6 +857,27 @@ class SettingsPage extends ConsumerWidget {
                 ),
               ),
         ),
+        const SizedBox(height: 12),
+        DesignCard(
+          child: ref
+              .watch(pushNotificationsEnabledProvider)
+              .when(
+                loading: () => const ListTile(
+                  title: Text('جاري تحميل إعداد الإشعارات الفورية...'),
+                ),
+                error: (_, _) => const ListTile(
+                  title: Text('تعذر تحميل إعداد الإشعارات الفورية'),
+                ),
+                data: (enabled) => SwitchListTile(
+                  value: enabled,
+                  onChanged: (value) =>
+                      _setPushNotificationsEnabled(context, ref, value),
+                  title: const Text('الإشعارات الفورية'),
+                  subtitle: const Text('استقبال رسائل Firebase على هذا الجهاز'),
+                  secondary: const Icon(Icons.notifications_active_outlined),
+                ),
+              ),
+        ),
         const SizedBox(height: 16),
         OutlinedButton.icon(
           onPressed: () =>
@@ -873,6 +894,31 @@ class SettingsPage extends ConsumerWidget {
       ],
     ),
   );
+
+  Future<void> _setPushNotificationsEnabled(
+    BuildContext context,
+    WidgetRef ref,
+    bool enabled,
+  ) async {
+    try {
+      final granted = await ref
+          .read(pushNotificationsEnabledProvider.notifier)
+          .setEnabled(enabled);
+      if (enabled && !granted && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('لم يُمنح إذن الإشعارات؛ فعّله من إعدادات الجهاز.'),
+          ),
+        );
+      }
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذر تحديث إعداد الإشعارات: $error')),
+        );
+      }
+    }
+  }
 
   Future<void> _signOut(BuildContext context, WidgetRef ref) async {
     final confirmed = await showDialog<bool>(

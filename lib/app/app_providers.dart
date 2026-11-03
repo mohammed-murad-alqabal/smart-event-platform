@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/notifications/local_notification_service.dart';
 import '../core/notifications/notification_plan.dart';
 import '../core/notifications/notification_preferences.dart';
+import '../core/notifications/push_notification_service.dart';
 import '../core/security/secure_session.dart';
 import '../core/sync/sync_manager.dart';
 import '../features/admin/domain/admin_management_service.dart';
@@ -92,6 +93,49 @@ class NotificationPreferencesController extends AsyncNotifier<bool> {
 final notificationsEnabledProvider =
     AsyncNotifierProvider<NotificationPreferencesController, bool>(
       NotificationPreferencesController.new,
+    );
+
+final pushNotificationServiceProvider = Provider<PushNotificationService>(
+  (ref) => PushNotificationService.instance,
+);
+
+class PushNotificationsController extends AsyncNotifier<bool> {
+  @override
+  Future<bool> build() async {
+    final preferences = ref.read(notificationPreferencesProvider);
+    final enabled = await preferences.readPushEnabled();
+    if (!enabled) return false;
+    final permitted = await ref
+        .read(pushNotificationServiceProvider)
+        .hasNotificationPermission();
+    if (!permitted) await preferences.savePushEnabled(false);
+    return permitted;
+  }
+
+  Future<bool> setEnabled(bool enabled) async {
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(() async {
+      final preferences = ref.read(notificationPreferencesProvider);
+      if (enabled) {
+        final granted = await ref
+            .read(pushNotificationServiceProvider)
+            .enable();
+        await preferences.savePushEnabled(granted);
+        return granted;
+      }
+
+      await preferences.savePushEnabled(false);
+      await ref.read(pushNotificationServiceProvider).disable();
+      return false;
+    });
+    if (state.hasError) throw state.error!;
+    return state.requireValue;
+  }
+}
+
+final pushNotificationsEnabledProvider =
+    AsyncNotifierProvider<PushNotificationsController, bool>(
+      PushNotificationsController.new,
     );
 
 final localAppDataProvider = FutureProvider<LocalAppData>((ref) async {
