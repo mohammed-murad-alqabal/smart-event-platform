@@ -116,6 +116,31 @@ void main() {
     expect(reissued.id, firstTicket.id);
   });
 
+  test('يرفض التسجيل الجديد عند إيقاف التسجيل العام', () async {
+    final database = await openTestDatabase();
+    await database.insert(DatabaseConstants.users, userValues(id: 'user-1'));
+    await database.insert(DatabaseConstants.events, {
+      ...eventValues(id: 'event-public-off'),
+      'starts_at': '2027-05-01T09:00:00.000Z',
+      'ends_at': '2027-05-01T17:00:00.000Z',
+      'public_registration_enabled': 0,
+    });
+    final data = LocalAppData.testing(database);
+
+    await expectLater(
+      data.registerForEvent(eventId: 'event-public-off', userId: 'user-1'),
+      throwsA(isA<StateError>()),
+    );
+    expect(
+      await database.query(
+        DatabaseConstants.registrations,
+        where: 'event_id = ?',
+        whereArgs: ['event-public-off'],
+      ),
+      isEmpty,
+    );
+  });
+
   test('يرفض إلغاء تسجيل تذكرة استخدمت للحضور', () async {
     final database = await openTestDatabase();
     await database.insert(DatabaseConstants.users, userValues(id: 'user-1'));

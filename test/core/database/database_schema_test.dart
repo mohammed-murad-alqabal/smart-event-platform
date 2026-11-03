@@ -1,8 +1,11 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sqflite/sqflite.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../../../lib/core/database/database_constants.dart';
 import '../../../lib/core/database/local_database.dart';
+import '../../../lib/core/database/sqflite_local_database.dart';
 import '../../helpers/database_test_support.dart';
 
 void main() {
@@ -59,6 +62,102 @@ void main() {
       }),
       throwsA(isA<DatabaseException>()),
     );
+  });
+
+  test('تضيف حقول إعدادات الفعالية بالقيم الافتراضية المحافظة', () async {
+    await database.insert(DatabaseConstants.users, userValues());
+    await database.insert(DatabaseConstants.events, eventValues());
+
+    final event = (await database.query(
+      DatabaseConstants.events,
+      where: 'id = ?',
+      whereArgs: ['event-1'],
+      limit: 1,
+    )).single;
+    expect(event['event_type'], 'conference');
+    expect(event['room_count'], 1);
+    expect(event['qr_enabled'], 1);
+    expect(event['public_registration_enabled'], 1);
+  });
+
+  test('ترقية الإصدار 4 غير هدامة وتحتفظ ببيانات الفعالية القديمة', () async {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+    final path =
+        '${Directory.systemTemp.path}/smart-event-v4-${DateTime.now().microsecondsSinceEpoch}.db';
+    final legacy = await databaseFactoryFfi.openDatabase(
+      path,
+      options: OpenDatabaseOptions(
+        version: 3,
+        onCreate: (db, _) async {
+          await db.execute('''
+          CREATE TABLE users (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            email TEXT NOT NULL UNIQUE,
+            role TEXT NOT NULL,
+            created_at TEXT NOT NULL
+          )
+        ''');
+          await db.execute('''
+          CREATE TABLE events (
+            id TEXT PRIMARY KEY,
+            organizer_id TEXT NOT NULL,
+            title TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            starts_at TEXT NOT NULL,
+            ends_at TEXT NOT NULL,
+            registration_closes_at TEXT,
+            location TEXT NOT NULL,
+            latitude REAL,
+            longitude REAL,
+            capacity INTEGER NOT NULL,
+            status TEXT NOT NULL,
+            created_at TEXT NOT NULL
+          )
+        ''');
+          await db.insert('events', {
+            'id': 'legacy-event',
+            'organizer_id': 'legacy-user',
+            'title': 'فعالية قديمة',
+            'description': '',
+            'starts_at': '2026-05-01T09:00:00.000Z',
+            'ends_at': '2026-05-01T10:00:00.000Z',
+            'location': 'قاعة قديمة',
+            'capacity': 10,
+            'status': 'active',
+            'created_at': '2026-01-01T09:00:00.000Z',
+          });
+        },
+      ),
+    );
+    await legacy.close();
+
+    final upgraded = SqfliteLocalDatabase(databasePath: path);
+    addTearDown(() async {
+      await upgraded.close();
+      await databaseFactoryFfi.deleteDatabase(path);
+    });
+    await upgraded.open();
+
+    final schema =
+        (await upgraded.query(
+              'sqlite_master',
+              columns: ['sql'],
+              where: "type = 'table' AND name = 'events'",
+              limit: 1,
+            )).single['sql']!
+            as String;
+    expect(schema, contains('event_type'));
+    expect(schema, contains('room_count'));
+    expect(schema, contains('qr_enabled'));
+    expect(schema, contains('public_registration_enabled'));
+    final event = (await upgraded.query('events', limit: 1)).single;
+    expect(event['id'], 'legacy-event');
+    expect(event['event_type'], 'conference');
+    expect(event['room_count'], 1);
+    expect(event['qr_enabled'], 1);
+    expect(event['public_registration_enabled'], 1);
   });
 
   test('تمنع التقييم المكرر والحضور المكرر بقيود SQLite', () async {

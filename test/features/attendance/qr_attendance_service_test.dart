@@ -1,8 +1,28 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../lib/core/database/database_constants.dart';
+import '../../../lib/core/sync/sync_queue_repository.dart';
 import '../../../lib/features/attendance/data/services/qr_attendance_service.dart';
+import '../../../lib/features/auth/domain/entities/user.dart';
 import '../../helpers/database_test_support.dart';
+
+final organizer = User(
+  id: 'organizer-1',
+  name: 'منظم الاختبار',
+  email: 'organizer@example.test',
+  role: 'organizer',
+  createdAt: DateTime.utc(2026),
+);
+
+final participant = User(
+  id: 'participant-1',
+  name: 'مشارك الاختبار',
+  email: 'participant@example.test',
+  role: 'participant',
+  createdAt: DateTime.utc(2026),
+);
 
 void main() {
   test('يفك nonce من النص الخام وURI وJSON ويرفض القيم غير الآمنة', () {
@@ -19,19 +39,19 @@ void main() {
     expect(TicketQrPayload.parse(null), isNull);
   });
 
-  test('يتحقق من التذكرة ويسجل الحضور مرة واحدة داخل SQLite', () async {
+  test('يتحقق من الدور والملكية ويسجل الحضور مرة واحدة داخل SQLite', () async {
     final database = await openTestDatabase();
     await database.insert(
       DatabaseConstants.users,
-      userValues(id: 'organizer-1', role: 'organizer'),
+      userValues(id: organizer.id, role: 'organizer'),
     );
     await database.insert(
       DatabaseConstants.users,
-      userValues(id: 'participant-1'),
+      userValues(id: participant.id),
     );
     await database.insert(
       DatabaseConstants.events,
-      eventValues(id: 'event-1', organizerId: 'organizer-1'),
+      eventValues(id: 'event-1', organizerId: organizer.id),
     );
     await database.insert(DatabaseConstants.sessions, {
       'id': 'session-1',
@@ -44,7 +64,7 @@ void main() {
     await database.insert(DatabaseConstants.registrations, {
       'id': 'registration-1',
       'event_id': 'event-1',
-      'user_id': 'participant-1',
+      'user_id': participant.id,
       'created_at': '2026-04-01T09:00:00.000Z',
     });
     await database.insert(DatabaseConstants.tickets, {
@@ -54,42 +74,71 @@ void main() {
       'issued_at': '2026-04-01T09:00:00.000Z',
       'status': 'issued',
     });
+
     final service = QrAttendanceService(database);
     final result = await service.checkIn(
       rawValue: 'nonce-123456',
       sessionId: 'session-1',
-      organizerId: 'organizer-1',
+      actor: organizer,
     );
     expect(result.userName, 'مستخدم اختبار');
+    expect(result.eventId, 'event-1');
     expect(await database.query(DatabaseConstants.attendance), hasLength(1));
+    final organizerOutbox = await SyncQueueRepository(database)
+        .pending(ownerUid: organizer.id);
+    expect(
+      organizerOutbox.where(
+        (operation) => operation.entityType == 'attendance',
+      ),
+      hasLength(1),
+    );
+    final attendanceOperation = organizerOutbox.singleWhere(
+      (operation) => operation.entityType == 'attendance',
+    );
+    final remotePayload =
+        jsonDecode(attendanceOperation.payloadJson) as Map<String, dynamic>;
+    expect(remotePayload['ticket_id'], startsWith('restored-ticket-'));
+    expect(remotePayload['public_event_snapshot'], isA<Map>());
+    expect(remotePayload['public_session_snapshot'], isA<Map>());
+    expect(remotePayload['restore_attendee_snapshot'], isA<Map>());
+    expect(attendanceOperation.payloadJson, isNot(contains(participant.id)));
+    expect(attendanceOperation.payloadJson, isNot(contains('nonce-123456')));
     await expectLater(
       service.checkIn(
         rawValue: 'nonce-123456',
         sessionId: 'session-1',
-        organizerId: 'organizer-1',
+        actor: organizer,
+      ),
+      throwsA(isA<QrAttendanceFailure>()),
+    );
+    await expectLater(
+      service.checkIn(
+        rawValue: 'nonce-123456',
+        sessionId: 'session-1',
+        actor: participant,
       ),
       throwsA(isA<QrAttendanceFailure>()),
     );
     expect(await database.query(DatabaseConstants.attendance), hasLength(1));
   });
 
-  test('يرفض استخدام التذكرة في جلسة فعالية أخرى أو فعالية منتهية', () async {
+  test('يرفض التذكرة في فعالية أخرى أو منتهية أو غير نشطة', () async {
     final database = await openTestDatabase();
     await database.insert(
       DatabaseConstants.users,
-      userValues(id: 'organizer-1', role: 'organizer'),
+      userValues(id: organizer.id, role: 'organizer'),
     );
     await database.insert(
       DatabaseConstants.users,
-      userValues(id: 'participant-1'),
+      userValues(id: participant.id),
     );
     await database.insert(
       DatabaseConstants.events,
-      eventValues(id: 'event-1', organizerId: 'organizer-1'),
+      eventValues(id: 'event-1', organizerId: organizer.id),
     );
     await database.insert(
       DatabaseConstants.events,
-      eventValues(id: 'event-2', organizerId: 'organizer-1'),
+      eventValues(id: 'event-2', organizerId: organizer.id),
     );
     await database.insert(DatabaseConstants.sessions, {
       'id': 'session-2',
@@ -102,7 +151,7 @@ void main() {
     await database.insert(DatabaseConstants.registrations, {
       'id': 'registration-1',
       'event_id': 'event-1',
-      'user_id': 'participant-1',
+      'user_id': participant.id,
       'created_at': '2026-04-01T09:00:00.000Z',
     });
     await database.insert(DatabaseConstants.tickets, {
@@ -112,15 +161,46 @@ void main() {
       'issued_at': '2026-04-01T09:00:00.000Z',
       'status': 'issued',
     });
+
     final service = QrAttendanceService(database);
     await expectLater(
       service.checkIn(
         rawValue: 'nonce-123456',
         sessionId: 'session-2',
-        organizerId: 'organizer-1',
+        actor: organizer,
       ),
       throwsA(isA<QrAttendanceFailure>()),
     );
+
+    await database.update(
+      DatabaseConstants.events,
+      {'qr_enabled': 0},
+      where: 'id = ?',
+      whereArgs: ['event-1'],
+    );
+    await database.insert(DatabaseConstants.sessions, {
+      'id': 'session-1-qr-disabled',
+      'event_id': 'event-1',
+      'title': 'جلسة QR متوقف',
+      'description': '',
+      'starts_at': '2026-05-01T10:00:00.000Z',
+      'ends_at': '2026-05-01T11:00:00.000Z',
+    });
+    await expectLater(
+      service.checkIn(
+        rawValue: 'nonce-123456',
+        sessionId: 'session-1-qr-disabled',
+        actor: organizer,
+      ),
+      throwsA(isA<QrAttendanceFailure>()),
+    );
+    await database.update(
+      DatabaseConstants.events,
+      {'qr_enabled': 1},
+      where: 'id = ?',
+      whereArgs: ['event-1'],
+    );
+
     await database.update(
       DatabaseConstants.events,
       {'status': 'completed'},
@@ -139,7 +219,22 @@ void main() {
       service.checkIn(
         rawValue: 'nonce-123456',
         sessionId: 'session-1',
-        organizerId: 'organizer-1',
+        actor: organizer,
+      ),
+      throwsA(isA<QrAttendanceFailure>()),
+    );
+
+    await database.update(
+      DatabaseConstants.events,
+      {'status': 'draft'},
+      where: 'id = ?',
+      whereArgs: ['event-1'],
+    );
+    await expectLater(
+      service.checkIn(
+        rawValue: 'nonce-123456',
+        sessionId: 'session-1',
+        actor: organizer,
       ),
       throwsA(isA<QrAttendanceFailure>()),
     );

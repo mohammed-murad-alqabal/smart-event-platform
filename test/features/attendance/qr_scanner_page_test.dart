@@ -1,0 +1,245 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:mobile_scanner/mobile_scanner.dart';
+
+import '../../../lib/app/app_providers.dart';
+import '../../../lib/app/app_theme.dart';
+import '../../../lib/features/attendance/data/services/qr_attendance_service.dart';
+import '../../../lib/features/attendance/presentation/pages/qr_scanner_page.dart';
+import '../../../lib/features/auth/domain/entities/user.dart';
+import '../../helpers/load_app_fonts.dart';
+
+final _organizer = User(
+  id: 'organizer-qr-widget-test',
+  name: 'منظم QR الاختبار',
+  email: 'organizer-qr@example.test',
+  role: 'organizer',
+  createdAt: DateTime.utc(2026, 1, 1),
+);
+
+class _FakeCamera extends StatefulWidget {
+  const _FakeCamera({required this.onDetect, this.payload});
+
+  final ValueChanged<BarcodeCapture> onDetect;
+  final String? payload;
+
+  @override
+  State<_FakeCamera> createState() => _FakeCameraState();
+}
+
+class _FakeCameraState extends State<_FakeCamera> {
+  late String? payload = widget.payload;
+
+  void _sendPayload() {
+    final value = payload;
+    if (value == null) return;
+    setState(() => payload = null);
+    widget.onDetect(BarcodeCapture(barcodes: [Barcode(rawValue: value)]));
+  }
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: const Color(0xFF18383B),
+    child: Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.videocam_outlined, color: Colors.white, size: 54),
+          const SizedBox(height: 12),
+          const Text(
+            'كاميرا اختبارية بدون جهاز فعلي',
+            style: TextStyle(color: Colors.white),
+          ),
+          if (payload != null) ...[
+            const SizedBox(height: 16),
+            FilledButton(
+              onPressed: _sendPayload,
+              child: const Text('إرسال payload'),
+            ),
+          ],
+        ],
+      ),
+    ),
+  );
+}
+
+class _FakeCheckIn {
+  int calls = 0;
+  int attendanceWrites = 0;
+
+  Future<QrCheckInResult> call({
+    required String rawValue,
+    required String sessionId,
+    required User actor,
+  }) async {
+    calls++;
+    final payload = TicketQrPayload.parse(rawValue);
+    if (payload == null) {
+      throw const QrAttendanceFailure('رمز QR غير صالح.');
+    }
+
+    attendanceWrites++;
+    return QrCheckInResult(
+      userName: 'مستخدم اختبار',
+      eventId: 'event-qr-widget',
+      eventTitle: 'فعالية اختبارية',
+      sessionTitle: 'جلسة QR الاختبارية',
+      ticketId: 'ticket-qr-widget',
+      checkedInAt: DateTime.utc(2026, 5, 1, 10),
+    );
+  }
+}
+
+Widget _page({required String? payload, required _FakeCheckIn checkIn}) =>
+    ProviderScope(
+      overrides: [currentUserProvider.overrideWith((ref) async => _organizer)],
+      child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light(),
+        locale: const Locale('ar'),
+        supportedLocales: const [Locale('ar')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: Directionality(
+          textDirection: TextDirection.rtl,
+          child: QrScannerPage(
+            sessionId: 'session-qr-widget',
+            cameraBuilder: (context, onDetect) =>
+                _FakeCamera(onDetect: onDetect, payload: payload),
+            checkInHandler: checkIn.call,
+          ),
+        ),
+      ),
+    );
+
+Future<void> _pumpFrames(WidgetTester tester) async {
+  for (var frame = 0; frame < 6; frame++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+void _useTallViewport(WidgetTester tester) {
+  tester.view.devicePixelRatio = 1.0;
+  tester.view.physicalSize = const Size(800, 1000);
+  addTearDown(() {
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
+  });
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(loadAppFonts);
+
+  testWidgets('يرفض payload غير صالح ويعرض رسالة الرفض دون كتابة حضور', (
+    tester,
+  ) async {
+    _useTallViewport(tester);
+    final checkIn = _FakeCheckIn();
+    await tester.pumpWidget(_page(payload: 'not a valid qr', checkIn: checkIn));
+    await _pumpFrames(tester);
+
+    await tester.tap(find.text('إرسال payload'));
+    await _pumpFrames(tester);
+
+    expect(find.text('رمز QR غير صالح.'), findsOneWidget);
+    expect(checkIn.calls, 1);
+    expect(checkIn.attendanceWrites, 0);
+  });
+
+  testWidgets('يعرض نتيجة payload صالح عبر معالج التحقق المحقون', (
+    tester,
+  ) async {
+    _useTallViewport(tester);
+    final checkIn = _FakeCheckIn();
+    await tester.pumpWidget(
+      _page(
+        payload: 'smart-event://ticket?nonce=nonce-qr-widget-valid',
+        checkIn: checkIn,
+      ),
+    );
+    await _pumpFrames(tester);
+
+    await tester.tap(find.text('إرسال payload'));
+    await _pumpFrames(tester);
+
+    expect(find.text('تم التحقق بنجاح'), findsOneWidget);
+    expect(find.text('مستخدم اختبار'), findsOneWidget);
+    expect(find.text('فعالية اختبارية'), findsOneWidget);
+    expect(find.text('جلسة QR الاختبارية'), findsOneWidget);
+    expect(checkIn.calls, 1);
+    expect(checkIn.attendanceWrites, 1);
+  });
+
+  testWidgets('screen 17 success golden captures a validated check-in', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final checkIn = _FakeCheckIn();
+    await tester.pumpWidget(
+      _page(
+        payload: 'smart-event://ticket?nonce=nonce-qr-widget-valid',
+        checkIn: checkIn,
+      ),
+    );
+    await _pumpFrames(tester);
+    await tester.tap(find.text('إرسال payload'));
+    await _pumpFrames(tester);
+
+    expect(find.text('تم التحقق بنجاح'), findsOneWidget);
+    await expectLater(
+      find.byType(QrScannerPage),
+      matchesGoldenFile('../../goldens/screen_17_success.png'),
+    );
+  });
+
+  testWidgets('screen 17 rejected scan golden captures the real error state', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final checkIn = _FakeCheckIn();
+    await tester.pumpWidget(_page(payload: 'not a valid qr', checkIn: checkIn));
+    await _pumpFrames(tester);
+    await tester.tap(find.text('إرسال payload'));
+    await _pumpFrames(tester);
+
+    expect(find.text('رمز QR غير صالح.'), findsOneWidget);
+    await expectLater(
+      find.byType(QrScannerPage),
+      matchesGoldenFile('../../goldens/screen_17_rejected.png'),
+    );
+  });
+
+  testWidgets('screen 17 golden uses a fixed fake camera and fixed viewport', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(_page(payload: null, checkIn: _FakeCheckIn()));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    await expectLater(
+      find.byType(QrScannerPage),
+      matchesGoldenFile('../../goldens/screen_17_qr_scanner.png'),
+    );
+  });
+}

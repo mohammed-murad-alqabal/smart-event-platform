@@ -25,8 +25,11 @@ import '../features/organizer/presentation/pages/organizer_reports_page.dart';
 import '../features/organizer/presentation/pages/organizer_event_editor_page.dart';
 import '../features/organizer/presentation/pages/organizer_sessions_page.dart';
 import '../features/program/presentation/pages/sessions_page.dart';
+import '../features/program/presentation/pages/session_details_page.dart';
 import '../features/reports/presentation/pages/local_reports_page.dart';
 import '../features/tickets/presentation/pages/my_tickets_page.dart';
+import '../features/recommendations/presentation/pages/recommendations_page.dart';
+import '../features/program/domain/entities/session.dart';
 
 class SmartEventApp extends ConsumerWidget {
   const SmartEventApp({super.key});
@@ -81,17 +84,30 @@ class SmartEventApp extends ConsumerWidget {
         case AppRoutes.events:
           return _guarded(const HomePage(), const {AppRole.participant});
         case AppRoutes.eventDetails:
-          return _guarded(
-            EventDetailsPage(eventId: settings.arguments! as String),
-            const {AppRole.participant},
-          );
+          final eventId = _routeId(settings.arguments);
+          if (eventId == null) return _invalidRoute('معرّف الفعالية غير صالح.');
+          return _guarded(EventDetailsPage(eventId: eventId), const {
+            AppRole.participant,
+          });
         case AppRoutes.sessions:
-          return _guarded(
-            SessionsPage(eventId: settings.arguments! as String),
-            const {AppRole.participant},
-          );
+          final eventId = _routeId(settings.arguments);
+          if (eventId == null) return _invalidRoute('معرّف الفعالية غير صالح.');
+          return _guarded(SessionsPage(eventId: eventId), const {
+            AppRole.participant,
+          });
+        case AppRoutes.sessionDetails:
+          final session = settings.arguments;
+          if (session is! Session)
+            return _invalidRoute('بيانات الجلسة غير صالحة.');
+          return _guarded(SessionDetailsPage(session: session), const {
+            AppRole.participant,
+          });
         case AppRoutes.myTicket:
           return _guarded(const MyTicketsPage(), const {AppRole.participant});
+        case AppRoutes.recommendations:
+          return _guarded(const RecommendationsPage(), const {
+            AppRole.participant,
+          });
         case AppRoutes.organizer:
           return _guarded(const OrganizerDashboardPage(), const {
             AppRole.organizer,
@@ -156,10 +172,7 @@ class SmartEventApp extends ConsumerWidget {
             attendance_pages.QrScannerPage(
               sessionId: arguments is attendance_pages.QrScannerArguments
                   ? arguments.sessionId
-                  : null,
-              organizerId: arguments is attendance_pages.QrScannerArguments
-                  ? arguments.organizerId
-                  : null,
+                  : _routeId(arguments),
             ),
             const {AppRole.organizer},
           );
@@ -203,7 +216,7 @@ class SmartEventApp extends ConsumerWidget {
             AppRole.admin,
           });
         default:
-          return MaterialPageRoute<void>(builder: (_) => const _SessionGate());
+          return _invalidRoute('الصفحة المطلوبة غير موجودة.');
       }
     },
   );
@@ -213,6 +226,48 @@ MaterialPageRoute<void> _guarded(Widget child, Set<AppRole> allowedRoles) =>
     MaterialPageRoute<void>(
       builder: (_) => _RoleGuard(allowedRoles: allowedRoles, child: child),
     );
+
+String? _routeId(Object? value) =>
+    value is String && value.trim().isNotEmpty ? value.trim() : null;
+
+MaterialPageRoute<void> _invalidRoute(String message) =>
+    MaterialPageRoute<void>(
+      builder: (_) => _InvalidRoutePage(message: message),
+    );
+
+class _InvalidRoutePage extends StatelessWidget {
+  const _InvalidRoutePage({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: SafeArea(
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.error_outline,
+                color: AppColors.danger,
+                size: 48,
+              ),
+              const SizedBox(height: 12),
+              Text(message, textAlign: TextAlign.center),
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: () => Navigator.of(context).maybePop(),
+                child: const Text('العودة'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
 
 class _SessionGate extends ConsumerWidget {
   const _SessionGate();
@@ -232,7 +287,14 @@ class _SessionGate extends ConsumerWidget {
             return switch (user.role) {
               'organizer' => const OrganizerDashboardPage(),
               'admin' => const AdminDashboardPage(),
-              _ => const HomePage(),
+              'participant' => const HomePage(),
+              _ => _AccessNotice(
+                message: 'تعذر فتح حساب بدور غير معروف. سجّل الخروج ثم أعد تسجيل الدخول.',
+                actionLabel: 'تسجيل الخروج',
+                onPressed: () async {
+                  await ref.read(authControllerProvider.notifier).signOut();
+                },
+              ),
             };
           },
         );

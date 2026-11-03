@@ -3,6 +3,7 @@ abstract final class AppRoutes {
   static const events = '/events';
   static const eventDetails = '/events/details';
   static const sessions = '/sessions';
+  static const sessionDetails = '/sessions/details';
   static const myTicket = '/my-ticket';
   static const organizer = '/organizer';
   static const admin = '/admin';
@@ -25,4 +26,5 @@ abstract final class AppRoutes {
   static const offlineStatus = '/offline';
   static const search = '/search';
   static const notifications = '/notifications';
+  static const recommendations = '/recommendations';
 }

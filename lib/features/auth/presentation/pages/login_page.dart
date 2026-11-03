@@ -110,156 +110,344 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       error.toString().replaceFirst('Bad state: ', '');
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: SafeArea(
-      child: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: Form(
-              key: _formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(22),
-                    decoration: BoxDecoration(
-                      color: AppColors.brand,
-                      borderRadius: BorderRadius.circular(28),
-                    ),
-                    child: Column(
-                      children: [
-                        Image.asset(
-                          'assets/branding/smart_event_logo.png',
-                          width: 76,
-                          height: 76,
-                          semanticLabel: 'شعار منصة إدارة الفعاليات',
-                        ),
-                        const SizedBox(height: 12),
-                        const Text(
-                          'منصة إدارة الفعاليات',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 24,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        const Text(
-                          'تسجيل آمن عبر Firebase',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: Colors.white70, fontSize: 15),
-                        ),
-                      ],
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.surface,
+      body: SafeArea(
+        child: Directionality(
+          textDirection: TextDirection.rtl,
+          child: SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            child: Column(
+              children: [
+                const _BrandHeader(),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 480),
+                    child: _LoginCard(
+                      formKey: _formKey,
+                      emailController: emailController,
+                      passwordController: passwordController,
+                      loading: loading,
+                      showPassword: showPassword,
+                      errorMessage: errorMessage,
+                      onTogglePassword: () =>
+                          setState(() => showPassword = !showPassword),
+                      onResetPassword: _resetPassword,
+                      onSubmit: _continue,
+                      onGuest: _continueAsGuest,
+                      onRegister: () =>
+                          Navigator.pushNamed(context, AppRoutes.register),
                     ),
                   ),
-                  const SizedBox(height: 28),
-                  Text(
-                    'تسجيل الدخول',
-                    style: Theme.of(context).textTheme.headlineSmall
-                        ?.copyWith(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 8),
-                  const Text('أدخل بيانات حسابك في منصة إدارة الفعاليات.'),
-                  const SizedBox(height: 22),
-                  TextFormField(
-                    controller: emailController,
-                    keyboardType: TextInputType.emailAddress,
-                    textInputAction: TextInputAction.next,
-                    autofillHints: const [
-                      AutofillHints.username,
-                      AutofillHints.email,
-                    ],
-                    decoration: const InputDecoration(
-                      labelText: 'البريد الإلكتروني',
-                      prefixIcon: Icon(Icons.email_outlined),
-                    ),
-                    validator: InputValidators.email,
-                  ),
-                  const SizedBox(height: 14),
-                  TextFormField(
-                    controller: passwordController,
-                    obscureText: !showPassword,
-                    textInputAction: TextInputAction.done,
-                    autofillHints: const [AutofillHints.password],
-                    onFieldSubmitted: (_) => loading ? null : _continue(),
-                    decoration: InputDecoration(
-                      labelText: 'كلمة المرور',
-                      prefixIcon: const Icon(Icons.lock_outline),
-                      suffixIcon: IconButton(
-                        tooltip: showPassword
-                            ? 'إخفاء كلمة المرور'
-                            : 'إظهار كلمة المرور',
-                        onPressed: () =>
-                            setState(() => showPassword = !showPassword),
-                        icon: Icon(
-                          showPassword
-                              ? Icons.visibility_off
-                              : Icons.visibility,
-                        ),
-                      ),
-                    ),
-                    validator: InputValidators.password,
-                  ),
-                  Align(
-                    alignment: AlignmentDirectional.centerEnd,
-                    child: TextButton(
-                      onPressed: loading ? null : _resetPassword,
-                      child: const Text('نسيت كلمة المرور؟'),
-                    ),
-                  ),
-                  if (errorMessage != null) ...[
-                    const SizedBox(height: 14),
-                    Semantics(
-                      liveRegion: true,
-                      child: Text(
-                        errorMessage!,
-                        style: const TextStyle(color: AppColors.danger),
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 20),
-                  ElevatedButton.icon(
-                    onPressed: loading ? null : _continue,
-                    icon: loading
-                        ? const SizedBox.square(
-                            dimension: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Icon(Icons.login),
-                    label: Text(loading ? 'جارٍ التحقق...' : 'تسجيل الدخول'),
-                  ),
-                  const SizedBox(height: 10),
-                  OutlinedButton.icon(
-                    onPressed: loading ? null : _continueAsGuest,
-                    icon: const Icon(Icons.person_outline),
-                    label: const Text('المتابعة كزائر'),
-                  ),
-                  const SizedBox(height: 4),
-                  TextButton(
-                    onPressed: loading
-                        ? null
-                        : () =>
-                              Navigator.pushNamed(context, AppRoutes.register),
-                    child: const Text('إنشاء حساب جديد'),
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'تتم إدارة الحسابات عبر Firebase. بيانات الفعاليات تبقى محلية على هذا الجهاز حالياً.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: AppColors.muted, fontSize: 12),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
+}
+
+class _BrandHeader extends StatelessWidget {
+  const _BrandHeader();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(24, 24, 24, 28),
+      decoration: const BoxDecoration(
+        color: AppColors.brand,
+        borderRadius: BorderRadius.only(
+          bottomLeft: Radius.circular(56),
+          bottomRight: Radius.circular(56),
+        ),
+      ),
+      child: Column(
+        children: [
+          Image.asset(
+            'assets/branding/smart_event_logo.png',
+            width: 86,
+            height: 86,
+            semanticLabel: 'شعار نظام إدارة الفعاليات الذكي',
+          ),
+          const SizedBox(height: 14),
+          const Text(
+            'نظام إدارة الفعاليات الذكي',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 24,
+              height: 1.25,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 10),
+          const FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _BrandLine(),
+                  SizedBox(width: 16),
+                  Text(
+                    'Smart Event Platform',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w400,
+                      fontFamily: 'Roboto',
+                    ),
+                  ),
+                  SizedBox(width: 16),
+                  _BrandLine(),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BrandLine extends StatelessWidget {
+  const _BrandLine();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 42,
+      height: 3,
+      decoration: BoxDecoration(
+        color: AppColors.accent,
+        borderRadius: BorderRadius.circular(2),
+      ),
+    );
+  }
+}
+
+class _LoginCard extends StatelessWidget {
+  const _LoginCard({
+    required this.formKey,
+    required this.emailController,
+    required this.passwordController,
+    required this.loading,
+    required this.showPassword,
+    required this.errorMessage,
+    required this.onTogglePassword,
+    required this.onResetPassword,
+    required this.onSubmit,
+    required this.onGuest,
+    required this.onRegister,
+  });
+
+  final GlobalKey<FormState> formKey;
+  final TextEditingController emailController;
+  final TextEditingController passwordController;
+  final bool loading;
+  final bool showPassword;
+  final String? errorMessage;
+  final VoidCallback onTogglePassword;
+  final VoidCallback onResetPassword;
+  final VoidCallback onSubmit;
+  final VoidCallback onGuest;
+  final VoidCallback onRegister;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      elevation: 3,
+      shadowColor: Colors.black.withValues(alpha: 0.10),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
+        child: Form(
+          key: formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const _FieldLabel(label: 'البريد الإلكتروني'),
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: emailController,
+                keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.next,
+                textDirection: TextDirection.rtl,
+                textAlign: TextAlign.right,
+                autofillHints: const [
+                  AutofillHints.username,
+                  AutofillHints.email,
+                ],
+                decoration: const InputDecoration(
+                  hintText: 'أدخل بريدك الإلكتروني',
+                  suffixIcon: Icon(Icons.email_outlined),
+                ),
+                validator: InputValidators.email,
+              ),
+              const SizedBox(height: 22),
+              const _FieldLabel(label: 'كلمة المرور'),
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: passwordController,
+                obscureText: !showPassword,
+                textInputAction: TextInputAction.done,
+                textDirection: TextDirection.rtl,
+                textAlign: TextAlign.right,
+                autofillHints: const [AutofillHints.password],
+                onFieldSubmitted: (_) => loading ? null : onSubmit(),
+                decoration: InputDecoration(
+                  hintText: 'كلمة المرور',
+                  suffixIcon: const Icon(Icons.lock_outline),
+                  prefixIcon: IconButton(
+                    tooltip: showPassword
+                        ? 'إخفاء كلمة المرور'
+                        : 'إظهار كلمة المرور',
+                    onPressed: loading ? null : onTogglePassword,
+                    icon: Icon(
+                      showPassword
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
+                    ),
+                  ),
+                ),
+                validator: InputValidators.password,
+              ),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton(
+                  onPressed: loading ? null : onResetPassword,
+                  child: const Text('نسيت كلمة المرور؟'),
+                ),
+              ),
+              if (errorMessage != null) ...[
+                const SizedBox(height: 2),
+                Semantics(
+                  liveRegion: true,
+                  child: Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.danger.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      errorMessage!,
+                      textAlign: TextAlign.right,
+                      style: const TextStyle(color: AppColors.danger),
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 16),
+              SizedBox(
+                height: 54,
+                child: ElevatedButton(
+                  onPressed: loading ? null : onSubmit,
+                  child: loading
+                      ? const SizedBox.square(
+                          dimension: 21,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.4,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Text(
+                          'تسجيل الدخول',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                ),
+              ),
+              const SizedBox(height: 18),
+              const _GuestDivider(),
+              const SizedBox(height: 16),
+              SizedBox(
+                height: 52,
+                child: OutlinedButton.icon(
+                  onPressed: loading ? null : onGuest,
+                  icon: const Icon(Icons.person_outline),
+                  label: const Text(
+                    'دخول كضيف',
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.brand,
+                    side: const BorderSide(color: AppColors.brand, width: 1.5),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextButton(
+                onPressed: loading ? null : onRegister,
+                child: const Text(
+                  'إنشاء حساب جديد',
+                  style: TextStyle(
+                    color: AppColors.accent,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'الحسابات تُدار عبر Firebase، بينما تبقى بيانات الفعاليات محلية على هذا الجهاز.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppColors.muted, fontSize: 11),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FieldLabel extends StatelessWidget {
+  const _FieldLabel({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      label,
+      textAlign: TextAlign.right,
+      style: const TextStyle(
+        color: AppColors.brand,
+        fontSize: 16,
+        fontWeight: FontWeight.w700,
+      ),
+    );
+  }
+}
+
+class _GuestDivider extends StatelessWidget {
+  const _GuestDivider();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Row(
+      children: [
+        Expanded(child: Divider(color: Color(0xFFD0D5DD))),
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: 14),
+          child: Text(
+            'أو',
+            style: TextStyle(color: AppColors.muted, fontSize: 16),
+          ),
+        ),
+        Expanded(child: Divider(color: Color(0xFFD0D5DD))),
+      ],
+    );
+  }
 }

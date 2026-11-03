@@ -24,46 +24,104 @@ class SplashPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: AppColors.brand,
-    body: Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Image.asset(
-            'assets/branding/smart_event_logo.png',
-            width: 92,
-            height: 92,
-          ),
-          const SizedBox(height: 24),
-          const Text(
-            'منصة إدارة الفعاليات',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 28,
-              fontWeight: FontWeight.w800,
+    body: SafeArea(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final logoSize = (constraints.maxWidth * .42)
+              .clamp(110.0, 180.0)
+              .toDouble();
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 18),
+            child: Column(
+              children: [
+                const Spacer(flex: 2),
+                Image.asset(
+                  'assets/branding/smart_event_logo.png',
+                  width: logoSize,
+                  height: logoSize,
+                  semanticLabel: 'شعار نظام إدارة الفعاليات الذكي',
+                ),
+                const SizedBox(height: 24),
+                const Text(
+                  'نظام إدارة الفعاليات الذكي',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 28,
+                    height: 1.25,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    _SplashAccentLine(),
+                    SizedBox(width: 12),
+                    Text(
+                      'Smart Event Platform',
+                      textDirection: TextDirection.ltr,
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 18,
+                        fontFamily: 'Roboto',
+                      ),
+                    ),
+                    SizedBox(width: 12),
+                    _SplashAccentLine(),
+                  ],
+                ),
+                const Spacer(flex: 3),
+                const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      Icons.cloud_off_outlined,
+                      color: Colors.white,
+                      size: 28,
+                    ),
+                    SizedBox(width: 12),
+                    Flexible(
+                      child: Text(
+                        'البيانات المحلية متاحة دون اتصال',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: Colors.white, fontSize: 16),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 24),
+                SizedBox(
+                  width: constraints.maxWidth * .72,
+                  height: 5,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: const LinearProgressIndicator(
+                      color: AppColors.accent,
+                      backgroundColor: Colors.white24,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+              ],
             ),
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'Smart Event Platform',
-            style: TextStyle(color: Colors.white, fontSize: 17),
-          ),
-          const SizedBox(height: 60),
-          const StatusPill(
-            label: 'البيانات محفوظة محلياً',
-            color: Colors.white,
-            icon: Icons.storage_outlined,
-          ),
-          const SizedBox(height: 30),
-          const SizedBox(
-            width: 170,
-            child: LinearProgressIndicator(
-              color: AppColors.accent,
-              backgroundColor: Colors.white24,
-            ),
-          ),
-        ],
+          );
+        },
       ),
+    ),
+  );
+}
+
+class _SplashAccentLine extends StatelessWidget {
+  const _SplashAccentLine();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 34,
+    height: 2,
+    decoration: BoxDecoration(
+      color: AppColors.accent,
+      borderRadius: BorderRadius.circular(2),
     ),
   );
 }
@@ -142,24 +200,18 @@ class _RegistrationPageState extends ConsumerState<RegistrationPage> {
   @override
   Widget build(BuildContext context) => PageScaffold(
     title: 'إنشاء حساب جديد',
-    header: false,
+    header: true,
     child: Form(
       key: _formKey,
       child: ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          const Icon(Icons.person_add_alt_1, color: AppColors.brand, size: 58),
-          const SizedBox(height: 18),
           const Text(
             'أنشئ حسابك عبر Firebase',
             textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.bold,
-              color: AppColors.brand,
-            ),
+            style: TextStyle(color: AppColors.muted),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 16),
           TextFormField(
             controller: name,
             textCapitalization: TextCapitalization.words,
@@ -295,10 +347,9 @@ class ProfilePage extends ConsumerWidget {
         .watch(currentUserProvider)
         .when(
           loading: () => const Center(child: CircularProgressIndicator()),
-          error: (e, _) => EmptyStateView(
-            title: 'تعذر تحميل الملف',
-            message: e.toString(),
-            icon: Icons.error_outline,
+          error: (e, _) => ErrorView(
+            message: 'تحقق من الجلسة والاتصال ثم أعد المحاولة.',
+            onRetry: () => ref.invalidate(currentUserProvider),
           ),
           data: (user) => user == null
               ? const EmptyStateView(
@@ -316,84 +367,104 @@ class _ProfileBody extends ConsumerWidget {
   final User user;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => ListView(
-    padding: const EdgeInsets.all(16),
-    children: [
-      CircleAvatar(
-        radius: 48,
-        backgroundColor: AppColors.brand,
-        child: Text(
-          user.name.isEmpty ? '?' : user.name.characters.first,
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 34,
-            fontWeight: FontWeight.bold,
+  Widget build(BuildContext context, WidgetRef ref) {
+    final signingOut = ref.watch(authControllerProvider).isLoading;
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        CircleAvatar(
+          radius: 48,
+          backgroundColor: AppColors.brand,
+          child: Text(
+            user.name.isEmpty ? '?' : user.name.characters.first,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 34,
+              fontWeight: FontWeight.bold,
+            ),
           ),
         ),
-      ),
-      const SizedBox(height: 12),
-      Text(
-        user.name,
-        textAlign: TextAlign.center,
-        style: const TextStyle(
-          fontSize: 22,
-          fontWeight: FontWeight.bold,
-          color: AppColors.brand,
+        const SizedBox(height: 12),
+        Text(
+          user.name,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            fontSize: 22,
+            fontWeight: FontWeight.bold,
+            color: AppColors.brand,
+          ),
         ),
-      ),
-      Text(
-        AppRole.values.byName(user.role).label,
-        textAlign: TextAlign.center,
-        style: const TextStyle(color: AppColors.muted),
-      ),
-      const SizedBox(height: 24),
-      DesignCard(
-        child: Column(
-          children: [
-            ListTile(
-              leading: const Icon(Icons.email_outlined),
-              title: const Text('البريد الإلكتروني'),
-              subtitle: Text(user.email),
-            ),
-            const Divider(height: 1),
-            ListTile(
-              leading: const Icon(Icons.phone_outlined),
-              title: const Text('رقم الهاتف'),
-              subtitle: Text(
-                user.phone.isEmpty ? 'لم يضف رقم هاتف' : user.phone,
-              ),
-            ),
-            const Divider(height: 1),
-            ListTile(
-              leading: const Icon(Icons.calendar_today_outlined),
-              title: const Text('تاريخ إنشاء الحساب'),
-              subtitle: Text(
-                '${user.createdAt.day}/${user.createdAt.month}/${user.createdAt.year}',
-              ),
-            ),
-          ],
+        Text(
+          AppRole.values.byName(user.role).label,
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: AppColors.muted),
         ),
-      ),
-      const SizedBox(height: 16),
-      ElevatedButton.icon(
-        onPressed: () => Navigator.pushNamed(context, AppRoutes.settings),
-        icon: const Icon(Icons.settings_outlined),
-        label: const Text('إعدادات الحساب'),
-      ),
-      const SizedBox(height: 10),
-      OutlinedButton.icon(
-        onPressed: () async {
-          await ref.read(authControllerProvider.notifier).signOut();
-          if (context.mounted) {
-            Navigator.of(context)
-                .pushNamedAndRemoveUntil(AppRoutes.splash, (_) => false);
-          }
-        },
-        icon: const Icon(Icons.logout),
-        label: const Text('تسجيل الخروج من هذا الجهاز'),
-      ),
-    ],
-  );
+        const SizedBox(height: 24),
+        DesignCard(
+          child: Column(
+            children: [
+              ListTile(
+                leading: const Icon(Icons.email_outlined),
+                title: const Text('البريد الإلكتروني'),
+                subtitle: Text(user.email),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.phone_outlined),
+                title: const Text('رقم الهاتف'),
+                subtitle: Text(
+                  user.phone.isEmpty ? 'لم يضف رقم هاتف' : user.phone,
+                ),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.calendar_today_outlined),
+                title: const Text('تاريخ إنشاء الحساب'),
+                subtitle: Text(
+                  '${user.createdAt.day}/${user.createdAt.month}/${user.createdAt.year}',
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        ElevatedButton.icon(
+          onPressed: () => Navigator.pushNamed(context, AppRoutes.settings),
+          icon: const Icon(Icons.settings_outlined),
+          label: const Text('إعدادات الحساب'),
+        ),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          onPressed: signingOut ? null : () => _signOut(context, ref),
+          icon: signingOut
+              ? const SizedBox.square(
+                  dimension: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.logout),
+          label: Text(
+            signingOut ? 'جارٍ إنهاء الجلسة...' : 'تسجيل الخروج من هذا الجهاز',
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _signOut(BuildContext context, WidgetRef ref) async {
+    try {
+      await ref.read(authControllerProvider.notifier).signOut();
+      if (context.mounted) {
+        Navigator.of(context)
+            .pushNamedAndRemoveUntil(AppRoutes.splash, (_) => false);
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تعذر إنهاء الجلسة. أعد المحاولة.')),
+        );
+      }
+    }
+  }
 }
 
 class DigitalBadgePage extends StatelessWidget {
@@ -416,6 +487,7 @@ class ContactsPage extends ConsumerStatefulWidget {
 
 class _ContactsPageState extends ConsumerState<ContactsPage> {
   String query = '';
+  String? deletingContactId;
 
   @override
   Widget build(BuildContext context) => PageScaffold(
@@ -490,7 +562,9 @@ class _ContactsPageState extends ConsumerState<ContactsPage> {
                             final contact = filtered[index];
                             return _ContactCard(
                               contact: contact,
-                              onDelete: () => _deleteContact(context, contact),
+                              onDelete: deletingContactId == contact.id
+                                  ? null
+                                  : () => _deleteContact(context, contact),
                             );
                           },
                         ),
@@ -523,6 +597,7 @@ class _ContactsPageState extends ConsumerState<ContactsPage> {
       ),
     );
     if (confirmed != true || !mounted) return;
+    setState(() => deletingContactId = contact.id);
     try {
       final user = await ref.read(currentUserProvider.future);
       if (user == null) throw StateError('انتهت الجلسة؛ سجّل الدخول مجدداً.');
@@ -539,6 +614,8 @@ class _ContactsPageState extends ConsumerState<ContactsPage> {
           context,
         ).showSnackBar(SnackBar(content: Text('تعذر حذف جهة الاتصال: $error')));
       }
+    } finally {
+      if (mounted) setState(() => deletingContactId = null);
     }
   }
 }
@@ -546,7 +623,7 @@ class _ContactsPageState extends ConsumerState<ContactsPage> {
 class _ContactCard extends StatelessWidget {
   const _ContactCard({required this.contact, required this.onDelete});
   final BusinessContactModel contact;
-  final VoidCallback onDelete;
+  final VoidCallback? onDelete;
   @override
   Widget build(BuildContext context) => Card(
     child: ListTile(
@@ -626,10 +703,10 @@ class _AttendanceLogBody extends ConsumerWidget {
       .watch(organizerAttendanceLogProvider(event.id))
       .when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => EmptyStateView(
-          title: 'تعذر تحميل السجل',
-          message: e.toString(),
-          icon: Icons.error_outline,
+        error: (e, _) => ErrorView(
+          message: 'تعذر قراءة عمليات الحضور المحلية. أعد المحاولة.',
+          onRetry: () =>
+              ref.invalidate(organizerAttendanceLogProvider(event.id)),
         ),
         data: (records) => ListView(
           padding: const EdgeInsets.all(16),
@@ -678,9 +755,7 @@ class _AttendanceLogBody extends ConsumerWidget {
                     title: Text(record.userName),
                     subtitle: Text('${record.sessionTitle}\n${record.email}'),
                     isThreeLine: true,
-                    trailing: Text(
-                      '${record.checkedInAt.hour.toString().padLeft(2, '0')}:${record.checkedInAt.minute.toString().padLeft(2, '0')}',
-                    ),
+                    trailing: Text(_formatTime(record.checkedInAt)),
                   ),
                 ),
               ),
@@ -782,10 +857,11 @@ class _RatingBody extends ConsumerWidget {
       .watch(localEventReportProvider(ReportQuery(eventId: eventId)))
       .when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => EmptyStateView(
-          title: 'تعذر تحميل التقييمات',
-          message: e.toString(),
-          icon: Icons.error_outline,
+        error: (e, _) => ErrorView(
+          message: 'تعذر قراءة التقييمات المحلية. أعد المحاولة.',
+          onRetry: () => ref.invalidate(
+            localEventReportProvider(ReportQuery(eventId: eventId)),
+          ),
         ),
         data: (report) => ListView(
           padding: const EdgeInsets.all(16),
@@ -793,22 +869,31 @@ class _RatingBody extends ConsumerWidget {
             DesignCard(
               child: Row(
                 children: [
-                  Text(
-                    report.averageRating.toStringAsFixed(1),
-                    style: const TextStyle(
-                      fontSize: 42,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.brand,
+                  if (report.ratingCount == 0)
+                    const Expanded(
+                      child: Text(
+                        'لا توجد تقييمات محلية بعد.',
+                        style: TextStyle(color: AppColors.muted),
+                      ),
+                    )
+                  else ...[
+                    Text(
+                      report.averageRating.toStringAsFixed(1),
+                      style: const TextStyle(
+                        fontSize: 42,
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.brand,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 16),
-                  Text(
-                    '${report.ratingCount} تقييم محلي\n★★★★★',
-                    style: const TextStyle(
-                      color: AppColors.accent,
-                      fontSize: 18,
+                    const SizedBox(width: 16),
+                    Text(
+                      '${report.ratingCount} تقييم محلي\n${_starsForRating(report.averageRating)}',
+                      style: const TextStyle(
+                        color: AppColors.accent,
+                        fontSize: 18,
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),
@@ -826,74 +911,130 @@ class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => PageScaffold(
-    title: 'الإعدادات',
-    child: ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        const DesignSectionTitle('الإعدادات العامة'),
-        const SizedBox(height: 8),
-        DesignCard(
-          child: ref
-              .watch(notificationsEnabledProvider)
-              .when(
-                loading: () => const ListTile(
-                  title: Text('جاري تحميل إعداد التذكيرات...'),
-                ),
-                error: (_, _) => const ListTile(
-                  title: const Text('تعذر تحميل الإعداد'),
-                  subtitle: Text(
-                    'تحقق من التخزين المحلي ثم أعد فتح الإعدادات.',
+  Widget build(BuildContext context, WidgetRef ref) {
+    final signingOut = ref.watch(authControllerProvider).isLoading;
+    return PageScaffold(
+      title: 'الإعدادات',
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const DesignSectionTitle('الإعدادات العامة'),
+          const SizedBox(height: 8),
+          DesignCard(
+            child: ref
+                .watch(notificationsEnabledProvider)
+                .when(
+                  loading: () => const ListTile(
+                    title: Text('جاري تحميل إعداد التذكيرات...'),
+                  ),
+                  error: (_, _) => const ListTile(
+                    title: const Text('تعذر تحميل الإعداد'),
+                    subtitle: Text(
+                      'تحقق من التخزين المحلي ثم أعد فتح الإعدادات.',
+                    ),
+                  ),
+                  data: (enabled) => SwitchListTile(
+                    value: enabled,
+                    onChanged: (value) => ref
+                        .read(notificationsEnabledProvider.notifier)
+                        .setEnabled(value),
+                    title: const Text('التنبيهات المحلية'),
+                    subtitle: const Text('تذكيرات الفعاليات والجلسات'),
+                    secondary: const Icon(Icons.notifications_outlined),
                   ),
                 ),
-                data: (enabled) => SwitchListTile(
-                  value: enabled,
-                  onChanged: (value) => ref
-                      .read(notificationsEnabledProvider.notifier)
-                      .setEnabled(value),
-                  title: const Text('التنبيهات المحلية'),
-                  subtitle: const Text('تذكيرات الفعاليات والجلسات'),
-                  secondary: const Icon(Icons.notifications_outlined),
+          ),
+          const SizedBox(height: 12),
+          DesignCard(
+            child: ref
+                .watch(pushNotificationsEnabledProvider)
+                .when(
+                  loading: () => const ListTile(
+                    title: Text('جاري تحميل إعداد الإشعارات الفورية...'),
+                  ),
+                  error: (_, _) => const ListTile(
+                    title: Text('تعذر تحميل إعداد الإشعارات الفورية'),
+                  ),
+                  data: (enabled) => SwitchListTile(
+                    value: enabled,
+                    onChanged: (value) =>
+                        _setPushNotificationsEnabled(context, ref, value),
+                    title: const Text('الإشعارات الفورية'),
+                    subtitle: const Text(
+                      'استقبال رسائل Firebase على هذا الجهاز',
+                    ),
+                    secondary: const Icon(Icons.notifications_active_outlined),
+                  ),
                 ),
-              ),
-        ),
-        const SizedBox(height: 12),
-        DesignCard(
-          child: ref
-              .watch(pushNotificationsEnabledProvider)
-              .when(
-                loading: () => const ListTile(
-                  title: Text('جاري تحميل إعداد الإشعارات الفورية...'),
+          ),
+          const SizedBox(height: 12),
+          DesignCard(
+            child: ref
+                .watch(currentUserProvider)
+                .when(
+                  loading: () => const ListTile(
+                    title: Text('جاري تحميل حالة الحساب السحابي...'),
+                  ),
+                  error: (_, _) =>
+                      const ListTile(title: Text('تعذر تحميل الحساب للمزامنة')),
+                  data: (user) {
+                    if (user == null || user.id.startsWith('guest-')) {
+                      return const ListTile(
+                        leading: Icon(Icons.cloud_off_outlined),
+                        title: Text('مزامنة البيانات مع Firebase'),
+                        subtitle: Text(
+                          'سجّل الدخول بحساب Firebase لاستخدام المزامنة السحابية.',
+                        ),
+                      );
+                    }
+                    return ref
+                        .watch(cloudSyncEnabledProvider(user.id))
+                        .when(
+                          loading: () => const ListTile(
+                            title: Text('جاري تحميل موافقة المزامنة...'),
+                          ),
+                          error: (_, _) => const ListTile(
+                            title: Text('تعذر تحميل إعداد المزامنة السحابية'),
+                          ),
+                          data: (enabled) => SwitchListTile(
+                            value: enabled,
+                            onChanged: (value) => _setCloudSyncEnabled(
+                              context,
+                              ref,
+                              user.id,
+                              value,
+                            ),
+                            title: const Text('مزامنة البيانات مع Firebase'),
+                            subtitle: const Text(
+                              'رفع سجلات هذا الحساب الخاصة عند الضغط على «مزامنة الآن». الإيقاف لا يحذف النسخ التي رُفعت سابقاً.',
+                            ),
+                            secondary: const Icon(Icons.cloud_sync_outlined),
+                          ),
+                        );
+                  },
                 ),
-                error: (_, _) => const ListTile(
-                  title: Text('تعذر تحميل إعداد الإشعارات الفورية'),
-                ),
-                data: (enabled) => SwitchListTile(
-                  value: enabled,
-                  onChanged: (value) =>
-                      _setPushNotificationsEnabled(context, ref, value),
-                  title: const Text('الإشعارات الفورية'),
-                  subtitle: const Text('استقبال رسائل Firebase على هذا الجهاز'),
-                  secondary: const Icon(Icons.notifications_active_outlined),
-                ),
-              ),
-        ),
-        const SizedBox(height: 16),
-        OutlinedButton.icon(
-          onPressed: () =>
-              Navigator.pushNamed(context, AppRoutes.offlineStatus),
-          icon: const Icon(Icons.storage_outlined),
-          label: const Text('حالة التخزين والمزامنة المحلية'),
-        ),
-        const SizedBox(height: 14),
-        FilledButton.tonalIcon(
-          onPressed: () => _signOut(context, ref),
-          icon: const Icon(Icons.logout),
-          label: const Text('تسجيل الخروج من هذا الجهاز'),
-        ),
-      ],
-    ),
-  );
+          ),
+          const SizedBox(height: 16),
+          OutlinedButton.icon(
+            onPressed: () =>
+                Navigator.pushNamed(context, AppRoutes.offlineStatus),
+            icon: const Icon(Icons.storage_outlined),
+            label: const Text('حالة التخزين والمزامنة المحلية'),
+          ),
+          const SizedBox(height: 14),
+          FilledButton.tonalIcon(
+            onPressed: signingOut ? null : () => _signOut(context, ref),
+            icon: const Icon(Icons.logout),
+            label: Text(
+              signingOut
+                  ? 'جارٍ إنهاء الجلسة...'
+                  : 'تسجيل الخروج من هذا الجهاز',
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   Future<void> _setPushNotificationsEnabled(
     BuildContext context,
@@ -920,6 +1061,56 @@ class SettingsPage extends ConsumerWidget {
     }
   }
 
+  Future<void> _setCloudSyncEnabled(
+    BuildContext context,
+    WidgetRef ref,
+    String uid,
+    bool enabled,
+  ) async {
+    if (enabled) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('الموافقة على رفع البيانات'),
+          content: const Text(
+            'سيتم رفع عمليات هذا الحساب المحلية (مثل الفعاليات والجلسات والتسجيلات والتذاكر وجهات الاتصال والتقييمات والحضور) إلى مساحة خاصة بحساب Firebase الحالي. لن يبدأ الرفع حتى تضغط «مزامنة الآن». قواعد Firestore تمنع الحسابات الأخرى من قراءة هذه المساحة. تعطيل الخيار لاحقاً يوقف المزامنة الجديدة ولا يحذف النسخ السحابية السابقة.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('ليس الآن'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('أوافق على المزامنة'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
+    }
+    try {
+      await ref.read(cloudSyncPreferencesProvider).saveEnabled(uid, enabled);
+      ref.invalidate(cloudSyncEnabledProvider(uid));
+      ref.invalidate(syncSnapshotProvider);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              enabled ? 'تم حفظ الموافقة؛ ابدأ الرفع من شاشة حالة المزامنة.' : 'توقفت عمليات الرفع الجديدة. النسخ السابقة باقية في Firebase.',
+            ),
+          ),
+        );
+      }
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذر تحديث موافقة المزامنة: $error')),
+        );
+      }
+    }
+  }
+
   Future<void> _signOut(BuildContext context, WidgetRef ref) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -941,10 +1132,18 @@ class SettingsPage extends ConsumerWidget {
       ),
     );
     if (confirmed != true) return;
-    await ref.read(authControllerProvider.notifier).signOut();
-    if (context.mounted) {
-      Navigator.of(context)
-          .pushNamedAndRemoveUntil(AppRoutes.splash, (_) => false);
+    try {
+      await ref.read(authControllerProvider.notifier).signOut();
+      if (context.mounted) {
+        Navigator.of(context)
+            .pushNamedAndRemoveUntil(AppRoutes.splash, (_) => false);
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تعذر إنهاء الجلسة. أعد المحاولة.')),
+        );
+      }
     }
   }
 }
@@ -955,6 +1154,10 @@ class OfflineStatusPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final action = ref.watch(syncControllerProvider);
+    final user = ref.watch(currentUserProvider).valueOrNull;
+    final syncEnabled = user != null && !user.id.startsWith('guest-')
+        ? ref.watch(cloudSyncEnabledProvider(user.id)).valueOrNull ?? false
+        : false;
     return PageScaffold(
       title: 'حالة البيانات المحلية',
       child: ref
@@ -974,13 +1177,17 @@ class OfflineStatusPage extends ConsumerWidget {
                       StatusPill(
                         label: switch (snapshot.availability) {
                           SyncAvailability.localOnly =>
-                            'التخزين محلي — السحابة مؤجلة',
+                            syncEnabled
+                                ? 'المزامنة السحابية مهيأة'
+                                : 'الحفظ محلي؛ الرفع متوقف',
                           SyncAvailability.ready =>
-                            'جاهز لمعالجة البيانات المحلية',
+                            syncEnabled
+                                ? 'Firebase جاهز — استعادة ومزامنة'
+                                : 'Firebase متاح لكن الموافقة متوقفة',
                           SyncAvailability.syncing =>
-                            'جارٍ معالجة الطابور المحلي',
+                            'جارٍ الاستعادة والمزامنة',
                           SyncAvailability.failed =>
-                            'تعذرت معالجة بعض العمليات',
+                            'تعذرت مزامنة بعض العمليات',
                         },
                         color: snapshot.availability == SyncAvailability.failed
                             ? AppColors.danger
@@ -991,7 +1198,7 @@ class OfflineStatusPage extends ConsumerWidget {
                       ),
                       const SizedBox(height: 14),
                       const Text(
-                        'تعمل التسجيلات والتذاكر وبياناتك من SQLite على هذا الجهاز. لا توجد مزامنة سحابية مفعلة في هذا الإصدار.',
+                        'تبقى SQLite مصدر القراءة والكتابة. بعد موافقتك، ينزّل التطبيق سجلات UID الحالي ويستعيدها محلياً ثم يرفع التغييرات المعلقة إلى مساحة Firestore الخاصة بالحساب. لكل UID ملف SQLite مستقل يبقى معزولاً على الجهاز بعد تسجيل الخروج. الحضور append-only، والتعارضات تحفظ لها نسخة محلية.',
                         textAlign: TextAlign.center,
                       ),
                       const SizedBox(height: 16),
@@ -999,6 +1206,20 @@ class OfflineStatusPage extends ConsumerWidget {
                         label: 'عمليات محلية قيد المعالجة',
                         value: '${snapshot.pendingCount}',
                       ),
+                      if (action.valueOrNull?.lastAttemptAt != null) ...[
+                        _SyncRow(
+                          label: 'سجلات مستعادة في آخر تشغيل',
+                          value: '${action.valueOrNull!.restoredCount}',
+                        ),
+                        _SyncRow(
+                          label: 'نسخ تعارض محفوظة',
+                          value: '${action.valueOrNull!.conflictCount}',
+                        ),
+                        _SyncRow(
+                          label: 'سجلات تحتاج مراجعة/إعادة تطبيق',
+                          value: '${action.valueOrNull!.quarantinedCount}',
+                        ),
+                      ],
                       if (snapshot.lastError != null)
                         _SyncRow(label: 'آخر خطأ', value: snapshot.lastError!),
                     ],
@@ -1006,7 +1227,7 @@ class OfflineStatusPage extends ConsumerWidget {
                 ),
                 const SizedBox(height: 14),
                 FilledButton.icon(
-                  onPressed: action.isLoading
+                  onPressed: action.isLoading || !syncEnabled
                       ? null
                       : () => _processQueue(context, ref),
                   icon: action.isLoading
@@ -1020,8 +1241,10 @@ class OfflineStatusPage extends ConsumerWidget {
                       : const Icon(Icons.sync),
                   label: Text(
                     action.isLoading
-                        ? 'جارٍ فحص الطابور...'
-                        : 'فحص الطابور المحلي',
+                        ? 'جارٍ الاستعادة والمزامنة...'
+                        : syncEnabled
+                        ? 'استعادة ومزامنة الآن'
+                        : 'فعّل المزامنة من الإعدادات أولاً',
                   ),
                 ),
               ],
@@ -1034,6 +1257,7 @@ class OfflineStatusPage extends ConsumerWidget {
     await ref.read(syncControllerProvider.notifier).synchronize();
     if (!context.mounted) return;
     final result = ref.read(syncControllerProvider);
+    final completed = result.valueOrNull;
     final failed =
         result.hasError ||
         result.valueOrNull?.availability == SyncAvailability.failed;
@@ -1041,8 +1265,8 @@ class OfflineStatusPage extends ConsumerWidget {
       SnackBar(
         content: Text(
           failed
-              ? 'تعذرت معالجة بعض العمليات المحلية. راجع تفاصيل الحالة.'
-              : 'تم فحص الطابور المحلي؛ لا توجد مزامنة سحابية مفعلة.',
+              ? 'تعذرت مزامنة بعض العمليات: ${result.error ?? result.valueOrNull?.lastError ?? 'تحقق من الاتصال وقواعد Firebase ثم أعد المحاولة.'}'
+              : 'اكتملت: استُعيد ${completed?.restoredCount ?? 0} سجل، وحُفظت ${completed?.conflictCount ?? 0} نسخة تعارض، وبقيت ${completed?.quarantinedCount ?? 0} سجلات للمراجعة.',
         ),
       ),
     );
@@ -1091,7 +1315,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         .when(
           loading: () => const Center(child: CircularProgressIndicator()),
           error: (error, _) => ErrorView(
-            message: 'تعذر البحث في الفعاليات المحلية: $error',
+            message: 'تعذر البحث في الفعاليات المحلية. أعد المحاولة.',
             onRetry: () => ref.invalidate(eventsProvider),
           ),
           data: (events) {
@@ -1209,9 +1433,26 @@ class _TicketNotification extends ConsumerWidget {
         loading: () => const Card(
           child: ListTile(title: Text('جاري تحميل إشعار الفعالية...')),
         ),
-        error: (_, __) => const SizedBox.shrink(),
-        data: (event) =>
-            event == null || !event.startsAt.isAfter(DateTime.now().toUtc())
+        error: (_, __) => Card(
+          child: ListTile(
+            leading: const Icon(Icons.error_outline, color: AppColors.danger),
+            title: const Text('تعذر تحميل بيانات التذكير'),
+            subtitle: const Text('بيانات الفعالية غير متاحة محلياً.'),
+            trailing: IconButton(
+              tooltip: 'إعادة المحاولة',
+              onPressed: () => ref.invalidate(ticketEventProvider(ticket)),
+              icon: const Icon(Icons.refresh),
+            ),
+          ),
+        ),
+        data: (event) => event == null
+            ? const Card(
+                child: ListTile(
+                  leading: Icon(Icons.event_busy, color: AppColors.muted),
+                  title: Text('بيانات الفعالية غير متاحة'),
+                ),
+              )
+            : !event.startsAt.isAfter(DateTime.now().toUtc())
             ? const SizedBox.shrink()
             : Card(
                 child: ListTile(
@@ -1221,7 +1462,7 @@ class _TicketNotification extends ConsumerWidget {
                   ),
                   title: Text('تذكير: ${event.title}'),
                   subtitle: Text(
-                    'تذكرة ${_ticketStatusLabel(ticket.status)} • ${event.startsAt.day}/${event.startsAt.month}/${event.startsAt.year}',
+                    'تذكرة ${_ticketStatusLabel(ticket.status)} • ${_formatArabicDate(event.startsAt)}',
                   ),
                   trailing: const Icon(Icons.chevron_left),
                   onTap: () => Navigator.pushNamed(
@@ -1241,3 +1482,32 @@ String _ticketStatusLabel(String status) => switch (status) {
   'expired' => 'منتهية',
   _ => status,
 };
+
+String _starsForRating(double rating) {
+  final rounded = rating.round().clamp(0, 5);
+  return '${'★' * rounded}${'☆' * (5 - rounded)}';
+}
+
+String _formatTime(DateTime value) {
+  final local = value.toLocal();
+  return '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
+}
+
+String _formatArabicDate(DateTime value) {
+  const months = [
+    'يناير',
+    'فبراير',
+    'مارس',
+    'أبريل',
+    'مايو',
+    'يونيو',
+    'يوليو',
+    'أغسطس',
+    'سبتمبر',
+    'أكتوبر',
+    'نوفمبر',
+    'ديسمبر',
+  ];
+  final local = value.toLocal();
+  return '${local.day} ${months[local.month - 1]} ${local.year}';
+}

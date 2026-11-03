@@ -30,7 +30,11 @@ class SplashPage extends StatelessWidget {
           const SizedBox(height: 8),
           const Text(
             'Smart Event Platform',
-            style: TextStyle(color: Colors.white, fontSize: 17),
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 17,
+              fontFamily: 'Roboto',
+            ),
           ),
           const SizedBox(height: 70),
           const StatusPill(

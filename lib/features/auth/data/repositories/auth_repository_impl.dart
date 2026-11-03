@@ -45,7 +45,15 @@ final class AuthRepositoryImpl implements AuthRepository {
       whereArgs: [user.id],
       limit: 1,
     );
-    if (existing.isNotEmpty) return;
+    if (existing.isNotEmpty) {
+      await transaction.update(
+        DatabaseConstants.users,
+        UserModel.fromEntity(user).toMap(),
+        where: 'id = ?',
+        whereArgs: [user.id],
+      );
+      return;
+    }
     await transaction.insert(
       DatabaseConstants.users,
       UserModel.fromEntity(user).toMap(),

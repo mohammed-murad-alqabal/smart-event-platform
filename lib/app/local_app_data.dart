@@ -6,6 +6,7 @@ import 'package:sqflite/sqflite.dart';
 import '../core/database/database_constants.dart';
 import '../core/database/local_database.dart';
 import '../core/database/sqflite_local_database.dart';
+import '../core/sync/sync_apply_service.dart';
 import '../core/sync/sync_manager.dart';
 import '../core/sync/sync_operation.dart';
 import '../core/sync/sync_queue_repository.dart';
@@ -21,6 +22,7 @@ import '../features/events/data/repositories/event_repository_impl.dart';
 import '../features/events/data/repositories/registration_repository_impl.dart';
 import '../features/events/domain/entities/event.dart';
 import '../features/program/data/models/session_model.dart';
+import '../features/program/data/models/saved_session_model.dart';
 import '../features/program/data/repositories/saved_session_repository_impl.dart';
 import '../features/program/data/repositories/session_repository_impl.dart';
 import '../features/program/domain/entities/session.dart';
@@ -59,7 +61,7 @@ final class SessionRatingStatus {
 }
 
 final class LocalAppData {
-  LocalAppData._(this.database)
+  LocalAppData._(this.database, {RemoteSyncAdapter? remoteAdapter})
     : auth = AuthRepositoryImpl(database),
       events = EventRepositoryImpl(database),
       registrations = RegistrationRepositoryImpl(database),
@@ -71,7 +73,11 @@ final class LocalAppData {
       attendance = AttendanceRepositoryImpl(database),
       ratings = SessionRatingRepositoryImpl(database),
       syncQueue = SyncQueueRepository(database),
-      syncManager = SyncManager(SyncQueueRepository(database)),
+      syncManager = SyncManager(
+        SyncQueueRepository(database),
+        remote: remoteAdapter ?? const DisabledRemoteSyncAdapter(),
+        restoreService: SyncApplyService(database),
+      ),
       adminManagement = AdminManagementService(database),
       organizerManagement = OrganizerManagementService(database),
       localReports = LocalReportsService(database),
@@ -108,10 +114,23 @@ final class LocalAppData {
 
   Future<User?> findUserByEmail(String email) => auth.findByEmail(email.trim());
 
-  static Future<LocalAppData> open() async {
-    final data = LocalAppData._(SqfliteLocalDatabase());
+  /// يفتح مخزناً محلياً معزولاً عن بقية نطاقات المستخدمين.
+  ///
+  /// عند غياب `scopeUid` يُستخدم نطاق guest. لا تُزرع بيانات العرض إلا إذا
+  /// طلب المستدعي ذلك صراحة عبر `seedDemo: true`.
+  static Future<LocalAppData> open({
+    String? scopeUid,
+    bool seedDemo = false,
+    RemoteSyncAdapter? remoteAdapter,
+  }) async {
+    final data = LocalAppData._(
+      SqfliteLocalDatabase(
+        databaseName: SqfliteLocalDatabase.databaseNameForScope(scopeUid),
+      ),
+      remoteAdapter: remoteAdapter,
+    );
     await data.database.open();
-    await data._seedIfEmpty();
+    if (seedDemo) await data._seedIfEmpty();
     return data;
   }
 
@@ -266,7 +285,7 @@ final class LocalAppData {
       return existingTicket;
     }
     final now = DateTime.now().toUtc();
-    final ticket = await database.transaction((tx) async {
+    return database.transaction((tx) async {
       final eventRows = await tx.query(
         DatabaseConstants.events,
         where: 'id = ?',
@@ -275,6 +294,11 @@ final class LocalAppData {
       );
       if (eventRows.isEmpty) throw StateError('الفعالية غير موجودة محلياً.');
       final event = eventRows.first;
+      final publicRegistrationEnabled =
+          ((event['public_registration_enabled'] as num?)?.toInt() ?? 1) != 0;
+      if (!publicRegistrationEnabled) {
+        throw StateError('التسجيل العام مغلق لهذه الفعالية.');
+      }
       final startsAt = DateTime.parse(event['starts_at']! as String);
       final closesAt = event['registration_closes_at'] as String?;
       final registrationClosed =
@@ -336,30 +360,44 @@ final class LocalAppData {
       } else {
         await tx.insert(DatabaseConstants.tickets, ticket.toMap());
       }
+
+      await syncQueue.enqueueInTransaction(
+        tx,
+        ownerUid: userId,
+        entityType: 'registration',
+        entityId: registration.id,
+        operation: existing == null
+            ? SyncOperationType.create
+            : SyncOperationType.update,
+        payload: {
+          'id': registration.id,
+          'event_id': eventId,
+          'user_id': userId,
+          'created_at': now.toIso8601String(),
+          'public_event_snapshot': _publicEventSnapshot(
+            event,
+            ownerUid: userId,
+          ),
+        },
+      );
+      await syncQueue.enqueueInTransaction(
+        tx,
+        ownerUid: userId,
+        entityType: 'ticket',
+        entityId: ticket.id,
+        operation: existingTicket == null
+            ? SyncOperationType.create
+            : SyncOperationType.update,
+        payload: {
+          ...ticket.toMap(),
+          'public_event_snapshot': _publicEventSnapshot(
+            event,
+            ownerUid: userId,
+          ),
+        },
+      );
       return ticket;
     });
-    await syncQueue.enqueue(
-      entityType: 'registration',
-      entityId: 'registration-$eventId-$userId',
-      operation: existing == null
-          ? SyncOperationType.create
-          : SyncOperationType.update,
-      payload: {
-        'id': 'registration-$eventId-$userId',
-        'event_id': eventId,
-        'user_id': userId,
-        'created_at': now.toIso8601String(),
-      },
-    );
-    await syncQueue.enqueue(
-      entityType: 'ticket',
-      entityId: ticket.id,
-      operation: existingTicket == null
-          ? SyncOperationType.create
-          : SyncOperationType.update,
-      payload: ticket.toMap(),
-    );
-    return ticket;
   }
 
   Future<void> cancelRegistration({
@@ -384,6 +422,13 @@ final class LocalAppData {
         limit: 1,
       );
       if (ticketsRows.isEmpty) throw StateError('التذكرة غير موجودة.');
+      final eventRows = await tx.query(
+        DatabaseConstants.events,
+        where: 'id = ?',
+        whereArgs: [eventId],
+        limit: 1,
+      );
+      if (eventRows.isEmpty) throw StateError('الفعالية غير موجودة محلياً.');
       final ticketId = ticketsRows.first['id']! as String;
       final attendance = await tx.query(
         DatabaseConstants.attendance,
@@ -400,6 +445,21 @@ final class LocalAppData {
         where: 'id = ?',
         whereArgs: [ticketId],
       );
+      await syncQueue.enqueueInTransaction(
+        tx,
+        ownerUid: userId,
+        entityType: 'ticket',
+        entityId: ticketId,
+        operation: SyncOperationType.update,
+        payload: {
+          ...ticketsRows.first,
+          'status': 'cancelled',
+          'public_event_snapshot': _publicEventSnapshot(
+            eventRows.first,
+            ownerUid: userId,
+          ),
+        },
+      );
     });
   }
 
@@ -413,18 +473,30 @@ final class LocalAppData {
       sessionId: sessionId,
       savedAt: DateTime.now().toUtc(),
     );
-    await savedSessions.save(saved);
-    await syncQueue.enqueue(
-      entityType: 'saved_session',
-      entityId: saved.id,
-      operation: SyncOperationType.create,
-      payload: {
-        'id': saved.id,
-        'user_id': saved.userId,
-        'session_id': saved.sessionId,
-        'saved_at': saved.savedAt.toIso8601String(),
-      },
-    );
+    await database.transaction((tx) async {
+      final existing = await tx.query(
+        DatabaseConstants.savedSessions,
+        where: 'user_id = ? AND session_id = ?',
+        whereArgs: [userId, sessionId],
+        limit: 1,
+      );
+      if (existing.isNotEmpty) return;
+      await tx.insert(
+        DatabaseConstants.savedSessions,
+        SavedSessionModel.fromEntity(saved).toMap(),
+      );
+      await syncQueue.enqueueInTransaction(
+        tx,
+        ownerUid: userId,
+        entityType: 'saved_session',
+        entityId: saved.id,
+        operation: SyncOperationType.create,
+        payload: {
+          ...SavedSessionModel.fromEntity(saved).toMap(),
+          ...await _publicSnapshotsForSession(tx, sessionId, ownerUid: userId),
+        },
+      );
+    });
   }
 
   Future<bool> isSessionSavedForUser({
@@ -439,13 +511,22 @@ final class LocalAppData {
     required String sessionId,
   }) async {
     final id = 'saved-$userId-$sessionId';
-    await savedSessions.delete(userId, sessionId);
-    await syncQueue.enqueue(
-      entityType: 'saved_session',
-      entityId: id,
-      operation: SyncOperationType.delete,
-      payload: {'id': id, 'user_id': userId, 'session_id': sessionId},
-    );
+    await database.transaction((tx) async {
+      final deleted = await tx.delete(
+        DatabaseConstants.savedSessions,
+        where: 'user_id = ? AND session_id = ?',
+        whereArgs: [userId, sessionId],
+      );
+      if (deleted == 0) return;
+      await syncQueue.enqueueInTransaction(
+        tx,
+        ownerUid: userId,
+        entityType: 'saved_session',
+        entityId: id,
+        operation: SyncOperationType.delete,
+        payload: {'id': id, 'user_id': userId, 'session_id': sessionId},
+      );
+    });
   }
 
   Future<List<Session>> recommendationsForUser(String userId) async {
@@ -537,17 +618,135 @@ final class LocalAppData {
       );
       if (existing.isNotEmpty)
         throw const SessionRatingFailure('سبق أن قيّمت هذه الجلسة.');
-      await tx.insert(
-        DatabaseConstants.sessionRatings,
-        SessionRatingModel(
-          id: 'rating-$userId-$sessionId',
-          userId: userId,
-          sessionId: sessionId,
-          stars: stars,
-          ratedAt: DateTime.now().toUtc(),
-        ).toMap(),
+      final rating = SessionRatingModel(
+        id: 'rating-$userId-$sessionId',
+        userId: userId,
+        sessionId: sessionId,
+        stars: stars,
+        ratedAt: DateTime.now().toUtc(),
+      );
+      await tx.insert(DatabaseConstants.sessionRatings, rating.toMap());
+      await syncQueue.enqueueInTransaction(
+        tx,
+        ownerUid: userId,
+        entityType: 'rating',
+        entityId: rating.id,
+        operation: SyncOperationType.create,
+        payload: {
+          ...rating.toMap(),
+          ...await _publicSnapshotsForSession(tx, sessionId, ownerUid: userId),
+        },
       );
     });
+  }
+
+  Map<String, Object?> _publicEventSnapshot(
+    Map<String, Object?> row, {
+    required String ownerUid,
+  }) => {
+    'id': row['id'],
+    'organizer_id': row['organizer_id'] == ownerUid
+        ? ownerUid
+        : _publicOrganizerStubId(row['id']),
+    'title': row['title'],
+    'description': row['description'],
+    'starts_at': row['starts_at'],
+    'ends_at': row['ends_at'],
+    'registration_closes_at': row['registration_closes_at'],
+    'location': row['location'],
+    'latitude': row['latitude'],
+    'longitude': row['longitude'],
+    'capacity': row['capacity'],
+    'event_type': row['event_type'],
+    'room_count': row['room_count'],
+    'qr_enabled': row['qr_enabled'],
+    'public_registration_enabled': row['public_registration_enabled'],
+    'status': row['status'],
+    'created_at': row['created_at'],
+  };
+
+  String _publicOrganizerStubId(Object? eventId) {
+    final encoded = base64Url
+        .encode(utf8.encode('public-organizer:$eventId'))
+        .replaceAll('=', '');
+    return 'public-organizer-$encoded';
+  }
+
+  Future<Map<String, Object?>> _publicSnapshotsForSession(
+    Transaction tx,
+    String sessionId, {
+    required String ownerUid,
+  }) async {
+    final sessions = await tx.query(
+      DatabaseConstants.sessions,
+      where: 'id = ?',
+      whereArgs: [sessionId],
+      limit: 1,
+    );
+    if (sessions.isEmpty) return const {};
+    final session = sessions.first;
+    final events = await tx.query(
+      DatabaseConstants.events,
+      where: 'id = ?',
+      whereArgs: [session['event_id']],
+      limit: 1,
+    );
+    if (events.isEmpty) return const {};
+
+    final snapshots = <String, Object?>{
+      'public_event_snapshot': _publicEventSnapshot(
+        events.first,
+        ownerUid: ownerUid,
+      ),
+      'public_session_snapshot': {
+        'id': session['id'],
+        'event_id': session['event_id'],
+        'room_id': session['room_id'],
+        'speaker_id': session['speaker_id'],
+        'title': session['title'],
+        'description': session['description'],
+        'starts_at': session['starts_at'],
+        'ends_at': session['ends_at'],
+        'max_attendees': session['max_attendees'],
+      },
+    };
+    final roomId = session['room_id'] as String?;
+    if (roomId != null) {
+      final rooms = await tx.query(
+        DatabaseConstants.rooms,
+        where: 'id = ?',
+        whereArgs: [roomId],
+        limit: 1,
+      );
+      if (rooms.isNotEmpty) {
+        final room = rooms.first;
+        snapshots['public_room_snapshot'] = {
+          'id': room['id'],
+          'event_id': room['event_id'],
+          'name': room['name'],
+          'capacity': room['capacity'],
+        };
+      }
+    }
+    final speakerId = session['speaker_id'] as String?;
+    if (speakerId != null) {
+      final speakers = await tx.query(
+        DatabaseConstants.speakers,
+        where: 'id = ?',
+        whereArgs: [speakerId],
+        limit: 1,
+      );
+      if (speakers.isNotEmpty) {
+        final speaker = speakers.first;
+        snapshots['public_speaker_snapshot'] = {
+          'id': speaker['id'],
+          'event_id': speaker['event_id'],
+          'name': speaker['name'],
+          'bio': speaker['bio'],
+        };
+      }
+    }
+    return snapshots;
   }
 
   Future<void> _seedIfEmpty() async {

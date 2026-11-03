@@ -1,16 +1,29 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
 
 import '../../../../app/app_providers.dart';
 import '../../../../app/app_theme.dart';
+import '../../../../app/router/app_routes.dart';
+import '../../../../shared/widgets/design_system.dart';
+import '../../../../shared/widgets/state_views.dart';
 import '../../../../shared/widgets/ui_components.dart';
 import '../../domain/organizer_report_service.dart';
 
 class OrganizerReportsPage extends ConsumerStatefulWidget {
-  const OrganizerReportsPage({super.key, this.initialEventId});
+  const OrganizerReportsPage({
+    super.key,
+    this.initialEventId,
+    this.embedded = false,
+  });
 
   final String? initialEventId;
+  final bool embedded;
 
   @override
   ConsumerState<OrganizerReportsPage> createState() =>
@@ -30,128 +43,163 @@ class _OrganizerReportsPageState extends ConsumerState<OrganizerReportsPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('التقارير المحلية')),
-    body: ref
-        .watch(organizerEventsProvider)
-        .when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (error, _) => EmptyStateView(
-            title: 'تعذر تحميل الفعاليات',
-            message: _message(error),
-            icon: Icons.error_outline,
+  Widget build(BuildContext context) {
+    final content = Directionality(
+      textDirection: TextDirection.rtl,
+      child: _content(),
+    );
+    if (widget.embedded) return content;
+
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        body: SafeArea(
+          child: Column(
+            children: [
+              const DesignHeader(title: 'التقارير', organizer: true),
+              const OfflineBanner(),
+              Expanded(child: content),
+            ],
           ),
-          data: (events) {
-            final selection = events.any((event) => event.id == selectedEventId)
-                ? selectedEventId
-                : null;
-            if (selection != selectedEventId) {
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted) setState(() => selectedEventId = selection);
-              });
-            }
-            return ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                DropdownButtonFormField<String?>(
-                  initialValue: selection,
-                  decoration: const InputDecoration(labelText: 'اختر الفعالية'),
-                  items: events.isEmpty
-                      ? const []
-                      : events
-                            .map(
-                              (event) => DropdownMenuItem<String?>(
-                                value: event.id,
-                                child: Text(event.title),
-                              ),
-                            )
-                            .toList(),
-                  onChanged: (value) => setState(() => selectedEventId = value),
+        ),
+        bottomNavigationBar: DesignBottomNav(
+          selectedIndex: 3,
+          organizer: true,
+          onTap: _navigateFromBottomNav,
+        ),
+      ),
+    );
+  }
+
+  Widget _content() => ref
+      .watch(organizerEventsProvider)
+      .when(
+        loading: () => const LoadingView(),
+        error: (error, _) => ErrorView(
+          message: _message(error),
+          onRetry: () => ref.invalidate(organizerEventsProvider),
+        ),
+        data: (events) {
+          final selection = events.any((event) => event.id == selectedEventId)
+              ? selectedEventId
+              : null;
+          if (selection != selectedEventId) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) setState(() => selectedEventId = selection);
+            });
+          }
+          if (events.isEmpty) {
+            return const EmptyStateView(
+              title: 'لا توجد فعاليات',
+              message: 'أنشئ فعالية محلية قبل إنشاء تقرير.',
+              icon: Icons.event_busy_outlined,
+            );
+          }
+
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+            children: [
+              const DesignSectionTitle('تصدير التقارير المحلية'),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String?>(
+                initialValue: selection,
+                decoration: const InputDecoration(
+                  labelText: 'اختر الفعالية',
+                  prefixIcon: Icon(Icons.event_outlined),
                 ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  initialValue: ticketStatus,
-                  decoration: const InputDecoration(labelText: 'حالة التذكرة'),
-                  items: const [
-                    DropdownMenuItem(value: 'all', child: Text('كل الحالات')),
-                    DropdownMenuItem(value: 'issued', child: Text('صادرة')),
-                    DropdownMenuItem(value: 'used', child: Text('مستخدمة')),
-                    DropdownMenuItem(value: 'cancelled', child: Text('ملغاة')),
-                  ],
-                  onChanged: (value) =>
-                      setState(() => ticketStatus = value ?? 'all'),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () => _pickDate(isFrom: true),
-                        icon: const Icon(Icons.date_range_outlined),
-                        label: Text(from == null ? 'من تاريخ' : _date(from!)),
+                items: events
+                    .map(
+                      (event) => DropdownMenuItem<String?>(
+                        value: event.id,
+                        child: Text(event.title),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () => _pickDate(isFrom: false),
-                        icon: const Icon(Icons.event_outlined),
-                        label: Text(to == null ? 'إلى تاريخ' : _date(to!)),
-                      ),
-                    ),
-                  ],
+                    )
+                    .toList(),
+                onChanged: (value) => setState(() => selectedEventId = value),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: ticketStatus,
+                decoration: const InputDecoration(
+                  labelText: 'حالة التذكرة',
+                  prefixIcon: Icon(Icons.confirmation_number_outlined),
                 ),
-                if (from != null || to != null)
-                  Align(
-                    alignment: AlignmentDirectional.centerEnd,
-                    child: TextButton(
-                      onPressed: () => setState(() {
-                        from = null;
-                        to = null;
-                      }),
-                      child: const Text('مسح الفترة'),
+                items: const [
+                  DropdownMenuItem(value: 'all', child: Text('كل الحالات')),
+                  DropdownMenuItem(value: 'issued', child: Text('صادرة')),
+                  DropdownMenuItem(value: 'used', child: Text('مستخدمة')),
+                  DropdownMenuItem(value: 'cancelled', child: Text('ملغاة')),
+                ],
+                onChanged: (value) =>
+                    setState(() => ticketStatus = value ?? 'all'),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => _pickDate(isFrom: true),
+                      icon: const Icon(Icons.date_range_outlined),
+                      label: Text(from == null ? 'من تاريخ' : _date(from!)),
                     ),
                   ),
-                const SizedBox(height: 16),
-                if (selection == null)
-                  const EmptyStateView(
-                    title: 'اختر فعالية',
-                    message: 'ستظهر إحصاءات التسجيل والحضور بعد اختيار فعالية.',
-                    icon: Icons.bar_chart_outlined,
-                  )
-                else
-                  ref
-                      .watch(
-                        organizerEventReportProvider(
-                          OrganizerReportFilter(
-                            eventId: selection,
-                            from: from,
-                            to: to == null
-                                ? null
-                                : DateTime.utc(
-                                    to!.year,
-                                    to!.month,
-                                    to!.day + 1,
-                                  ),
-                            ticketStatus: ticketStatus,
-                          ),
-                        ),
-                      )
-                      .when(
-                        loading: () =>
-                            const Center(child: CircularProgressIndicator()),
-                        error: (error, _) => EmptyStateView(
-                          title: 'تعذر إنشاء التقرير',
-                          message: _message(error),
-                          icon: Icons.error_outline,
-                        ),
-                        data: (report) => _ReportContent(report: report),
-                      ),
-              ],
-            );
-          },
-        ),
-  );
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => _pickDate(isFrom: false),
+                      icon: const Icon(Icons.event_outlined),
+                      label: Text(to == null ? 'إلى تاريخ' : _date(to!)),
+                    ),
+                  ),
+                ],
+              ),
+              if (from != null || to != null)
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: TextButton(
+                    onPressed: () => setState(() {
+                      from = null;
+                      to = null;
+                    }),
+                    child: const Text('مسح الفترة'),
+                  ),
+                ),
+              const SizedBox(height: 16),
+              if (selection == null)
+                const EmptyStateView(
+                  title: 'اختر فعالية',
+                  message: 'ستظهر إحصاءات التسجيل والحضور بعد اختيار فعالية.',
+                  icon: Icons.bar_chart_outlined,
+                )
+              else
+                _reportForSelection(selection),
+            ],
+          );
+        },
+      );
+
+  Widget _reportForSelection(String selection) {
+    final filter = OrganizerReportFilter(
+      eventId: selection,
+      from: from,
+      to: to == null ? null : DateTime.utc(to!.year, to!.month, to!.day + 1),
+      ticketStatus: ticketStatus,
+    );
+    return ref
+        .watch(organizerEventReportProvider(filter))
+        .when(
+          loading: () =>
+              const LoadingView(message: 'جاري إنشاء التقرير من SQLite...'),
+          error: (error, _) => ErrorView(
+            message: _message(error),
+            onRetry: () => ref.invalidate(organizerEventReportProvider(filter)),
+          ),
+          data: (report) => _ReportContent(
+            report: report,
+            onExport: (format) => _export(context, report, format),
+          ),
+        );
+  }
 
   Future<void> _pickDate({required bool isFrom}) async {
     final picked = await showDatePicker(
@@ -170,6 +218,41 @@ class _OrganizerReportsPageState extends ConsumerState<OrganizerReportsPage> {
     });
   }
 
+  Future<void> _export(
+    BuildContext context,
+    OrganizerEventReport report,
+    String format,
+  ) async {
+    try {
+      final exporter = _OrganizerReportFileExporter();
+      final file = switch (format) {
+        'csv' => await exporter.exportCsv(report),
+        'json' => await exporter.exportJson(report),
+        _ => await exporter.exportPdf(report),
+      };
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('تم حفظ ملف $format محلياً: ${file.path}')),
+      );
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('تعذر التصدير: ${_message(error)}')),
+      );
+    }
+  }
+
+  void _navigateFromBottomNav(int value) {
+    final route = switch (value) {
+      0 => AppRoutes.organizer,
+      1 => AppRoutes.organizer,
+      2 => AppRoutes.attendees,
+      4 => AppRoutes.settings,
+      _ => null,
+    };
+    if (route != null) Navigator.pushReplacementNamed(context, route);
+  }
+
   static String _date(DateTime value) =>
       '${value.day.toString().padLeft(2, '0')}/${value.month.toString().padLeft(2, '0')}/${value.year}';
 
@@ -178,9 +261,10 @@ class _OrganizerReportsPageState extends ConsumerState<OrganizerReportsPage> {
 }
 
 class _ReportContent extends StatelessWidget {
-  const _ReportContent({required this.report});
+  const _ReportContent({required this.report, required this.onExport});
 
   final OrganizerEventReport report;
+  final ValueChanged<String> onExport;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -193,7 +277,7 @@ class _ReportContent extends StatelessWidget {
       ),
       const SizedBox(height: 12),
       const Text(
-        'تقارير محلية جاهزة',
+        'بيانات محلية قابلة للتصدير',
         style: TextStyle(
           color: AppColors.brand,
           fontSize: 18,
@@ -203,46 +287,48 @@ class _ReportContent extends StatelessWidget {
       const SizedBox(height: 10),
       _ReportPreviewCard(
         title: 'تقرير الحضور الشامل',
-        description: 'إحصاءات التسجيل والحضور والمشاركين حسب الفعالية.',
-        value: '${report.attendedParticipantCount} حاضر',
+        description: 'إحصاءات التسجيل والحضور من سجلات SQLite الحالية.',
+        value:
+            '${report.attendedParticipantCount} حاضر من ${report.registrationCount} تسجيل',
         icon: Icons.groups_outlined,
         onPreview: () => _showPreview(
           context,
           'تقرير الحضور الشامل',
-          'التسجيلات: ${report.registrationCount}\nالحاضرون: ${report.attendedParticipantCount}\nنسبة الحضور: ${(report.attendanceRate * 100).toStringAsFixed(1)}%',
+          'التسجيلات: ${report.registrationCount}\nالحاضرون: ${report.attendedParticipantCount}\nعمليات الدخول: ${report.attendanceCheckInCount}\nنسبة الحضور: ${(report.attendanceRate * 100).toStringAsFixed(1)}%',
+        ),
+      ),
+      _ReportPreviewCard(
+        title: 'تقرير الجلسات والتسجيلات',
+        description: 'عدد الجلسات والتسجيلات المطابقة للفلاتر الحالية.',
+        value:
+            '${report.sessionCount} جلسات • ${report.registrationCount} تسجيل',
+        icon: Icons.schedule_outlined,
+        onPreview: () => _showPreview(
+          context,
+          'تقرير الجلسات والتسجيلات',
+          'الجلسات: ${report.sessionCount}\nالتسجيلات: ${report.registrationCount}',
         ),
       ),
       _ReportPreviewCard(
         title: 'تقرير إشغال القاعات',
-        description: 'مؤشر تشغيلي مبني على التسجيلات والسعة المحلية.',
-        value: '${report.registrationCount} تسجيل',
+        description: 'غير متاح في نموذج تقرير المنظم الحالي؛ لم تُقرأ بيانات قاعات تفصيلية.',
+        value: 'لا توجد بيانات قاعات',
         icon: Icons.business_outlined,
         onPreview: () => _showPreview(
           context,
           'تقرير إشغال القاعات',
-          'الجلسات المسجلة: ${report.sessionCount}\nالسعة التفصيلية للقاعات تتطلب بيانات القاعات المرتبطة بالجلسات.',
+          'لا يمكن حساب إشغال القاعات من البيانات المتاحة في هذا التقرير دون اختلاق نسبة أو سعة.',
         ),
       ),
       _ReportPreviewCard(
-        title: 'تقرير التقييمات',
-        description: 'مساحة مخصصة لنتائج تقييم الجلسات المحلية.',
-        value: 'ضمن التقرير المحلي',
-        icon: Icons.star_outline,
+        title: 'تقرير التقييمات والتبادل الشبكي',
+        description: 'هذه البيانات ليست جزءاً من نموذج تقرير المنظم الحالي.',
+        value: 'غير متاح لهذا النطاق',
+        icon: Icons.info_outline,
         onPreview: () => _showPreview(
           context,
-          'تقرير التقييمات',
-          'يُعرض متوسط التقييم عند توفر سجلات التقييم المحلية المرتبطة بالفعالية.',
-        ),
-      ),
-      _ReportPreviewCard(
-        title: 'تقرير التبادل الشبكي',
-        description: 'ملخص جهات الاتصال المستخرجة والمحفوظة محلياً.',
-        value: 'بيانات محلية',
-        icon: Icons.qr_code_2_outlined,
-        onPreview: () => _showPreview(
-          context,
-          'تقرير التبادل الشبكي',
-          'تظل جهات الاتصال داخل SQLite ولا تُرسل إلى أي خدمة خارجية.',
+          'بيانات غير متاحة',
+          'لا توجد سجلات تقييم أو جهات اتصال مرتبطة بهذا التقرير يمكن تصديرها بأمان.',
         ),
       ),
       const SizedBox(height: 12),
@@ -277,28 +363,43 @@ class _ReportContent extends StatelessWidget {
         ],
       ),
       const SizedBox(height: 20),
-      FilledButton.icon(
-        onPressed: () => _copy(
-          context,
-          report.attendeesCsv(),
-          'تم نسخ تقرير المشاركين بصيغة CSV.',
+      const Text(
+        'تصدير الملف',
+        style: TextStyle(
+          color: AppColors.brand,
+          fontSize: 18,
+          fontWeight: FontWeight.w800,
         ),
-        icon: const Icon(Icons.download_outlined),
-        label: const Text('نسخ تقرير المشاركين CSV'),
       ),
       const SizedBox(height: 8),
-      OutlinedButton.icon(
-        onPressed: () => _copy(
-          context,
-          report.summaryCsv(),
-          'تم نسخ ملخص الفعالية بصيغة CSV.',
-        ),
-        icon: const Icon(Icons.summarize_outlined),
-        label: const Text('نسخ الملخص CSV'),
+      FilledButton.icon(
+        onPressed: () => onExport('pdf'),
+        icon: const Icon(Icons.picture_as_pdf_outlined),
+        label: const Text('تصدير PDF فعلي'),
       ),
-      const SizedBox(height: 12),
+      const SizedBox(height: 8),
+      Row(
+        children: [
+          Expanded(
+            child: OutlinedButton.icon(
+              onPressed: () => onExport('csv'),
+              icon: const Icon(Icons.table_chart_outlined),
+              label: const Text('CSV'),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: OutlinedButton.icon(
+              onPressed: () => onExport('json'),
+              icon: const Icon(Icons.data_object_outlined),
+              label: const Text('JSON'),
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 8),
       const Text(
-        'التصدير المحلي ينسخ CSV إلى الحافظة، ويمكن لصقه في Excel أو Google Sheets.',
+        'تظهر رسالة النجاح ومسار الملف بعد اكتمال الكتابة الفعلية. لا يتم تسمية CSV ملف Excel.',
         style: TextStyle(color: AppColors.muted),
       ),
       const SizedBox(height: 20),
@@ -311,17 +412,6 @@ class _ReportContent extends StatelessWidget {
       _AttendanceLog(eventId: report.eventId),
     ],
   );
-
-  static Future<void> _copy(
-    BuildContext context,
-    String content,
-    String message,
-  ) async {
-    await Clipboard.setData(ClipboardData(text: content));
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
-    }
-  }
 
   static Future<void> _showPreview(
     BuildContext context,
@@ -344,6 +434,109 @@ class _ReportContent extends StatelessWidget {
   }
 }
 
+class _OrganizerReportFileExporter {
+  Future<Directory> _reportsDirectory() async {
+    final base = await getApplicationDocumentsDirectory();
+    final directory = Directory('${base.path}/reports');
+    await directory.create(recursive: true);
+    return directory;
+  }
+
+  Future<File> exportCsv(OrganizerEventReport report) async {
+    final directory = await _reportsDirectory();
+    final file = File('${directory.path}/${_stem(report)}.csv');
+    await file.writeAsString(report.attendeesCsv(), encoding: utf8);
+    return file;
+  }
+
+  Future<File> exportJson(OrganizerEventReport report) async {
+    final directory = await _reportsDirectory();
+    final file = File('${directory.path}/${_stem(report)}.json');
+    final payload = <String, Object?>{
+      'report': 'organizer_event_report',
+      'event_id': report.eventId,
+      'event_title': report.eventTitle,
+      'sessions': report.sessionCount,
+      'registrations': report.registrationCount,
+      'attended_participants': report.attendedParticipantCount,
+      'attendance_check_ins': report.attendanceCheckInCount,
+      'attendance_rate': report.attendanceRate,
+      'attendees': report.attendees
+          .map(
+            (attendee) => {
+              'name': attendee.name,
+              'email': attendee.email,
+              'event': attendee.eventTitle,
+              'registered_at': attendee.registeredAt.toIso8601String(),
+              'ticket_status': attendee.ticketStatus ?? 'missing',
+              'attended_sessions': attendee.attendedSessions,
+            },
+          )
+          .toList(),
+    };
+    await file.writeAsString(
+      const JsonEncoder.withIndent('  ').convert(payload),
+      encoding: utf8,
+    );
+    return file;
+  }
+
+  Future<File> exportPdf(OrganizerEventReport report) async {
+    final directory = await _reportsDirectory();
+    final file = File('${directory.path}/${_stem(report)}.pdf');
+    final document = pw.Document();
+    document.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        build: (_) => [
+          pw.Header(level: 0, text: 'Smart Event Platform - Organizer Report'),
+          pw.Text('Event: ${report.eventTitle}'),
+          pw.SizedBox(height: 12),
+          pw.TableHelper.fromTextArray(
+            headers: const ['Metric', 'Value'],
+            data: [
+              ['Sessions', '${report.sessionCount}'],
+              ['Registrations', '${report.registrationCount}'],
+              ['Attended participants', '${report.attendedParticipantCount}'],
+              ['Check-ins', '${report.attendanceCheckInCount}'],
+              [
+                'Attendance rate',
+                '${(report.attendanceRate * 100).toStringAsFixed(1)}%',
+              ],
+            ],
+          ),
+          pw.SizedBox(height: 18),
+          pw.Header(level: 1, text: 'Attendees'),
+          if (report.attendees.isEmpty)
+            pw.Text('No attendees match the selected filters.')
+          else
+            pw.TableHelper.fromTextArray(
+              headers: const ['Name', 'Email', 'Ticket', 'Sessions'],
+              data: report.attendees
+                  .map(
+                    (item) => [
+                      item.name,
+                      item.email,
+                      item.ticketStatus ?? 'missing',
+                      '${item.attendedSessions}',
+                    ],
+                  )
+                  .toList(),
+            ),
+        ],
+      ),
+    );
+    await file.writeAsBytes(await document.save());
+    return file;
+  }
+
+  String _stem(OrganizerEventReport report) {
+    final safe = report.eventId.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+    final timestamp = DateTime.now().toUtc().millisecondsSinceEpoch;
+    return 'organizer_report_${safe}_$timestamp';
+  }
+}
+
 class _ReportPreviewCard extends StatelessWidget {
   const _ReportPreviewCard({
     required this.title,
@@ -361,18 +554,18 @@ class _ReportPreviewCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Card(
-        child: ListTile(
-          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-          leading: Icon(icon, color: AppColors.brand, size: 32),
-          title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
-          subtitle: Text('$description\n$value'),
-          isThreeLine: true,
-          trailing: OutlinedButton(
-            onPressed: onPreview,
-            child: const Text('معاينة'),
-          ),
-        ),
-      );
+    child: ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      leading: Icon(icon, color: AppColors.brand, size: 32),
+      title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
+      subtitle: Text('$description\n$value'),
+      isThreeLine: true,
+      trailing: OutlinedButton(
+        onPressed: onPreview,
+        child: const Text('معاينة'),
+      ),
+    ),
+  );
 }
 
 class _AttendanceLog extends ConsumerWidget {
@@ -384,15 +577,17 @@ class _AttendanceLog extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) => ref
       .watch(organizerAttendanceLogProvider(eventId))
       .when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => Text(
-          error.toString().replaceFirst('Bad state: ', ''),
-          style: const TextStyle(color: AppColors.danger),
+        loading: () => const LoadingView(message: 'جاري قراءة سجل الحضور...'),
+        error: (error, _) => ErrorView(
+          message: _message(error),
+          onRetry: () =>
+              ref.invalidate(organizerAttendanceLogProvider(eventId)),
         ),
         data: (records) => records.isEmpty
-            ? const Text(
-                'لا توجد عمليات حضور مسجلة بعد.',
-                style: TextStyle(color: AppColors.muted),
+            ? const EmptyStateView(
+                title: 'لا توجد عمليات حضور',
+                message: 'لم تُسجّل عمليات دخول لهذه الفعالية بعد.',
+                icon: Icons.fact_check_outlined,
               )
             : Column(
                 children: records
@@ -409,7 +604,7 @@ class _AttendanceLog extends ConsumerWidget {
                           ),
                           isThreeLine: true,
                           trailing: Text(
-                            '${record.checkedInAt.hour.toString().padLeft(2, '0')}:${record.checkedInAt.minute.toString().padLeft(2, '0')}',
+                            '${record.checkedInAt.toLocal().hour.toString().padLeft(2, '0')}:${record.checkedInAt.toLocal().minute.toString().padLeft(2, '0')}',
                           ),
                         ),
                       ),
@@ -421,6 +616,7 @@ class _AttendanceLog extends ConsumerWidget {
 
 class _Metric extends StatelessWidget {
   const _Metric({required this.title, required this.value, required this.icon});
+
   final String title;
   final String value;
   final IconData icon;
@@ -445,3 +641,6 @@ class _Metric extends StatelessWidget {
     ),
   );
 }
+
+String _message(Object error) =>
+    error.toString().replaceFirst('Bad state: ', '');

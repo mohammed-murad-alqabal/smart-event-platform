@@ -44,6 +44,110 @@ service cloud.firestore {
         && request.resource.data.phone is string;
 
       allow delete: if false;
+
+      match /sync_records/{recordId} {
+        function validEntity() {
+          return request.resource.data.entityType in [
+            'event', 'session', 'registration', 'ticket', 'saved_session',
+            'contact', 'attendance', 'rating', 'room', 'speaker'
+          ];
+        }
+
+        function validPayloadOwner() {
+          return request.resource.data.payload is map
+            && request.resource.data.payload.keys().hasAny([
+              'owner_uid', 'user_id', 'organizer_id'
+            ])
+            && (!('owner_uid' in request.resource.data.payload)
+              || (request.resource.data.payload.owner_uid is string
+                && request.resource.data.payload.owner_uid == uid))
+            && (!('user_id' in request.resource.data.payload)
+              || (request.resource.data.payload.user_id is string
+                && request.resource.data.payload.user_id == uid))
+            && (!('organizer_id' in request.resource.data.payload)
+              || (request.resource.data.payload.organizer_id is string
+                && request.resource.data.payload.organizer_id == uid));
+        }
+
+        function ticketStatusRank(status) {
+          return status == 'issued' ? 0
+            : status == 'expired' ? 1
+            : status == 'cancelled' ? 2
+            : status == 'used' ? 3
+            : -1;
+        }
+
+        function validTicketStatus() {
+          return request.resource.data.entityType != 'ticket'
+            || ('status' in request.resource.data.payload
+              && request.resource.data.payload.status in [
+                'issued', 'expired', 'cancelled', 'used'
+              ]);
+        }
+
+        function monotonicTicketStatus() {
+          return request.resource.data.entityType != 'ticket'
+            || (resource.data.payload.status in [
+                'issued', 'expired', 'cancelled', 'used'
+              ]
+              && request.resource.data.payload.status in [
+                'issued', 'expired', 'cancelled', 'used'
+              ]
+              && ticketStatusRank(request.resource.data.payload.status)
+                >= ticketStatusRank(resource.data.payload.status));
+        }
+
+        function ticketStatusAdvanced() {
+          return request.resource.data.entityType == 'ticket'
+            && ticketStatusRank(request.resource.data.payload.status)
+              > ticketStatusRank(resource.data.payload.status);
+        }
+
+        function validRecord() {
+          return request.resource.data.keys().hasAll([
+              'owner_uid', 'entityType', 'entityId', 'payload', 'payloadJson',
+              'deleted', 'updatedAt', 'createdAt', 'syncId'
+            ])
+            && request.resource.data.keys().hasOnly([
+              'owner_uid', 'entityType', 'entityId', 'payload', 'payloadJson',
+              'deleted', 'updatedAt', 'createdAt', 'syncId'
+            ])
+            && request.resource.data.owner_uid == uid
+            && request.resource.data.entityType is string
+            && validEntity()
+            && validTicketStatus()
+            && request.resource.data.entityId is string
+            && request.resource.data.entityId.size() > 0
+            && request.resource.data.entityId.size() <= 512
+            && validPayloadOwner()
+            && request.resource.data.payload.keys().size() <= 64
+            && request.resource.data.payloadJson is string
+            && request.resource.data.payloadJson.size() <= 100000
+            && request.resource.data.deleted is bool
+            && request.resource.data.updatedAt is timestamp
+            && request.resource.data.createdAt is timestamp
+            && request.resource.data.syncId is string
+            && request.resource.data.syncId.size() > 0
+            && request.resource.data.syncId.size() <= 256;
+        }
+
+        allow get, list: if ownsUser(uid) && resource.data.owner_uid == uid;
+        allow create: if ownsUser(uid) && validRecord();
+        allow update: if ownsUser(uid)
+          && validRecord()
+          && resource.data.owner_uid == uid
+          && request.resource.data.owner_uid == resource.data.owner_uid
+          && request.resource.data.entityType == resource.data.entityType
+          && request.resource.data.entityId == resource.data.entityId
+          && monotonicTicketStatus()
+          && !(request.resource.data.entityType == 'ticket'
+            && request.resource.data.deleted)
+          && (ticketStatusAdvanced()
+            || request.resource.data.updatedAt > resource.data.updatedAt
+            || (request.resource.data.updatedAt == resource.data.updatedAt
+              && request.resource.data.syncId >= resource.data.syncId));
+        allow delete: if false;
+      }
     }
 
     match /{document=**} {

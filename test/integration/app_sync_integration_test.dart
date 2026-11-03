@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../lib/app/local_app_data.dart';
@@ -28,14 +30,23 @@ void main() {
       'role': participant.role,
       'created_at': participant.createdAt.toIso8601String(),
     });
+    await database.insert('users', {
+      'id': 'event-organizer-private-uid',
+      'name': 'منظم الفعالية',
+      'email': 'event-organizer@example.test',
+      'role': 'organizer',
+      'created_at': now.toIso8601String(),
+    });
     await database.insert('events', {
       'id': eventId,
-      'organizer_id': participant.id,
+      'organizer_id': 'event-organizer-private-uid',
       'title': 'فعالية اختبار التكامل',
       'description': 'فعالية محلية لاختبار SQLite والمزامنة.',
       'starts_at': now.add(const Duration(days: 1)).toIso8601String(),
       'ends_at': now.add(const Duration(days: 1, hours: 4)).toIso8601String(),
-      'registration_closes_at': now.add(const Duration(hours: 12)).toIso8601String(),
+      'registration_closes_at': now
+          .add(const Duration(hours: 12))
+          .toIso8601String(),
       'location': 'مختبر الاختبار',
       'capacity': 25,
       'status': 'active',
@@ -60,17 +71,36 @@ void main() {
     expect(ticket.registrationId, 'registration-$eventId-${participant.id}');
     expect(await data.currentTicket(participant.id), isNotNull);
     expect(await data.syncQueue.pendingCount(), 2);
+    final operations = await data.syncQueue.pending();
     expect(
-      (await data.syncQueue.pending()).map((item) => item.entityType),
+      operations.map((item) => item.entityType),
       containsAll(<String>['registration', 'ticket']),
+    );
+    final registration = operations.singleWhere(
+      (operation) => operation.entityType == 'registration',
+    );
+    final ticketOperation = operations.singleWhere(
+      (operation) => operation.entityType == 'ticket',
+    );
+    final registrationPayload =
+        jsonDecode(registration.payloadJson) as Map<String, dynamic>;
+    final eventSnapshot =
+        registrationPayload['public_event_snapshot'] as Map<String, dynamic>;
+    expect(eventSnapshot['title'], 'فعالية اختبار التكامل');
+    expect(eventSnapshot['organizer_id'], startsWith('public-organizer-'));
+    expect(
+      registration.payloadJson,
+      isNot(contains('event-organizer-private-uid')),
+    );
+    expect(
+      (jsonDecode(ticketOperation.payloadJson)
+          as Map<String, dynamic>)['public_event_snapshot'],
+      isA<Map>(),
     );
   });
 
   test('يحفظ الجلسة محلياً ويضيفها إلى طابور المزامنة', () async {
-    await data.saveSessionForUser(
-      userId: participant.id,
-      sessionId: sessionId,
-    );
+    await data.saveSessionForUser(userId: participant.id, sessionId: sessionId);
 
     expect(
       await data.isSessionSavedForUser(
@@ -83,15 +113,17 @@ void main() {
     final operation = (await data.syncQueue.pending()).single;
     expect(operation.entityType, 'saved_session');
     expect(operation.entityId, 'saved-${participant.id}-$sessionId');
+    final payload = jsonDecode(operation.payloadJson) as Map<String, dynamic>;
+    expect(payload['public_session_snapshot'], isA<Map>());
+    expect(payload['public_event_snapshot'], isA<Map>());
   });
 
   test('يبقي التغييرات المحلية عند تعذر المزامنة البعيدة', () async {
-    await data.registerForEvent(
-      eventId: eventId,
-      userId: participant.id,
-    );
+    await data.registerForEvent(eventId: eventId, userId: participant.id);
 
-    final snapshot = await data.syncManager.synchronize();
+    final snapshot = await data.syncManager.synchronize(
+      ownerUid: participant.id,
+    );
 
     expect(snapshot.pendingCount, 2);
     expect(snapshot.availability.name, 'failed');

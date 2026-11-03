@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../../lib/core/sync/sync_operation.dart';
+import '../../../lib/core/sync/sync_queue_repository.dart';
 import '../../../lib/features/auth/domain/entities/user.dart';
 import '../../../lib/features/events/data/models/event_model.dart';
 import '../../../lib/features/events/domain/entities/event.dart';
@@ -64,6 +66,18 @@ void main() {
 
     await service.deleteEvent(actor: organizer, eventId: updated.id);
     expect(await service.listEvents(organizer), isEmpty);
+
+    final pending = await SyncQueueRepository(service.database)
+        .pending(ownerUid: organizer.id);
+    final eventOperations = pending
+        .where((operation) => operation.entityType == 'event')
+        .map((operation) => operation.operation)
+        .toSet();
+    expect(eventOperations, {
+      SyncOperationType.create,
+      SyncOperationType.update,
+      SyncOperationType.delete,
+    });
   });
 
   test('يرفض المشارك ومالك آخر الوصول إلى فعالية المنظم', () async {

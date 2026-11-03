@@ -91,56 +91,59 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
           onRetry: () => ref.invalidate(eventsProvider),
         ),
         data: (events) {
-          final filtered = events.where(_matches).toList();
+          final upcoming = events.where(_isUpcoming).where(_matches).toList()
+            ..sort((a, b) => a.startsAt.compareTo(b.startsAt));
           final active = events.where(_isActive).firstOrNull;
           return ListView(
             padding: EdgeInsets.zero,
             children: [
-              const _ParticipantHero(),
+              _ParticipantHero(
+                controller: searchController,
+                onQueryChanged: (value) => setState(() => query = value),
+                onClear: () {
+                  searchController.clear();
+                  setState(() => query = '');
+                },
+              ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 22, 16, 32),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const DesignSectionTitle('فعاليات قادمة'),
+                    const _HomeSectionTitle('فعاليات قادمة'),
                     const SizedBox(height: 12),
-                    if (filtered.isEmpty)
-                      const EmptyStateView(
-                        title: 'لا توجد فعاليات مطابقة',
-                        message:
-                            'جرّب تغيير كلمة البحث أو أضف بيانات محلية جديدة.',
+                    if (upcoming.isEmpty)
+                      EmptyStateView(
+                        title: query.trim().isEmpty
+                            ? 'لا توجد فعاليات قادمة'
+                            : 'لا توجد فعاليات مطابقة',
+                        message: query.trim().isEmpty
+                            ? 'ستظهر هنا الفعاليات النشطة التي لم يبدأ موعدها بعد.'
+                            : 'جرّب تغيير كلمة البحث.',
                         icon: Icons.event_busy_outlined,
                       )
                     else
                       SizedBox(
-                        height: 260,
+                        height: 278,
                         child: ListView.separated(
                           scrollDirection: Axis.horizontal,
                           reverse: true,
-                          itemCount: filtered.length,
+                          itemCount: upcoming.length,
                           separatorBuilder: (_, __) =>
                               const SizedBox(width: 12),
                           itemBuilder: (context, index) => _HomeEventCard(
-                            event: filtered[index],
-                            onTap: () => Navigator.pushNamed(
-                              context,
-                              AppRoutes.eventDetails,
-                              arguments: filtered[index].id,
-                            ),
+                            event: upcoming[index],
+                            onTap: () => _openEvent(context, upcoming[index]),
                           ),
                         ),
                       ),
                     if (active != null) ...[
                       const SizedBox(height: 24),
-                      const DesignSectionTitle('فعالية نشطة الآن'),
+                      const _HomeSectionTitle('فعالية نشطة الآن'),
                       const SizedBox(height: 10),
                       _ActiveEventCard(
                         event: active,
-                        onTap: () => Navigator.pushNamed(
-                          context,
-                          AppRoutes.eventDetails,
-                          arguments: active.id,
-                        ),
+                        onTap: () => _openEvent(context, active),
                       ),
                     ],
                   ],
@@ -151,12 +154,21 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
         },
       );
 
+  void _openEvent(BuildContext context, Event event) {
+    Navigator.pushNamed(context, AppRoutes.eventDetails, arguments: event.id);
+  }
+
   bool _matches(Event event) {
     final normalized = query.trim().toLowerCase();
     if (normalized.isEmpty) return true;
     return event.title.toLowerCase().contains(normalized) ||
         event.location.toLowerCase().contains(normalized) ||
         event.description.toLowerCase().contains(normalized);
+  }
+
+  bool _isUpcoming(Event event) {
+    final now = DateTime.now().toUtc();
+    return event.status == 'active' && event.startsAt.isAfter(now);
   }
 
   bool _isActive(Event event) {
@@ -167,21 +179,16 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
   }
 }
 
-class _ParticipantHero extends ConsumerStatefulWidget {
-  const _ParticipantHero();
+class _ParticipantHero extends StatelessWidget {
+  const _ParticipantHero({
+    required this.controller,
+    required this.onQueryChanged,
+    required this.onClear,
+  });
 
-  @override
-  ConsumerState<_ParticipantHero> createState() => _ParticipantHeroState();
-}
-
-class _ParticipantHeroState extends ConsumerState<_ParticipantHero> {
-  final controller = TextEditingController();
-
-  @override
-  void dispose() {
-    controller.dispose();
-    super.dispose();
-  }
+  final TextEditingController controller;
+  final ValueChanged<String> onQueryChanged;
+  final VoidCallback onClear;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -196,20 +203,22 @@ class _ParticipantHeroState extends ConsumerState<_ParticipantHero> {
         Row(
           children: [
             Expanded(
-              child: Text(
-                ref
-                    .watch(currentUserProvider)
-                    .when(
-                      loading: () => 'مرحباً',
-                      error: (_, __) => 'مرحباً',
-                      data: (user) =>
-                          user == null ? 'مرحباً' : 'مرحباً، ${user.name}',
-                    ),
-                textAlign: TextAlign.right,
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 26,
-                  fontWeight: FontWeight.w800,
+              child: Consumer(
+                builder: (context, ref, _) => Text(
+                  ref
+                      .watch(currentUserProvider)
+                      .when(
+                        loading: () => 'مرحباً',
+                        error: (_, __) => 'مرحباً',
+                        data: (user) =>
+                            user == null ? 'مرحباً' : 'مرحباً، ${user.name}',
+                      ),
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 26,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
             ),
@@ -237,26 +246,24 @@ class _ParticipantHeroState extends ConsumerState<_ParticipantHero> {
         const SizedBox(height: 18),
         TextField(
           controller: controller,
-          onChanged: (value) {
-            final state = context.findAncestorStateOfType<_HomeContentState>();
-            state?.setState(() => state.query = value);
-          },
+          textDirection: TextDirection.rtl,
+          onChanged: onQueryChanged,
           style: const TextStyle(color: AppColors.brand),
           decoration: InputDecoration(
             hintText: 'ابحث عن فعالية...',
             hintStyle: const TextStyle(color: AppColors.muted),
-            prefixIcon: const Icon(Icons.search, color: AppColors.brand),
-            suffixIcon: controller.text.isEmpty
-                ? null
-                : IconButton(
-                    onPressed: () {
-                      controller.clear();
-                      final state = context
-                          .findAncestorStateOfType<_HomeContentState>();
-                      state?.setState(() => state.query = '');
-                    },
+            suffixIcon: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.search, color: AppColors.brand),
+                if (controller.text.isNotEmpty)
+                  IconButton(
+                    onPressed: onClear,
                     icon: const Icon(Icons.clear),
+                    tooltip: 'مسح البحث',
                   ),
+              ],
+            ),
             filled: true,
             fillColor: Colors.white,
             border: OutlineInputBorder(
@@ -267,6 +274,34 @@ class _ParticipantHeroState extends ConsumerState<_ParticipantHero> {
         ),
       ],
     ),
+  );
+}
+
+class _HomeSectionTitle extends StatelessWidget {
+  const _HomeSectionTitle(this.title);
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Container(
+        width: 34,
+        height: 3,
+        decoration: BoxDecoration(
+          color: AppColors.accent,
+          borderRadius: BorderRadius.circular(3),
+        ),
+      ),
+      const SizedBox(width: 10),
+      Expanded(
+        child: Text(
+          title,
+          textAlign: TextAlign.right,
+          style: Theme.of(context).textTheme.titleLarge
+              ?.copyWith(color: AppColors.brand, fontWeight: FontWeight.w800),
+        ),
+      ),
+    ],
   );
 }
 
@@ -285,7 +320,7 @@ class _HomeEventCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            EventCover(event: event, height: 92),
+            EventCover(event: event, height: 104),
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.all(12),
@@ -296,6 +331,7 @@ class _HomeEventCard extends StatelessWidget {
                       event.title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.right,
                       style: const TextStyle(
                         color: AppColors.brand,
                         fontWeight: FontWeight.w800,
@@ -303,20 +339,19 @@ class _HomeEventCard extends StatelessWidget {
                       ),
                     ),
                     const Spacer(),
-                    Text(
-                      '${event.startsAt.day}/${event.startsAt.month}/${event.startsAt.year}',
-                      style: const TextStyle(color: AppColors.muted),
+                    _EventCardMeta(
+                      icon: Icons.calendar_month_outlined,
+                      text: _shortDate(event.startsAt),
                     ),
-                    Text(
-                      event.location,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: AppColors.muted),
+                    const SizedBox(height: 5),
+                    _EventCardMeta(
+                      icon: Icons.location_on_outlined,
+                      text: event.location,
                     ),
                     const SizedBox(height: 8),
                     FilledButton(
                       onPressed: onTap,
-                      child: const Text('عرض التفاصيل'),
+                      child: const Text('التسجيل'),
                     ),
                   ],
                 ),
@@ -326,6 +361,29 @@ class _HomeEventCard extends StatelessWidget {
         ),
       ),
     ),
+  );
+}
+
+class _EventCardMeta extends StatelessWidget {
+  const _EventCardMeta({required this.icon, required this.text});
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Icon(icon, color: AppColors.accent, size: 17),
+      const SizedBox(width: 6),
+      Expanded(
+        child: Text(
+          text,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.right,
+          style: const TextStyle(color: AppColors.muted, fontSize: 12),
+        ),
+      ),
+    ],
   );
 }
 
@@ -340,14 +398,18 @@ class _ActiveEventCard extends StatelessWidget {
       side: const BorderSide(color: AppColors.accent),
       borderRadius: BorderRadius.circular(18),
     ),
+    clipBehavior: Clip.antiAlias,
     child: InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(18),
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(12),
         child: Row(
           children: [
-            const Icon(Icons.podcasts, color: AppColors.accent, size: 34),
+            SizedBox(
+              width: 92,
+              height: 92,
+              child: EventCover(event: event, height: 92, borderRadius: 14),
+            ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -355,19 +417,41 @@ class _ActiveEventCard extends StatelessWidget {
                 children: [
                   Text(
                     event.title,
-                    style: const TextStyle(fontWeight: FontWeight.bold),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.right,
+                    style: const TextStyle(
+                      color: AppColors.brand,
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
+                  const SizedBox(height: 4),
                   Text(
                     event.location,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.right,
                     style: const TextStyle(color: AppColors.muted),
                   ),
-                  const Text(
-                    'بدأت الفعالية الآن',
-                    style: TextStyle(color: AppColors.accent),
+                  const SizedBox(height: 6),
+                  const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.podcasts, color: AppColors.accent, size: 18),
+                      SizedBox(width: 5),
+                      Text(
+                        'بدأت الآن',
+                        style: TextStyle(
+                          color: AppColors.accent,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
             ),
+            const SizedBox(width: 8),
             const Icon(Icons.chevron_left, color: AppColors.brand),
           ],
         ),
@@ -501,6 +585,11 @@ class _ProfileContent extends ConsumerWidget {
           );
         },
       );
+}
+
+String _shortDate(DateTime value) {
+  final local = value.toLocal();
+  return '${local.day}/${local.month}/${local.year}';
 }
 
 extension<T> on Iterable<T> {
