@@ -26,6 +26,28 @@ void main() {
     expect(await repository.findByEmail('missing@example.test'), isNull);
   });
 
+  test('يحدّث ملف المستخدم المحلي عند وصول بيانات الحساب الأحدث', () async {
+    final database = await openTestDatabase();
+    await database.insert('users', userValues(id: 'user-1'));
+    final repository = AuthRepositoryImpl(database);
+
+    await repository.saveUser(
+      User(
+        id: 'user-1',
+        name: 'الاسم السحابي الأحدث',
+        email: 'user-1@example.test',
+        phone: '+967700000000',
+        role: 'organizer',
+        createdAt: DateTime.utc(2026, 1, 1),
+      ),
+    );
+
+    final stored = await repository.findByEmail('user-1@example.test');
+    expect(stored?.name, 'الاسم السحابي الأحدث');
+    expect(stored?.role, 'organizer');
+    expect(stored?.phone, '+967700000000');
+  });
+
   test('يحفظ الحساب وبيانات اعتماد مشتقة في معاملة واحدة', () async {
     final database = await openTestDatabase();
     final repository = AuthRepositoryImpl(database);

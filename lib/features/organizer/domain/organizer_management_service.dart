@@ -1,5 +1,9 @@
+import 'package:sqflite/sqflite.dart';
+
 import '../../../core/database/database_constants.dart';
 import '../../../core/database/local_database.dart';
+import '../../../core/sync/sync_operation.dart';
+import '../../../core/sync/sync_queue_repository.dart';
 import '../../auth/domain/entities/user.dart';
 import '../../events/data/models/event_model.dart';
 import '../../events/domain/entities/event.dart';
@@ -67,9 +71,11 @@ final class OrganizerAttendanceRecord {
 
 /// حالات الاستخدام المحلية التي تسمح للمنظم بإدارة محتواه فقط.
 final class OrganizerManagementService {
-  const OrganizerManagementService(this.database);
+  OrganizerManagementService(this.database)
+    : _syncQueue = SyncQueueRepository(database);
 
   final LocalDatabase database;
+  final SyncQueueRepository _syncQueue;
 
   Future<List<Event>> listEvents(User actor) async {
     _requireOrganizer(actor);
@@ -88,10 +94,20 @@ final class OrganizerManagementService {
     if (event.organizerId != actor.id) {
       throw const OrganizerCrudFailure('لا يمكنك إنشاء فعالية باسم منظم آخر.');
     }
-    await database.insert(
-      DatabaseConstants.events,
-      EventModel.fromEntity(event).toMap(),
-    );
+    await database.transaction((tx) async {
+      await tx.insert(
+        DatabaseConstants.events,
+        EventModel.fromEntity(event).toMap(),
+      );
+      await _enqueue(
+        tx,
+        actor,
+        entityType: 'event',
+        entityId: event.id,
+        operation: SyncOperationType.create,
+        payload: EventModel.fromEntity(event).toMap(),
+      );
+    });
     return event;
   }
 
@@ -104,14 +120,24 @@ final class OrganizerManagementService {
         'لا يمكنك نقل ملكية الفعالية إلى منظم آخر.',
       );
     }
-    final changed = await database.update(
-      DatabaseConstants.events,
-      EventModel.fromEntity(event).toMap(),
-      where: 'id = ? AND organizer_id = ?',
-      whereArgs: [event.id, actor.id],
-    );
-    if (changed == 0)
-      throw const OrganizerCrudFailure('لم يتم تعديل الفعالية.');
+    await database.transaction((tx) async {
+      final changed = await tx.update(
+        DatabaseConstants.events,
+        EventModel.fromEntity(event).toMap(),
+        where: 'id = ? AND organizer_id = ?',
+        whereArgs: [event.id, actor.id],
+      );
+      if (changed == 0)
+        throw const OrganizerCrudFailure('لم يتم تعديل الفعالية.');
+      await _enqueue(
+        tx,
+        actor,
+        entityType: 'event',
+        entityId: event.id,
+        operation: SyncOperationType.update,
+        payload: EventModel.fromEntity(event).toMap(),
+      );
+    });
     return event;
   }
 
@@ -120,12 +146,45 @@ final class OrganizerManagementService {
     required String eventId,
   }) async {
     _requireOrganizer(actor);
-    await _requireOwnedEvent(actor, eventId);
-    await database.delete(
-      DatabaseConstants.events,
-      where: 'id = ? AND organizer_id = ?',
-      whereArgs: [eventId, actor.id],
-    );
+    final event = await _requireOwnedEvent(actor, eventId);
+    await database.transaction((tx) async {
+      for (final (table, type) in <(String, String)>[
+        (DatabaseConstants.sessions, 'session'),
+        (DatabaseConstants.rooms, 'room'),
+        (DatabaseConstants.speakers, 'speaker'),
+      ]) {
+        final children = await tx.query(
+          table,
+          where: 'event_id = ?',
+          whereArgs: [eventId],
+        );
+        for (final child in children) {
+          await _enqueue(
+            tx,
+            actor,
+            entityType: type,
+            entityId: child['id']! as String,
+            operation: SyncOperationType.delete,
+            payload: {...child, 'organizer_id': actor.id},
+          );
+        }
+      }
+      final changed = await tx.delete(
+        DatabaseConstants.events,
+        where: 'id = ? AND organizer_id = ?',
+        whereArgs: [eventId, actor.id],
+      );
+      if (changed == 0)
+        throw const OrganizerCrudFailure('لم يتم حذف الفعالية.');
+      await _enqueue(
+        tx,
+        actor,
+        entityType: 'event',
+        entityId: eventId,
+        operation: SyncOperationType.delete,
+        payload: EventModel.fromEntity(event).toMap(),
+      );
+    });
   }
 
   Future<List<Session>> listSessions({
@@ -150,10 +209,23 @@ final class OrganizerManagementService {
     _requireOrganizer(actor);
     final event = await _requireOwnedEvent(actor, session.eventId);
     await _validateSession(session, event);
-    await database.insert(
-      DatabaseConstants.sessions,
-      SessionModel.fromEntity(session).toMap(),
-    );
+    await database.transaction((tx) async {
+      await tx.insert(
+        DatabaseConstants.sessions,
+        SessionModel.fromEntity(session).toMap(),
+      );
+      await _enqueue(
+        tx,
+        actor,
+        entityType: 'session',
+        entityId: session.id,
+        operation: SyncOperationType.create,
+        payload: {
+          ...SessionModel.fromEntity(session).toMap(),
+          'organizer_id': actor.id,
+        },
+      );
+    });
     return session;
   }
 
@@ -171,13 +243,27 @@ final class OrganizerManagementService {
     if (existing == null || existing['event_id'] != session.eventId) {
       throw const OrganizerCrudFailure('الجلسة غير موجودة ضمن فعاليتك.');
     }
-    final changed = await database.update(
-      DatabaseConstants.sessions,
-      SessionModel.fromEntity(session).toMap(),
-      where: 'id = ? AND event_id = ?',
-      whereArgs: [session.id, session.eventId],
-    );
-    if (changed == 0) throw const OrganizerCrudFailure('لم يتم تعديل الجلسة.');
+    await database.transaction((tx) async {
+      final changed = await tx.update(
+        DatabaseConstants.sessions,
+        SessionModel.fromEntity(session).toMap(),
+        where: 'id = ? AND event_id = ?',
+        whereArgs: [session.id, session.eventId],
+      );
+      if (changed == 0)
+        throw const OrganizerCrudFailure('لم يتم تعديل الجلسة.');
+      await _enqueue(
+        tx,
+        actor,
+        entityType: 'session',
+        entityId: session.id,
+        operation: SyncOperationType.update,
+        payload: {
+          ...SessionModel.fromEntity(session).toMap(),
+          'organizer_id': actor.id,
+        },
+      );
+    });
     return session;
   }
 
@@ -192,11 +278,22 @@ final class OrganizerManagementService {
     );
     if (session == null) throw const OrganizerCrudFailure('الجلسة غير موجودة.');
     await _requireOwnedEvent(actor, session['event_id']! as String);
-    await database.delete(
-      DatabaseConstants.sessions,
-      where: 'id = ? AND event_id = ?',
-      whereArgs: [sessionId, session['event_id']],
-    );
+    await database.transaction((tx) async {
+      final changed = await tx.delete(
+        DatabaseConstants.sessions,
+        where: 'id = ? AND event_id = ?',
+        whereArgs: [sessionId, session['event_id']],
+      );
+      if (changed == 0) throw const OrganizerCrudFailure('لم يتم حذف الجلسة.');
+      await _enqueue(
+        tx,
+        actor,
+        entityType: 'session',
+        entityId: sessionId,
+        operation: SyncOperationType.delete,
+        payload: {...session, 'organizer_id': actor.id},
+      );
+    });
   }
 
   Future<List<Room>> listRooms({
@@ -218,10 +315,23 @@ final class OrganizerManagementService {
     _requireOrganizer(actor);
     await _requireOwnedEvent(actor, room.eventId);
     _validateRoom(room);
-    await database.insert(
-      DatabaseConstants.rooms,
-      RoomModel.fromEntity(room).toMap(),
-    );
+    await database.transaction((tx) async {
+      await tx.insert(
+        DatabaseConstants.rooms,
+        RoomModel.fromEntity(room).toMap(),
+      );
+      await _enqueue(
+        tx,
+        actor,
+        entityType: 'room',
+        entityId: room.id,
+        operation: SyncOperationType.create,
+        payload: {
+          ...RoomModel.fromEntity(room).toMap(),
+          'organizer_id': actor.id,
+        },
+      );
+    });
     return room;
   }
 
@@ -229,14 +339,27 @@ final class OrganizerManagementService {
     _requireOrganizer(actor);
     await _requireOwnedEvent(actor, room.eventId);
     _validateRoom(room);
-    final changed = await database.update(
-      DatabaseConstants.rooms,
-      RoomModel.fromEntity(room).toMap(),
-      where: 'id = ? AND event_id = ?',
-      whereArgs: [room.id, room.eventId],
-    );
-    if (changed == 0)
-      throw const OrganizerCrudFailure('القاعة غير موجودة ضمن فعاليتك.');
+    await database.transaction((tx) async {
+      final changed = await tx.update(
+        DatabaseConstants.rooms,
+        RoomModel.fromEntity(room).toMap(),
+        where: 'id = ? AND event_id = ?',
+        whereArgs: [room.id, room.eventId],
+      );
+      if (changed == 0)
+        throw const OrganizerCrudFailure('القاعة غير موجودة ضمن فعاليتك.');
+      await _enqueue(
+        tx,
+        actor,
+        entityType: 'room',
+        entityId: room.id,
+        operation: SyncOperationType.update,
+        payload: {
+          ...RoomModel.fromEntity(room).toMap(),
+          'organizer_id': actor.id,
+        },
+      );
+    });
     return room;
   }
 
@@ -245,11 +368,21 @@ final class OrganizerManagementService {
     final row = await database.findById(DatabaseConstants.rooms, roomId);
     if (row == null) throw const OrganizerCrudFailure('القاعة غير موجودة.');
     await _requireOwnedEvent(actor, row['event_id']! as String);
-    await database.delete(
-      DatabaseConstants.rooms,
-      where: 'id = ?',
-      whereArgs: [roomId],
-    );
+    await database.transaction((tx) async {
+      await tx.delete(
+        DatabaseConstants.rooms,
+        where: 'id = ?',
+        whereArgs: [roomId],
+      );
+      await _enqueue(
+        tx,
+        actor,
+        entityType: 'room',
+        entityId: roomId,
+        operation: SyncOperationType.delete,
+        payload: {...row, 'organizer_id': actor.id},
+      );
+    });
   }
 
   Future<List<Speaker>> listSpeakers({
@@ -274,10 +407,23 @@ final class OrganizerManagementService {
     _requireOrganizer(actor);
     await _requireOwnedEvent(actor, speaker.eventId);
     _validateSpeaker(speaker);
-    await database.insert(
-      DatabaseConstants.speakers,
-      SpeakerModel.fromEntity(speaker).toMap(),
-    );
+    await database.transaction((tx) async {
+      await tx.insert(
+        DatabaseConstants.speakers,
+        SpeakerModel.fromEntity(speaker).toMap(),
+      );
+      await _enqueue(
+        tx,
+        actor,
+        entityType: 'speaker',
+        entityId: speaker.id,
+        operation: SyncOperationType.create,
+        payload: {
+          ...SpeakerModel.fromEntity(speaker).toMap(),
+          'organizer_id': actor.id,
+        },
+      );
+    });
     return speaker;
   }
 
@@ -288,14 +434,27 @@ final class OrganizerManagementService {
     _requireOrganizer(actor);
     await _requireOwnedEvent(actor, speaker.eventId);
     _validateSpeaker(speaker);
-    final changed = await database.update(
-      DatabaseConstants.speakers,
-      SpeakerModel.fromEntity(speaker).toMap(),
-      where: 'id = ? AND event_id = ?',
-      whereArgs: [speaker.id, speaker.eventId],
-    );
-    if (changed == 0)
-      throw const OrganizerCrudFailure('المتحدث غير موجود ضمن فعاليتك.');
+    await database.transaction((tx) async {
+      final changed = await tx.update(
+        DatabaseConstants.speakers,
+        SpeakerModel.fromEntity(speaker).toMap(),
+        where: 'id = ? AND event_id = ?',
+        whereArgs: [speaker.id, speaker.eventId],
+      );
+      if (changed == 0)
+        throw const OrganizerCrudFailure('المتحدث غير موجود ضمن فعاليتك.');
+      await _enqueue(
+        tx,
+        actor,
+        entityType: 'speaker',
+        entityId: speaker.id,
+        operation: SyncOperationType.update,
+        payload: {
+          ...SpeakerModel.fromEntity(speaker).toMap(),
+          'organizer_id': actor.id,
+        },
+      );
+    });
     return speaker;
   }
 
@@ -307,11 +466,21 @@ final class OrganizerManagementService {
     final row = await database.findById(DatabaseConstants.speakers, speakerId);
     if (row == null) throw const OrganizerCrudFailure('المتحدث غير موجود.');
     await _requireOwnedEvent(actor, row['event_id']! as String);
-    await database.delete(
-      DatabaseConstants.speakers,
-      where: 'id = ?',
-      whereArgs: [speakerId],
-    );
+    await database.transaction((tx) async {
+      await tx.delete(
+        DatabaseConstants.speakers,
+        where: 'id = ?',
+        whereArgs: [speakerId],
+      );
+      await _enqueue(
+        tx,
+        actor,
+        entityType: 'speaker',
+        entityId: speakerId,
+        operation: SyncOperationType.delete,
+        payload: {...row, 'organizer_id': actor.id},
+      );
+    });
   }
 
   Future<List<OrganizerAttendee>> listAttendees({
@@ -429,6 +598,22 @@ final class OrganizerManagementService {
     return records;
   }
 
+  Future<void> _enqueue(
+    Transaction tx,
+    User actor, {
+    required String entityType,
+    required String entityId,
+    required SyncOperationType operation,
+    required Map<String, Object?> payload,
+  }) => _syncQueue.enqueueInTransaction(
+    tx,
+    ownerUid: actor.id,
+    entityType: entityType,
+    entityId: entityId,
+    operation: operation,
+    payload: payload,
+  );
+
   void _requireOrganizer(User actor) {
     if (actor.role != 'organizer') {
       throw const OrganizerCrudFailure('هذه العملية متاحة للمنظم فقط.');
@@ -457,6 +642,22 @@ final class OrganizerManagementService {
     }
     if (event.capacity <= 0) {
       throw const OrganizerCrudFailure('السعة يجب أن تكون أكبر من صفر.');
+    }
+    if (event.roomCount <= 0) {
+      throw const OrganizerCrudFailure('عدد القاعات يجب أن يكون أكبر من صفر.');
+    }
+    if (event.eventType.trim().isEmpty) {
+      throw const OrganizerCrudFailure('نوع الفعالية مطلوب.');
+    }
+    const eventTypes = {
+      'conference',
+      'workshop',
+      'exhibition',
+      'meetup',
+      'training',
+    };
+    if (!eventTypes.contains(event.eventType)) {
+      throw const OrganizerCrudFailure('نوع الفعالية غير صالح.');
     }
     if (!event.endsAt.isAfter(event.startsAt)) {
       throw const OrganizerCrudFailure('يجب أن يكون وقت النهاية بعد البداية.');

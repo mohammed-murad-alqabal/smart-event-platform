@@ -7,7 +7,11 @@ import '../core/notifications/notification_plan.dart';
 import '../core/notifications/notification_preferences.dart';
 import '../core/notifications/push_notification_service.dart';
 import '../core/security/secure_session.dart';
+import '../core/sync/cloud_sync_preferences.dart';
+import '../core/sync/firestore_sync_adapter.dart';
+import '../core/sync/remote_sync_record.dart';
 import '../core/sync/sync_manager.dart';
+import '../core/sync/sync_operation.dart';
 import '../features/admin/domain/admin_management_service.dart';
 import '../features/auth/domain/entities/user.dart';
 import '../features/auth/data/repositories/firebase_auth_repository.dart';
@@ -35,6 +39,45 @@ final firebaseAuthProvider = Provider<firebase_auth.FirebaseAuth>(
 final firestoreProvider = Provider<FirebaseFirestore>(
   (ref) => FirebaseFirestore.instance,
 );
+
+final cloudSyncPreferencesProvider = Provider<CloudSyncPreferences>(
+  (ref) => const CloudSyncPreferences(),
+);
+
+final cloudSyncEnabledProvider = FutureProvider.family<bool, String>(
+  (ref, uid) => ref.watch(cloudSyncPreferencesProvider).readEnabled(uid),
+);
+
+final firestoreSyncAdapterProvider = Provider<RemoteSyncAdapter>((ref) {
+  // Defer Firebase plugin access until the user explicitly starts a sync.
+  return _LazyFirestoreSyncAdapter(
+    () => FirestoreRemoteSyncAdapter(
+      auth: ref.read(firebaseAuthProvider),
+      firestore: ref.read(firestoreProvider),
+    ),
+  );
+});
+
+final class _LazyFirestoreSyncAdapter
+    implements RemoteSyncAdapter, RemotePullAdapter {
+  const _LazyFirestoreSyncAdapter(this._create);
+
+  final FirestoreRemoteSyncAdapter Function() _create;
+
+  @override
+  Future<void> push(SyncOperation operation) => _create().push(operation);
+
+  @override
+  Future<RemoteSyncPage> pullPage({
+    required String ownerUid,
+    String? afterDocumentId,
+    int limit = 100,
+  }) => _create().pullPage(
+    ownerUid: ownerUid,
+    afterDocumentId: afterDocumentId,
+    limit: limit,
+  );
+}
 
 final cloudAuthRepositoryProvider = Provider<CloudAuthRepository>((ref) {
   return FirebaseAuthRepository(
@@ -139,8 +182,24 @@ final pushNotificationsEnabledProvider =
     );
 
 final localAppDataProvider = FutureProvider<LocalAppData>((ref) async {
-  final data = await LocalAppData.open();
-  ref.onDispose(() => data.database.close());
+  // Watch auth state so an account switch recreates the repository against a
+  // different SQLite file. Prefer FirebaseAuth.currentUser during the brief
+  // interval before the StreamProvider emits its new value.
+  final authState = await ref.watch(cloudAuthStateProvider.future);
+  final localSessionUid = await ref.read(secureSessionProvider).readUserId();
+  final scopeUid =
+      ref.read(firebaseAuthProvider).currentUser?.uid ??
+      authState?.id ??
+      localSessionUid;
+  final isGuest = scopeUid?.startsWith('guest-') == true;
+  final data = await LocalAppData.open(
+    scopeUid: scopeUid,
+    seedDemo: isGuest,
+    remoteAdapter: ref.watch(firestoreSyncAdapterProvider),
+  );
+  ref.onDispose(() {
+    data.database.close();
+  });
   return data;
 });
 
@@ -148,8 +207,6 @@ final currentUserProvider = FutureProvider<User?>((ref) async {
   final cloudUser = await ref.watch(cloudAuthStateProvider.future);
   final data = await ref.watch(localAppDataProvider.future);
   if (cloudUser != null) {
-    final localUser = await data.findUserById(cloudUser.id);
-    if (localUser != null) return cloudUser;
     final emailConflict = await data.findUserByEmail(
       cloudUser.email.trim().toLowerCase(),
     );
@@ -177,7 +234,16 @@ class AuthController extends AsyncNotifier<User?> {
       final user = await ref
           .read(cloudAuthRepositoryProvider)
           .signIn(email: email, password: password);
-      await _cacheCloudUser(user);
+      try {
+        await _cacheCloudUser(user);
+      } catch (_) {
+        try {
+          await ref.read(cloudAuthRepositoryProvider).signOut();
+        } catch (_) {}
+        ref.invalidate(cloudAuthStateProvider);
+        ref.invalidate(currentUserProvider);
+        rethrow;
+      }
       await ref.read(secureSessionProvider).clear();
       ref.invalidate(cloudAuthStateProvider);
       ref.invalidate(currentUserProvider);
@@ -210,7 +276,16 @@ class AuthController extends AsyncNotifier<User?> {
             password: password,
             requestedRole: role.storageValue,
           );
-      await _cacheCloudUser(user);
+      try {
+        await _cacheCloudUser(user);
+      } catch (_) {
+        try {
+          await ref.read(cloudAuthRepositoryProvider).signOut();
+        } catch (_) {}
+        ref.invalidate(cloudAuthStateProvider);
+        ref.invalidate(currentUserProvider);
+        rethrow;
+      }
       await ref.read(secureSessionProvider).clear();
       ref.invalidate(cloudAuthStateProvider);
       ref.invalidate(currentUserProvider);
@@ -238,10 +313,11 @@ class AuthController extends AsyncNotifier<User?> {
         role: AppRole.participant.storageValue,
         createdAt: now,
       );
-      final data = await ref.read(localAppDataProvider.future);
-      await data.auth.saveUser(user);
       await ref.read(secureSessionProvider).saveUserId(user.id);
       ref.invalidate(cloudAuthStateProvider);
+      ref.invalidate(localAppDataProvider);
+      final data = await ref.read(localAppDataProvider.future);
+      await data.auth.saveUser(user);
       ref.invalidate(currentUserProvider);
       return user;
     });
@@ -255,13 +331,16 @@ class AuthController extends AsyncNotifier<User?> {
     await ref.read(cloudAuthRepositoryProvider).signOut();
     await ref.read(secureSessionProvider).clear();
     ref.invalidate(cloudAuthStateProvider);
+    ref.invalidate(localAppDataProvider);
     ref.invalidate(currentUserProvider);
     state = const AsyncData(null);
   }
 
   Future<void> _cacheCloudUser(User user) async {
+    // Re-evaluate the scope after FirebaseAuth has switched identities. This
+    // prevents caching a cloud profile in a guest or previous account DB.
+    ref.invalidate(localAppDataProvider);
     final data = await ref.read(localAppDataProvider.future);
-    if (await data.findUserById(user.id) != null) return;
     final emailConflict = await data.findUserByEmail(
       user.email.trim().toLowerCase(),
     );
@@ -639,22 +718,34 @@ final savedSessionControllerProvider =
     );
 
 final syncSnapshotProvider = FutureProvider<SyncSnapshot>((ref) async {
+  final user = await ref.watch(currentUserProvider.future);
   final data = await ref.watch(localAppDataProvider.future);
-  return data.syncManager.snapshot();
+  return data.syncManager.snapshot(ownerUid: user?.id);
 });
 
 class SyncController extends AsyncNotifier<SyncSnapshot> {
   @override
   Future<SyncSnapshot> build() async {
+    final user = await ref.watch(currentUserProvider.future);
     final data = await ref.watch(localAppDataProvider.future);
-    return data.syncManager.snapshot();
+    return data.syncManager.snapshot(ownerUid: user?.id);
   }
 
   Future<void> synchronize() async {
     state = const AsyncLoading();
     state = await AsyncValue.guard(() async {
+      final user = await requireCurrentUser(ref);
+      if (user.id.startsWith('guest-')) {
+        throw StateError('المزامنة السحابية تتطلب حساب Firebase مسجلاً.');
+      }
+      final enabled = await ref
+          .read(cloudSyncPreferencesProvider)
+          .readEnabled(user.id);
+      if (!enabled) {
+        throw StateError('فعّل موافقة المزامنة السحابية من الإعدادات أولاً.');
+      }
       final data = await ref.read(localAppDataProvider.future);
-      final snapshot = await data.syncManager.synchronize();
+      final snapshot = await data.syncManager.synchronize(ownerUid: user.id);
       ref.invalidate(syncSnapshotProvider);
       return snapshot;
     });

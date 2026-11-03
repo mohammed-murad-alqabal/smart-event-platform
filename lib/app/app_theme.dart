@@ -24,6 +24,7 @@ abstract final class AppTheme {
       colorScheme: scheme,
       scaffoldBackgroundColor: AppColors.surface,
       fontFamily: 'NotoSansArabic',
+      fontFamilyFallback: const ['Roboto'],
       appBarTheme: const AppBarTheme(
         backgroundColor: AppColors.brand,
         foregroundColor: Colors.white,
@@ -57,7 +58,9 @@ abstract final class AppTheme {
           backgroundColor: AppColors.accent,
           foregroundColor: Colors.white,
           minimumSize: const Size.fromHeight(52),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
         ),
       ),
     );

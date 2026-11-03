@@ -1,15 +1,27 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../../../../app/app_providers.dart';
 import '../../../../app/app_theme.dart';
+import '../../../../app/router/app_routes.dart';
+import '../../../../shared/widgets/design_system.dart';
+import '../../../../shared/widgets/state_views.dart';
 import '../../../../shared/widgets/ui_components.dart';
 import '../../domain/organizer_management_service.dart';
 
 class OrganizerAttendeesPage extends ConsumerStatefulWidget {
-  const OrganizerAttendeesPage({super.key, this.initialEventId});
+  const OrganizerAttendeesPage({
+    super.key,
+    this.initialEventId,
+    this.embedded = false,
+  });
 
   final String? initialEventId;
+  final bool embedded;
 
   @override
   ConsumerState<OrganizerAttendeesPage> createState() =>
@@ -26,108 +38,188 @@ class _OrganizerAttendeesPageState
   void initState() {
     super.initState();
     selectedEventId = widget.initialEventId;
-    searchController.addListener(() => setState(() {}));
+    searchController.addListener(_onSearchChanged);
   }
 
   @override
   void dispose() {
+    searchController.removeListener(_onSearchChanged);
     searchController.dispose();
     super.dispose();
   }
 
+  void _onSearchChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('إدارة المشاركين')),
-    body: ref
-        .watch(organizerEventsProvider)
-        .when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (error, _) => EmptyStateView(
-            title: 'تعذر تحميل فعالياتك',
-            message: _message(error),
-            icon: Icons.error_outline,
+  Widget build(BuildContext context) {
+    final content = Directionality(
+      textDirection: TextDirection.rtl,
+      child: _content(),
+    );
+    if (widget.embedded) return content;
+
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        body: SafeArea(
+          child: Column(
+            children: [
+              const DesignHeader(title: 'المشاركون', organizer: true),
+              const OfflineBanner(),
+              Expanded(child: content),
+            ],
           ),
-          data: (events) {
-            final validSelection =
-                events.any((event) => event.id == selectedEventId)
-                ? selectedEventId
-                : null;
-            if (validSelection != selectedEventId) {
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted) setState(() => selectedEventId = validSelection);
-              });
-            }
-            return Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                  child: DropdownButtonFormField<String?>(
-                    initialValue: validSelection,
-                    decoration: const InputDecoration(labelText: 'الفعالية'),
-                    items: [
-                      const DropdownMenuItem<String?>(
-                        value: null,
-                        child: Text('كل فعالياتي'),
-                      ),
-                      ...events.map(
-                        (event) => DropdownMenuItem<String?>(
-                          value: event.id,
-                          child: Text(event.title),
+        ),
+        bottomNavigationBar: DesignBottomNav(
+          selectedIndex: 2,
+          organizer: true,
+          onTap: _navigateFromBottomNav,
+        ),
+      ),
+    );
+  }
+
+  Widget _content() => ref
+      .watch(organizerEventsProvider)
+      .when(
+        loading: () => const LoadingView(),
+        error: (error, _) => ErrorView(
+          message: _message(error),
+          onRetry: () => ref.invalidate(organizerEventsProvider),
+        ),
+        data: (events) {
+          final validSelection =
+              events.any((event) => event.id == selectedEventId)
+              ? selectedEventId
+              : null;
+          if (validSelection != selectedEventId) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) setState(() => selectedEventId = validSelection);
+            });
+          }
+          if (events.isEmpty) {
+            return const EmptyStateView(
+              title: 'لا توجد فعاليات',
+              message: 'أضف فعالية من لوحة المنظم لتظهر تسجيلات المشاركين هنا.',
+              icon: Icons.event_busy_outlined,
+            );
+          }
+
+          final attendeesAsync = ref.watch(
+            organizerAttendeesProvider(validSelection),
+          );
+          return Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<String?>(
+                        initialValue: validSelection,
+                        decoration: const InputDecoration(
+                          labelText: 'الفعالية',
+                          prefixIcon: Icon(Icons.event_outlined),
                         ),
+                        items: [
+                          const DropdownMenuItem<String?>(
+                            value: null,
+                            child: Text('كل فعالياتي'),
+                          ),
+                          ...events.map(
+                            (event) => DropdownMenuItem<String?>(
+                              value: event.id,
+                              child: Text(
+                                event.title,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                        ],
+                        onChanged: (value) =>
+                            setState(() => selectedEventId = value),
                       ),
-                    ],
-                    onChanged: (value) =>
-                        setState(() => selectedEventId = value),
+                    ),
+                    IconButton(
+                      tooltip: 'تحديث المشاركين',
+                      onPressed: () => ref.invalidate(
+                        organizerAttendeesProvider(validSelection),
+                      ),
+                      icon: const Icon(Icons.refresh),
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                child: TextField(
+                  controller: searchController,
+                  textInputAction: TextInputAction.search,
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search),
+                    hintText: 'ابحث عن مشارك...',
+                    suffixIcon: Icon(Icons.manage_search),
                   ),
                 ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(value: 'all', label: Text('الكل')),
+                    ButtonSegment(value: 'attended', label: Text('حضر')),
+                    ButtonSegment(value: 'pending', label: Text('لم يحضر')),
+                  ],
+                  selected: {filter},
+                  onSelectionChanged: (value) =>
+                      setState(() => filter = value.first),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Expanded(
+                child: attendeesAsync.when(
+                  loading: () => const LoadingView(
+                    message: 'جاري قراءة المشاركين من SQLite...',
                   ),
-                  child: TextField(
-                    controller: searchController,
-                    decoration: const InputDecoration(
-                      prefixIcon: Icon(Icons.search),
-                      labelText: 'بحث بالاسم أو البريد',
-                      suffixIcon: Icon(Icons.manage_search),
+                  error: (error, _) => ErrorView(
+                    message: _message(error),
+                    onRetry: () => ref.invalidate(
+                      organizerAttendeesProvider(validSelection),
                     ),
                   ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: SegmentedButton<String>(
-                    segments: const [
-                      ButtonSegment(value: 'all', label: Text('الكل')),
-                      ButtonSegment(value: 'attended', label: Text('حضر')),
-                      ButtonSegment(value: 'pending', label: Text('لم يحضر')),
-                    ],
-                    selected: {filter},
-                    onSelectionChanged: (value) =>
-                        setState(() => filter = value.first),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Expanded(
-                  child: ref
-                      .watch(organizerAttendeesProvider(validSelection))
-                      .when(
-                        loading: () =>
-                            const Center(child: CircularProgressIndicator()),
-                        error: (error, _) => EmptyStateView(
-                          title: 'تعذر تحميل المشاركين',
-                          message: _message(error),
-                          icon: Icons.error_outline,
+                  data: (attendees) {
+                    final filtered = _filtered(attendees);
+                    return Column(
+                      children: [
+                        _AttendeeSummary(attendees: filtered),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                          child: Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: OutlinedButton.icon(
+                              onPressed: filtered.isEmpty
+                                  ? null
+                                  : () => _exportCsv(filtered),
+                              icon: const Icon(Icons.download_outlined),
+                              label: const Text('تصدير CSV المحلي'),
+                            ),
+                          ),
                         ),
-                        data: (attendees) =>
-                            _AttendeeList(attendees: _filtered(attendees)),
-                      ),
+                        Expanded(child: _AttendeeList(attendees: filtered)),
+                      ],
+                    );
+                  },
                 ),
-              ],
-            );
-          },
-        ),
-  );
+              ),
+            ],
+          );
+        },
+      );
 
   List<OrganizerAttendee> _filtered(List<OrganizerAttendee> attendees) {
     final query = searchController.text.trim().toLowerCase();
@@ -144,8 +236,143 @@ class _OrganizerAttendeesPageState
     }).toList();
   }
 
+  Future<void> _exportCsv(List<OrganizerAttendee> attendees) async {
+    try {
+      final base = await getApplicationDocumentsDirectory();
+      final directory = Directory('${base.path}/reports');
+      await directory.create(recursive: true);
+      final timestamp = DateTime.now().toUtc().millisecondsSinceEpoch;
+      final eventPart = selectedEventId == null
+          ? 'all'
+          : _safe(selectedEventId!);
+      final file = File(
+        '${directory.path}/organizer_attendees_${eventPart}_$timestamp.csv',
+      );
+      final rows = <List<String>>[
+        [
+          'name',
+          'email',
+          'event',
+          'registered_at',
+          'ticket_status',
+          'attended_sessions',
+        ],
+        ...attendees.map(
+          (attendee) => [
+            attendee.name,
+            attendee.email,
+            attendee.eventTitle,
+            attendee.registeredAt.toIso8601String(),
+            attendee.ticketStatus ?? 'missing',
+            '${attendee.attendedSessions}',
+          ],
+        ),
+      ];
+      await file.writeAsString(
+        rows.map((row) => row.map(_escapeCsv).join(',')).join('\n'),
+        encoding: utf8,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('تم حفظ ملف المشاركين محلياً: ${file.path}')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('تعذر تصدير المشاركين: ${_message(error)}')),
+      );
+    }
+  }
+
+  void _navigateFromBottomNav(int value) {
+    final route = switch (value) {
+      0 => AppRoutes.organizer,
+      1 => AppRoutes.organizer,
+      3 => AppRoutes.exportReports,
+      4 => AppRoutes.settings,
+      _ => null,
+    };
+    if (route != null) Navigator.pushReplacementNamed(context, route);
+  }
+
+  static String _escapeCsv(String value) => '"${value.replaceAll('"', '""')}"';
+  static String _safe(String value) =>
+      value.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
   static String _message(Object error) =>
       error.toString().replaceFirst('Bad state: ', '');
+}
+
+class _AttendeeSummary extends StatelessWidget {
+  const _AttendeeSummary({required this.attendees});
+
+  final List<OrganizerAttendee> attendees;
+
+  @override
+  Widget build(BuildContext context) {
+    final attended = attendees.where((item) => item.hasAttended).length;
+    final pending = attendees.length - attended;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Row(
+        children: [
+          _SummaryCard(
+            label: 'الكل',
+            value: '${attendees.length}',
+            color: AppColors.brand,
+          ),
+          const SizedBox(width: 8),
+          _SummaryCard(
+            label: 'حضر',
+            value: '$attended',
+            color: AppColors.success,
+          ),
+          const SizedBox(width: 8),
+          _SummaryCard(
+            label: 'لم يحضر',
+            value: '$pending',
+            color: AppColors.accent,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SummaryCard extends StatelessWidget {
+  const _SummaryCard({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  final String label;
+  final String value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Expanded(
+    child: DesignCard(
+      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+      child: Column(
+        children: [
+          Text(
+            value,
+            style: TextStyle(
+              color: color,
+              fontSize: 21,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            label,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: AppColors.muted, fontSize: 12),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class _AttendeeList extends StatelessWidget {
@@ -162,19 +389,30 @@ class _AttendeeList extends StatelessWidget {
         icon: Icons.people_outline,
       );
     }
-    return ListView.builder(
+    return ListView.separated(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       itemCount: attendees.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 8),
       itemBuilder: (context, index) {
         final attendee = attendees[index];
         final attended = attendee.hasAttended;
+        final ticket = attendee.ticketStatus ?? 'لا توجد تذكرة';
         return Card(
           child: ListTile(
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 5,
+            ),
             leading: CircleAvatar(
               backgroundColor: attended ? AppColors.success : AppColors.brand,
-              child: Icon(
-                attended ? Icons.check : Icons.person,
-                color: Colors.white,
+              child: Text(
+                attendee.name.trim().isEmpty
+                    ? '?'
+                    : attendee.name.trim().substring(0, 1),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
             ),
             title: Text(
@@ -182,16 +420,13 @@ class _AttendeeList extends StatelessWidget {
               style: const TextStyle(fontWeight: FontWeight.bold),
             ),
             subtitle: Text(
-              '${attendee.email}\n${attendee.eventTitle} • ${attendee.attendedSessions} جلسة حضور',
+              '${attendee.email}\n${attendee.eventTitle}\n$ticket • ${attendee.attendedSessions} جلسة حضور',
             ),
             isThreeLine: true,
-            trailing: Chip(
-              avatar: Icon(
-                attended ? Icons.check_circle : Icons.event_available,
-                size: 16,
-                color: attended ? AppColors.success : AppColors.accent,
-              ),
-              label: Text(attended ? 'حضر' : 'مسجل'),
+            trailing: StatusPill(
+              label: attended ? 'حضر' : 'لم يحضر',
+              color: attended ? AppColors.success : AppColors.muted,
+              icon: attended ? Icons.check_circle : Icons.schedule_outlined,
             ),
           ),
         );

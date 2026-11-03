@@ -57,9 +57,18 @@ class DesignHeader extends StatelessWidget {
           children: [
             Container(width: 34, height: 2, color: AppColors.accent),
             const SizedBox(width: 10),
-            Text(
-              subtitle,
-              style: const TextStyle(color: Colors.white, fontSize: 15),
+            Flexible(
+              child: Text(
+                subtitle,
+                textDirection: TextDirection.ltr,
+                textAlign: TextAlign.center,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 15,
+                  fontFamily: 'Roboto',
+                ),
+              ),
             ),
             const SizedBox(width: 10),
             Container(width: 34, height: 2, color: AppColors.accent),

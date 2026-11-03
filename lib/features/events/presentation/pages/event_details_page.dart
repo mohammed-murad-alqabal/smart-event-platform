@@ -4,11 +4,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/app_providers.dart';
 import '../../../../app/app_theme.dart';
 import '../../../../app/router/app_routes.dart';
+import '../../../../shared/widgets/design_system.dart';
+import '../../../../shared/widgets/event_cover.dart';
+import '../../../../shared/widgets/state_views.dart';
+import '../../../../shared/widgets/ui_components.dart';
 import '../../../program/domain/entities/session.dart';
 import '../../../tickets/data/models/ticket_model.dart';
 import '../../domain/entities/event.dart';
-import '../../../../shared/widgets/ui_components.dart';
-import '../../../../shared/widgets/event_cover.dart';
 
 class EventDetailsPage extends ConsumerWidget {
   const EventDetailsPage({super.key, required this.eventId});
@@ -25,11 +27,10 @@ class EventDetailsPage extends ConsumerWidget {
     return Scaffold(
       body: SafeArea(
         child: eventState.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (_, __) => const EmptyStateView(
-            title: 'تعذر العرض',
-            message: 'حدث خطأ أثناء قراءة الفعالية المحلية.',
-            icon: Icons.error_outline,
+          loading: () => const LoadingView(message: 'جارٍ تحميل الفعالية...'),
+          error: (_, __) => ErrorView(
+            message: 'تعذر قراءة الفعالية المحلية.',
+            onRetry: () => ref.invalidate(eventProvider(eventId)),
           ),
           data: (event) => event == null
               ? const EmptyStateView(
@@ -41,6 +42,8 @@ class EventDetailsPage extends ConsumerWidget {
                   sessionsState: sessionsState,
                   registrationCount: registrationCount,
                   registration: registration,
+                  onRetrySessions: () =>
+                      ref.invalidate(sessionsProvider(eventId)),
                   onRegister: () => ref
                       .read(registrationControllerProvider(eventId).notifier)
                       .register(),
@@ -50,7 +53,21 @@ class EventDetailsPage extends ConsumerWidget {
                 ),
         ),
       ),
+      bottomNavigationBar: DesignBottomNav(
+        selectedIndex: 0,
+        onTap: (index) => _openParticipantDestination(context, index),
+      ),
     );
+  }
+
+  void _openParticipantDestination(BuildContext context, int index) {
+    final route = switch (index) {
+      0 => AppRoutes.home,
+      1 => AppRoutes.recommendations,
+      2 => AppRoutes.contacts,
+      _ => AppRoutes.profile,
+    };
+    Navigator.of(context).pushNamedAndRemoveUntil(route, (_) => false);
   }
 
   Future<void> _cancel(BuildContext context, WidgetRef ref) async {
@@ -92,6 +109,7 @@ class _EventDetailsBody extends StatelessWidget {
     required this.sessionsState,
     required this.registrationCount,
     required this.registration,
+    required this.onRetrySessions,
     required this.onRegister,
     required this.onCancel,
     required this.onRetryRegistration,
@@ -100,6 +118,7 @@ class _EventDetailsBody extends StatelessWidget {
   final AsyncValue<List<Session>> sessionsState;
   final AsyncValue<int> registrationCount;
   final AsyncValue<TicketModel?> registration;
+  final VoidCallback onRetrySessions;
   final VoidCallback onRegister;
   final VoidCallback onCancel;
   final VoidCallback onRetryRegistration;
@@ -110,6 +129,7 @@ class _EventDetailsBody extends StatelessWidget {
       SliverAppBar(
         pinned: true,
         expandedHeight: 220,
+        centerTitle: true,
         backgroundColor: AppColors.brand,
         foregroundColor: Colors.white,
         title: const Text('تفاصيل الفعالية'),
@@ -118,7 +138,18 @@ class _EventDetailsBody extends StatelessWidget {
             fit: StackFit.expand,
             children: [
               EventCover(event: event, height: 220),
-              Container(color: AppColors.brand.withValues(alpha: .32)),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      AppColors.brand.withValues(alpha: .72),
+                      AppColors.brand.withValues(alpha: .05),
+                    ],
+                  ),
+                ),
+              ),
             ],
           ),
         ),
@@ -133,17 +164,26 @@ class _EventDetailsBody extends StatelessWidget {
                 offset: const Offset(0, -28),
                 child: _EventSummaryCard(event: event),
               ),
-              Text(
-                event.description,
-                style: Theme.of(context).textTheme.bodyLarge
-                    ?.copyWith(height: 1.6),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 720),
+                child: Text(
+                  event.description.trim().isEmpty
+                      ? 'لا يوجد وصف إضافي لهذه الفعالية.'
+                      : event.description,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodyLarge
+                      ?.copyWith(height: 1.7, color: AppColors.muted),
+                ),
               ),
               const SizedBox(height: 18),
               _TagRow(event: event),
               const SizedBox(height: 18),
               _CapacityCard(event: event, registrationCount: registrationCount),
               const SizedBox(height: 18),
-              _SessionSummary(sessionsState: sessionsState),
+              _SessionSummary(
+                sessionsState: sessionsState,
+                onRetry: onRetrySessions,
+              ),
               const SizedBox(height: 18),
               OutlinedButton.icon(
                 onPressed: () => Navigator.pushNamed(
@@ -156,18 +196,14 @@ class _EventDetailsBody extends StatelessWidget {
               ),
               const SizedBox(height: 10),
               _RegistrationAction(
+                event: event,
                 registration: registration,
+                registrationCount: registrationCount,
                 onRegister: onRegister,
                 onCancel: onCancel,
                 onRetry: onRetryRegistration,
               ),
-              const SizedBox(height: 8),
-              TextButton.icon(
-                onPressed: () =>
-                    Navigator.pushNamed(context, AppRoutes.myTicket),
-                icon: const Icon(Icons.qr_code_2),
-                label: const Text('فتح تذكرتي'),
-              ),
+              _TicketAction(registration: registration),
             ],
           ),
         ),
@@ -184,7 +220,7 @@ class _EventSummaryCard extends StatelessWidget {
   Widget build(BuildContext context) => Card(
     elevation: 3,
     child: Padding(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.fromLTRB(18, 18, 18, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -194,21 +230,21 @@ class _EventSummaryCard extends StatelessWidget {
             style: Theme.of(context).textTheme.headlineSmall
                 ?.copyWith(color: AppColors.brand, fontWeight: FontWeight.w800),
           ),
-          const SizedBox(height: 14),
-          _InfoTile(
-            icon: Icons.calendar_month,
+          const SizedBox(height: 12),
+          _InfoRow(
+            icon: Icons.calendar_month_outlined,
             title: 'التاريخ',
-            value: _date(event.startsAt),
+            value: _arabicDate(event.startsAt),
           ),
-          _InfoTile(
-            icon: Icons.location_on,
+          _InfoRow(
+            icon: Icons.location_on_outlined,
             title: 'الموقع',
             value: event.location,
           ),
-          _InfoTile(
-            icon: Icons.schedule,
+          _InfoRow(
+            icon: Icons.schedule_outlined,
             title: 'الوقت',
-            value: '${_time(event.startsAt)} - ${_time(event.endsAt)}',
+            value: '${_time(event.startsAt)} – ${_time(event.endsAt)}',
           ),
         ],
       ),
@@ -222,15 +258,17 @@ class _TagRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Wrap(
+    alignment: WrapAlignment.end,
     spacing: 8,
     runSpacing: 8,
     children: [
-      _Tag(label: 'فعالية محلية', icon: Icons.wifi_off),
       _Tag(
-        label: event.status == 'active' ? 'مفتوحة للتسجيل' : event.status,
-        icon: Icons.event_available,
+        label: _eventStatusLabel(event),
+        icon: event.status == 'active'
+            ? Icons.event_available_outlined
+            : Icons.info_outline,
       ),
-      _Tag(label: '${event.capacity} مقعد', icon: Icons.people_outline),
+      _Tag(label: '${event.capacity} مقعداً', icon: Icons.people_outline),
     ],
   );
 }
@@ -278,6 +316,9 @@ class _CapacityCard extends StatelessWidget {
                 0,
                 event.capacity,
               );
+              final progress = event.capacity <= 0
+                  ? 0.0
+                  : registered / event.capacity;
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -300,14 +341,14 @@ class _CapacityCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 10),
                   LinearProgressIndicator(
-                    value: registered / event.capacity,
+                    value: progress,
                     minHeight: 8,
                     color: remaining == 0 ? AppColors.danger : AppColors.accent,
                     backgroundColor: const Color(0xFFE4E7EC),
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    '$registered مسجل • $remaining مقعد متاح',
+                    '${(progress * 100).round()}% مشغولة • $registered مسجل',
                     style: const TextStyle(color: AppColors.muted),
                   ),
                 ],
@@ -321,8 +362,9 @@ class _CapacityCard extends StatelessWidget {
 }
 
 class _SessionSummary extends StatelessWidget {
-  const _SessionSummary({required this.sessionsState});
+  const _SessionSummary({required this.sessionsState, required this.onRetry});
   final AsyncValue<List<Session>> sessionsState;
+  final VoidCallback onRetry;
 
   @override
   Widget build(BuildContext context) => sessionsState.when(
@@ -332,10 +374,15 @@ class _SessionSummary extends StatelessWidget {
         title: Text('جاري قراءة البرنامج...'),
       ),
     ),
-    error: (_, __) => const Card(
+    error: (_, __) => Card(
       child: ListTile(
-        leading: Icon(Icons.info_outline),
-        title: Text('عدد الجلسات غير متاح محلياً'),
+        leading: const Icon(Icons.error_outline, color: AppColors.danger),
+        title: const Text('تعذر قراءة البرنامج محلياً.'),
+        trailing: IconButton(
+          onPressed: onRetry,
+          icon: const Icon(Icons.refresh),
+          tooltip: 'إعادة المحاولة',
+        ),
       ),
     ),
     data: (sessions) => Card(
@@ -360,12 +407,16 @@ class _SessionSummary extends StatelessWidget {
 
 class _RegistrationAction extends StatelessWidget {
   const _RegistrationAction({
+    required this.event,
     required this.registration,
+    required this.registrationCount,
     required this.onRegister,
     required this.onCancel,
     required this.onRetry,
   });
+  final Event event;
   final AsyncValue<TicketModel?> registration;
+  final AsyncValue<int> registrationCount;
   final VoidCallback onRegister;
   final VoidCallback onCancel;
   final VoidCallback onRetry;
@@ -382,6 +433,7 @@ class _RegistrationAction extends StatelessWidget {
         Text(
           error.toString().replaceFirst('Bad state: ', ''),
           style: const TextStyle(color: AppColors.danger),
+          textAlign: TextAlign.center,
         ),
         OutlinedButton.icon(
           onPressed: onRetry,
@@ -390,34 +442,67 @@ class _RegistrationAction extends StatelessWidget {
         ),
       ],
     ),
-    data: (ticket) => ticket == null || ticket.status == 'cancelled'
-        ? ElevatedButton.icon(
-            onPressed: onRegister,
-            icon: const Icon(Icons.how_to_reg),
-            label: Text(
-              ticket == null ? 'التسجيل في الفعالية' : 'إعادة التسجيل',
+    data: (ticket) {
+      if (ticket != null && ticket.status != 'cancelled') {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ElevatedButton.icon(
+              onPressed: null,
+              icon: const Icon(Icons.check),
+              label: Text('تم التسجيل محلياً (${ticket.status})'),
             ),
-          )
-        : Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ElevatedButton.icon(
-                onPressed: null,
-                icon: const Icon(Icons.check),
-                label: Text('تم التسجيل محلياً (${ticket.status})'),
-              ),
-              TextButton.icon(
-                onPressed: onCancel,
-                icon: const Icon(Icons.cancel_outlined),
-                label: const Text('إلغاء التسجيل'),
-              ),
-            ],
-          ),
+            TextButton.icon(
+              onPressed: onCancel,
+              icon: const Icon(Icons.cancel_outlined),
+              label: const Text('إلغاء التسجيل'),
+            ),
+          ],
+        );
+      }
+
+      final canRegister = _canRegister(event, registrationCount);
+      return ElevatedButton.icon(
+        onPressed: canRegister ? onRegister : null,
+        icon: const Icon(Icons.how_to_reg),
+        label: Text(
+          canRegister
+              ? ticket == null
+                    ? 'التسجيل في الفعالية'
+                    : 'إعادة التسجيل'
+              : _registrationUnavailableReason(event, registrationCount),
+        ),
+      );
+    },
   );
 }
 
-class _InfoTile extends StatelessWidget {
-  const _InfoTile({
+class _TicketAction extends StatelessWidget {
+  const _TicketAction({required this.registration});
+  final AsyncValue<TicketModel?> registration;
+
+  @override
+  Widget build(BuildContext context) => registration.when(
+    loading: () => const SizedBox.shrink(),
+    error: (_, __) => const SizedBox.shrink(),
+    data: (ticket) {
+      if (ticket == null || ticket.status == 'cancelled') {
+        return const SizedBox.shrink();
+      }
+      return Padding(
+        padding: const EdgeInsets.only(top: 2),
+        child: TextButton.icon(
+          onPressed: () => Navigator.pushNamed(context, AppRoutes.myTicket),
+          icon: const Icon(Icons.qr_code_2),
+          label: const Text('إظهار تذكرتي'),
+        ),
+      );
+    },
+  );
+}
+
+class _InfoRow extends StatelessWidget {
+  const _InfoRow({
     required this.icon,
     required this.title,
     required this.value,
@@ -427,17 +512,108 @@ class _InfoTile extends StatelessWidget {
   final String value;
 
   @override
-  Widget build(BuildContext context) => ListTile(
-    contentPadding: EdgeInsets.zero,
-    leading: CircleAvatar(
-      backgroundColor: AppColors.brand.withValues(alpha: .1),
-      child: Icon(icon, color: AppColors.brand),
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 5),
+    child: Row(
+      children: [
+        Icon(icon, color: AppColors.brand, size: 22),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(title, style: const TextStyle(color: AppColors.muted)),
+        ),
+        const SizedBox(width: 10),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.left,
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+        ),
+      ],
     ),
-    title: Text(title, style: const TextStyle(color: AppColors.muted)),
-    subtitle: Text(value, style: const TextStyle(fontWeight: FontWeight.bold)),
   );
 }
 
-String _date(DateTime value) => '${value.day}/${value.month}/${value.year}';
-String _time(DateTime value) =>
-    '${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}';
+bool _canRegister(Event event, AsyncValue<int> registrationCount) {
+  final now = DateTime.now().toUtc();
+  if (!event.publicRegistrationEnabled) return false;
+  if (event.status != 'active' || !event.startsAt.isAfter(now)) return false;
+  final closesAt = event.registrationClosesAt;
+  if (closesAt != null && !closesAt.isAfter(now)) return false;
+  return registrationCount.maybeWhen(
+    data: (count) => event.capacity > 0 && count < event.capacity,
+    orElse: () => true,
+  );
+}
+
+String _registrationUnavailableReason(
+  Event event,
+  AsyncValue<int> registrationCount,
+) {
+  final now = DateTime.now().toUtc();
+  if (!event.publicRegistrationEnabled) return 'التسجيل العام مغلق';
+  if (event.status != 'active') return _eventStatusLabel(event);
+  if (!event.startsAt.isAfter(now)) return 'بدأت الفعالية';
+  final closesAt = event.registrationClosesAt;
+  if (closesAt != null && !closesAt.isAfter(now)) return 'التسجيل مغلق';
+  if (registrationCount case AsyncData(:final value)
+      when event.capacity <= 0 || value >= event.capacity) {
+    return 'اكتملت السعة';
+  }
+  return 'التسجيل غير متاح حالياً';
+}
+
+String _eventStatusLabel(Event event) {
+  if (event.status == 'active') {
+    final now = DateTime.now().toUtc();
+    final closesAt = event.registrationClosesAt;
+    if (event.startsAt.isAfter(now) &&
+        (closesAt == null || closesAt.isAfter(now))) {
+      return 'مفتوحة للتسجيل';
+    }
+    if (event.startsAt.isBefore(now) && event.endsAt.isAfter(now)) {
+      return 'نشطة الآن';
+    }
+  }
+  return switch (event.status) {
+    'draft' => 'مسودة',
+    'completed' => 'مكتملة',
+    'cancelled' => 'ملغاة',
+    _ => event.status,
+  };
+}
+
+String _arabicDate(DateTime value) {
+  final local = value.toLocal();
+  const weekdays = [
+    'الأحد',
+    'الإثنين',
+    'الثلاثاء',
+    'الأربعاء',
+    'الخميس',
+    'الجمعة',
+    'السبت',
+  ];
+  const months = [
+    'يناير',
+    'فبراير',
+    'مارس',
+    'أبريل',
+    'مايو',
+    'يونيو',
+    'يوليو',
+    'أغسطس',
+    'سبتمبر',
+    'أكتوبر',
+    'نوفمبر',
+    'ديسمبر',
+  ];
+  return '${weekdays[local.weekday % 7]} ${local.day} ${months[local.month - 1]} ${local.year}';
+}
+
+String _time(DateTime value) {
+  final local = value.toLocal();
+  final hour = local.hour % 12 == 0 ? 12 : local.hour % 12;
+  final suffix = local.hour < 12 ? 'ص' : 'م';
+  return '$hour:${local.minute.toString().padLeft(2, '0')} $suffix';
+}

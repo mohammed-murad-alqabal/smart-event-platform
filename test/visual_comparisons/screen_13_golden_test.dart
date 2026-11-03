@@ -1,0 +1,121 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../../lib/app/app_providers.dart';
+import '../../lib/app/app_theme.dart';
+import '../../lib/core/sync/sync_manager.dart';
+import '../../lib/features/events/domain/entities/event.dart';
+import '../../lib/features/organizer/domain/organizer_report_service.dart';
+import '../../lib/features/organizer/presentation/pages/organizer_dashboard_page.dart';
+import '../helpers/load_app_fonts.dart';
+
+final _fixtureOrganizerEvents = <Event>[
+  Event(
+    id: 'fixture-event-1',
+    organizerId: 'fixture-organizer',
+    title: 'ملتقى التقنية والابتكار',
+    description: 'بيانات fixture محلية ثابتة لاختبار لوحة المنظم.',
+    startsAt: DateTime.utc(2026, 12, 10, 9),
+    endsAt: DateTime.utc(2026, 12, 10, 17),
+    registrationClosesAt: DateTime.utc(2026, 12, 9, 23),
+    location: 'قاعة الابتكار',
+    capacity: 120,
+    status: 'active',
+    createdAt: DateTime.utc(2026, 1, 1),
+  ),
+  Event(
+    id: 'fixture-event-2',
+    organizerId: 'fixture-organizer',
+    title: 'ورشة التصميم الرقمي',
+    description: 'بيانات fixture محلية ثابتة لاختبار الرسم البياني.',
+    startsAt: DateTime.utc(2026, 12, 12, 10),
+    endsAt: DateTime.utc(2026, 12, 12, 15),
+    registrationClosesAt: DateTime.utc(2026, 12, 11, 23),
+    location: 'قاعة الإبداع',
+    capacity: 95,
+    status: 'active',
+    createdAt: DateTime.utc(2026, 1, 1),
+  ),
+  Event(
+    id: 'fixture-event-3',
+    organizerId: 'fixture-organizer',
+    title: 'جلسة القيادة المستدامة',
+    description: 'بيانات fixture محلية ثابتة لاختبار بطاقة الفعالية.',
+    startsAt: DateTime.utc(2026, 12, 14, 11),
+    endsAt: DateTime.utc(2026, 12, 14, 14),
+    registrationClosesAt: DateTime.utc(2026, 12, 13, 23),
+    location: 'المسرح الرئيسي',
+    capacity: 60,
+    status: 'active',
+    createdAt: DateTime.utc(2026, 1, 1),
+  ),
+];
+
+final _fixtureSummary = OrganizerOperationalSummary(
+  totalEvents: 3,
+  upcomingEvents: _fixtureOrganizerEvents,
+  totalRegistrations: 214,
+  totalCheckIns: 168,
+  lowCapacityEvents: [_fixtureOrganizerEvents.first],
+);
+
+class _FixtureNotificationsController
+    extends NotificationPreferencesController {
+  @override
+  Future<bool> build() async => false;
+}
+
+Widget _fixturePage() => ProviderScope(
+  overrides: [
+    organizerOperationalSummaryProvider.overrideWith(
+      (ref) async => _fixtureSummary,
+    ),
+    syncSnapshotProvider.overrideWith(
+      (ref) async => const SyncSnapshot(
+        availability: SyncAvailability.localOnly,
+        pendingCount: 0,
+      ),
+    ),
+    notificationsEnabledProvider.overrideWith(
+      () => _FixtureNotificationsController(),
+    ),
+  ],
+  child: MaterialApp(
+    debugShowCheckedModeBanner: false,
+    theme: AppTheme.light(),
+    locale: const Locale('ar'),
+    home: const OrganizerDashboardPage(),
+  ),
+);
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(loadAppFonts);
+
+  testWidgets(
+    'screen 13 organizer dashboard golden uses production page and fixture',
+    (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(_fixturePage());
+      await tester.pumpAndSettle();
+
+      expect(find.byType(OrganizerDashboardPage), findsOneWidget);
+      expect(find.text('ملتقى التقنية والابتكار'), findsOneWidget);
+      expect(find.text('168'), findsOneWidget);
+      expect(find.text('214'), findsOneWidget);
+      expect(find.text('3'), findsOneWidget);
+
+      await expectLater(
+        find.byType(OrganizerDashboardPage),
+        matchesGoldenFile('../goldens/visual_screen_13.png'),
+      );
+    },
+  );
+}

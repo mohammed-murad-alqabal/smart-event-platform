@@ -1,4 +1,9 @@
 class Event {
+  static const defaultEventType = 'conference';
+  static const defaultRoomCount = 1;
+  static const defaultQrEnabled = true;
+  static const defaultPublicRegistrationEnabled = true;
+
   const Event({
     required this.id,
     required this.organizerId,
@@ -11,6 +16,10 @@ class Event {
     this.latitude,
     this.longitude,
     required this.capacity,
+    this.eventType = defaultEventType,
+    this.roomCount = defaultRoomCount,
+    this.qrEnabled = defaultQrEnabled,
+    this.publicRegistrationEnabled = defaultPublicRegistrationEnabled,
     required this.status,
     required this.createdAt,
   });
@@ -26,6 +35,10 @@ class Event {
   final double? latitude;
   final double? longitude;
   final int capacity;
+  final String eventType;
+  final int roomCount;
+  final bool qrEnabled;
+  final bool publicRegistrationEnabled;
   final String status;
   final DateTime createdAt;
 }

@@ -60,6 +60,16 @@ final class FirebaseAuthRepository implements CloudAuthRepository {
     _pendingRegistrations[normalizedEmail] = registration;
 
     try {
+      final currentAccount = _auth.currentUser;
+      if (currentAccount != null &&
+          currentAccount.email?.trim().toLowerCase() == normalizedEmail) {
+        final user = await _loadProfile(currentAccount);
+        if (identical(_pendingRegistrations[normalizedEmail], registration)) {
+          _pendingRegistrations.remove(normalizedEmail);
+        }
+        return user;
+      }
+
       final credential = await _auth.createUserWithEmailAndPassword(
         email: normalizedEmail,
         password: password,
@@ -68,15 +78,18 @@ final class FirebaseAuthRepository implements CloudAuthRepository {
       if (account == null) {
         throw StateError('تعذر استعادة حساب Firebase بعد إنشاء الحساب.');
       }
-      return await _loadProfile(account);
-    } on firebase_auth.FirebaseAuthException catch (error) {
-      throw StateError(_authErrorMessage(error.code));
-    } on FirebaseException catch (error) {
-      throw StateError(_firestoreErrorMessage(error));
-    } finally {
+      final user = await _loadProfile(account);
       if (identical(_pendingRegistrations[normalizedEmail], registration)) {
         _pendingRegistrations.remove(normalizedEmail);
       }
+      return user;
+    } on firebase_auth.FirebaseAuthException catch (error) {
+      if (identical(_pendingRegistrations[normalizedEmail], registration)) {
+        _pendingRegistrations.remove(normalizedEmail);
+      }
+      throw StateError(_authErrorMessage(error.code));
+    } on FirebaseException catch (error) {
+      throw StateError(_firestoreErrorMessage(error));
     }
   }
 

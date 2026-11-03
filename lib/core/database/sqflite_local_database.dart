@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:path/path.dart' as path;
 import 'package:sqflite/sqflite.dart';
 
@@ -8,10 +10,48 @@ import 'sync_schema.dart';
 
 /// تنفيذ SQLite المحلي. لا ينفذ أي قراءة أو كتابة عبر الشبكة.
 final class SqfliteLocalDatabase implements LocalDatabase {
-  SqfliteLocalDatabase({String? databasePath}) : _databasePath = databasePath;
+  SqfliteLocalDatabase({String? databasePath, String? databaseName})
+    : _databasePath = databasePath,
+      _databaseName = _resolveDatabaseName(databasePath, databaseName);
 
   final String? _databasePath;
+  final String? _databaseName;
   Database? _database;
+
+  /// يحول نطاق التخزين إلى اسم ملف ثابت لا يمكنه إنشاء مسار فرعي.
+  ///
+  /// تستخدم قاعدة الضيف نطاقاً منفصلاً عن UID يحمل النص "guest". لا يعتمد
+  /// هذا الترميز على مسار النظام أو على اسم UID الخام، كما أن حذف padding
+  /// يجعل الاسم صالحاً للاستخدام كاسم ملف على المنصات المدعومة.
+  static String databaseNameForScope(String? scopeUid) {
+    final scope = scopeUid == null || scopeUid.isEmpty
+        ? 'guest'
+        : 'uid:$scopeUid';
+    final encoded = base64Url.encode(utf8.encode(scope)).replaceAll('=', '');
+    return 'smart_event_platform_scope_$encoded.sqlite';
+  }
+
+  static String? _resolveDatabaseName(
+    String? databasePath,
+    String? databaseName,
+  ) {
+    if (databasePath != null && databaseName != null) {
+      throw ArgumentError('مرر databasePath أو databaseName فقط، وليس كليهما.');
+    }
+    if (databaseName == null) return null;
+    if (!RegExp(r'^[A-Za-z0-9][A-Za-z0-9_.-]*\.sqlite$')
+        .hasMatch(databaseName)) {
+      throw ArgumentError.value(
+        databaseName,
+        'databaseName',
+        'يجب أن يكون اسم ملف SQLite آمناً دون فواصل مسار.',
+      );
+    }
+    return databaseName;
+  }
+
+  /// اسم الملف الفعلي عند استخدام `databaseName` أو الاسم القديم الافتراضي.
+  String get databaseName => _databaseName ?? DatabaseConstants.databaseName;
 
   Database get _db {
     final database = _database;
@@ -26,8 +66,7 @@ final class SqfliteLocalDatabase implements LocalDatabase {
     if (_database != null) return;
 
     final filePath =
-        _databasePath ??
-        path.join(await getDatabasesPath(), DatabaseConstants.databaseName);
+        _databasePath ?? path.join(await getDatabasesPath(), databaseName);
 
     _database = await openDatabase(
       filePath,
@@ -126,6 +165,20 @@ abstract final class DatabaseMigrations {
               FOREIGN KEY (user_id) REFERENCES ${DatabaseConstants.users}(id) ON DELETE CASCADE
             )
           ''');
+          break;
+        case 4:
+          await db.execute(
+            "ALTER TABLE ${DatabaseConstants.events} ADD COLUMN event_type TEXT NOT NULL DEFAULT 'conference'",
+          );
+          await db.execute(
+            'ALTER TABLE ${DatabaseConstants.events} ADD COLUMN room_count INTEGER NOT NULL DEFAULT 1 CHECK (room_count > 0)',
+          );
+          await db.execute(
+            'ALTER TABLE ${DatabaseConstants.events} ADD COLUMN qr_enabled INTEGER NOT NULL DEFAULT 1 CHECK (qr_enabled IN (0, 1))',
+          );
+          await db.execute(
+            'ALTER TABLE ${DatabaseConstants.events} ADD COLUMN public_registration_enabled INTEGER NOT NULL DEFAULT 1 CHECK (public_registration_enabled IN (0, 1))',
+          );
           break;
       }
     }

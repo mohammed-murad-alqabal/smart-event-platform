@@ -14,36 +14,49 @@ class AdminDashboardPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(currentUserProvider);
-    return user.when(
-      loading: () => const Scaffold(body: LoadingView()),
-      error: (error, _) => Scaffold(body: ErrorView(message: error.toString())),
-      data: (actor) {
-        if (actor?.role != 'admin') {
-          return const Scaffold(body: ErrorView(message: 'هذه الشاشة متاحة للمدير فقط.'));
-        }
-        return DefaultTabController(
-          length: 2,
-          child: Scaffold(
-            appBar: AppBar(
-              title: const Text('إدارة النظام'),
-              actions: [
-                IconButton(
-                  tooltip: 'التقارير المحلية',
-                  onPressed: () => Navigator.pushNamed(context, AppRoutes.localReports),
-                  icon: const Icon(Icons.bar_chart_outlined),
-                ),
-              ],
-              bottom: const TabBar(
-                tabs: [
-                  Tab(icon: Icon(Icons.people_outline), text: 'المستخدمون'),
-                  Tab(icon: Icon(Icons.event_outlined), text: 'الفعاليات'),
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: user.when(
+        loading: () => const Scaffold(body: LoadingView()),
+        error: (error, _) => Scaffold(
+          body: ErrorView(
+            message: _message(error),
+            onRetry: () => ref.invalidate(currentUserProvider),
+          ),
+        ),
+        data: (actor) {
+          if (actor?.role != 'admin') {
+            return const Scaffold(
+              body: ErrorView(message: 'هذه الشاشة متاحة للمدير فقط.'),
+            );
+          }
+          return DefaultTabController(
+            length: 2,
+            child: Scaffold(
+              appBar: AppBar(
+                title: const Text('إدارة النظام'),
+                actions: [
+                  IconButton(
+                    tooltip: 'التقارير المحلية',
+                    onPressed: () =>
+                        Navigator.pushNamed(context, AppRoutes.localReports),
+                    icon: const Icon(Icons.bar_chart_outlined),
+                  ),
                 ],
+                bottom: const TabBar(
+                  tabs: [
+                    Tab(icon: Icon(Icons.people_outline), text: 'المستخدمون'),
+                    Tab(icon: Icon(Icons.event_outlined), text: 'الفعاليات'),
+                  ],
+                ),
+              ),
+              body: const TabBarView(
+                children: [AdminUsersView(), AdminEventsView()],
               ),
             ),
-            body: const TabBarView(children: [AdminUsersView(), AdminEventsView()]),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 }
@@ -62,7 +75,10 @@ class AdminUsersView extends ConsumerWidget {
           child: Row(
             children: [
               Expanded(
-                child: Text('المستخدمون المحليون', style: Theme.of(context).textTheme.titleLarge),
+                child: Text(
+                  'المستخدمون المحليون',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
               ),
               IconButton(
                 tooltip: 'تحديث',
@@ -75,14 +91,18 @@ class AdminUsersView extends ConsumerWidget {
         Expanded(
           child: users.when(
             loading: () => const LoadingView(),
-            error: (error, _) => ErrorView(message: _message(error)),
+            error: (error, _) => ErrorView(
+              message: _message(error),
+              onRetry: () => ref.invalidate(adminUsersProvider),
+            ),
             data: (items) => items.isEmpty
                 ? const EmptyView(message: 'لا يوجد مستخدمون محليون.')
                 : ListView.separated(
                     padding: const EdgeInsets.all(16),
                     itemCount: items.length,
                     separatorBuilder: (_, __) => const SizedBox(height: 8),
-                    itemBuilder: (context, index) => _UserTile(user: items[index]),
+                    itemBuilder: (context, index) =>
+                        _UserTile(user: items[index]),
                   ),
           ),
         ),
@@ -97,23 +117,25 @@ class _UserTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => Card(
-        child: ListTile(
-          leading: CircleAvatar(child: Text(user.name.isEmpty ? '?' : user.name.substring(0, 1))),
-          title: Text(user.name),
-          subtitle: Text('${user.email}\nالدور: ${_roleLabel(user.role)}'),
-          isThreeLine: true,
-          trailing: PopupMenuButton<String>(
-            onSelected: (value) async {
-              if (value == 'edit') await _editUser(context, ref, user);
-              if (value == 'delete') await _deleteUser(context, ref, user);
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'edit', child: Text('تعديل المستخدم')),
-              PopupMenuItem(value: 'delete', child: Text('حذف المستخدم')),
-            ],
-          ),
-        ),
-      );
+    child: ListTile(
+      leading: CircleAvatar(
+        child: Text(user.name.isEmpty ? '?' : user.name.substring(0, 1)),
+      ),
+      title: Text(user.name),
+      subtitle: Text('${user.email}\nالدور: ${_roleLabel(user.role)}'),
+      isThreeLine: true,
+      trailing: PopupMenuButton<String>(
+        onSelected: (value) async {
+          if (value == 'edit') await _editUser(context, ref, user);
+          if (value == 'delete') await _deleteUser(context, ref, user);
+        },
+        itemBuilder: (_) => const [
+          PopupMenuItem(value: 'edit', child: Text('تعديل المستخدم')),
+          PopupMenuItem(value: 'delete', child: Text('حذف المستخدم')),
+        ],
+      ),
+    ),
+  );
 
   Future<void> _editUser(BuildContext context, WidgetRef ref, User user) async {
     final name = TextEditingController(text: user.name);
@@ -125,25 +147,51 @@ class _UserTile extends ConsumerWidget {
         builder: (context, setState) => AlertDialog(
           title: const Text('تعديل المستخدم'),
           content: SingleChildScrollView(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              TextField(controller: name, decoration: const InputDecoration(labelText: 'الاسم')),
-              TextField(controller: email, decoration: const InputDecoration(labelText: 'البريد الإلكتروني')),
-              DropdownButtonFormField<String>(
-                initialValue: role,
-                decoration: const InputDecoration(labelText: 'الدور'),
-                items: const [
-                  DropdownMenuItem(value: 'participant', child: Text('مشارك')),
-                  DropdownMenuItem(value: 'organizer', child: Text('منظم')),
-                  DropdownMenuItem(value: 'admin', child: Text('مدير')),
-                ],
-                onChanged: (value) => setState(() => role = value ?? role),
-              ),
-            ]),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: name,
+                  decoration: const InputDecoration(labelText: 'الاسم'),
+                ),
+                TextField(
+                  controller: email,
+                  decoration: const InputDecoration(
+                    labelText: 'البريد الإلكتروني',
+                  ),
+                ),
+                DropdownButtonFormField<String>(
+                  initialValue: role,
+                  decoration: const InputDecoration(labelText: 'الدور'),
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'participant',
+                      child: Text('مشارك'),
+                    ),
+                    DropdownMenuItem(value: 'organizer', child: Text('منظم')),
+                    DropdownMenuItem(value: 'admin', child: Text('مدير')),
+                  ],
+                  onChanged: (value) => setState(() => role = value ?? role),
+                ),
+              ],
+            ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('إلغاء')),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('إلغاء'),
+            ),
             ElevatedButton(
-              onPressed: () => Navigator.pop(dialogContext, User(id: user.id, name: name.text.trim(), email: email.text.trim(), role: role, createdAt: user.createdAt)),
+              onPressed: () => Navigator.pop(
+                dialogContext,
+                User(
+                  id: user.id,
+                  name: name.text.trim(),
+                  email: email.text.trim(),
+                  role: role,
+                  createdAt: user.createdAt,
+                ),
+              ),
               child: const Text('حفظ'),
             ),
           ],
@@ -153,23 +201,41 @@ class _UserTile extends ConsumerWidget {
     name.dispose();
     email.dispose();
     if (result == null || !context.mounted) return;
-    await _run(context, ref, () => ref.read(adminControllerProvider.notifier).updateUser(result));
+    await _run(
+      context,
+      ref,
+      () => ref.read(adminControllerProvider.notifier).updateUser(result),
+    );
   }
 
-  Future<void> _deleteUser(BuildContext context, WidgetRef ref, User user) async {
+  Future<void> _deleteUser(
+    BuildContext context,
+    WidgetRef ref,
+    User user,
+  ) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('حذف المستخدم؟'),
         content: Text('سيُحذف ${user.name} من قاعدة البيانات المحلية.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('إلغاء')),
-          ElevatedButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('حذف')),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('إلغاء'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('حذف'),
+          ),
         ],
       ),
     );
     if (confirmed != true || !context.mounted) return;
-    await _run(context, ref, () => ref.read(adminControllerProvider.notifier).deleteUser(user.id));
+    await _run(
+      context,
+      ref,
+      () => ref.read(adminControllerProvider.notifier).deleteUser(user.id),
+    );
   }
 }
 
@@ -184,15 +250,29 @@ class AdminEventsView extends ConsumerWidget {
         const OfflineBanner(),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-          child: Row(children: [
-            Expanded(child: Text('كل الفعاليات المحلية', style: Theme.of(context).textTheme.titleLarge)),
-            IconButton(tooltip: 'تحديث', onPressed: () => ref.invalidate(adminEventsProvider), icon: const Icon(Icons.refresh)),
-          ]),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'كل الفعاليات المحلية',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+              ),
+              IconButton(
+                tooltip: 'تحديث',
+                onPressed: () => ref.invalidate(adminEventsProvider),
+                icon: const Icon(Icons.refresh),
+              ),
+            ],
+          ),
         ),
         Expanded(
           child: events.when(
             loading: () => const LoadingView(),
-            error: (error, _) => ErrorView(message: _message(error)),
+            error: (error, _) => ErrorView(
+              message: _message(error),
+              onRetry: () => ref.invalidate(adminEventsProvider),
+            ),
             data: (items) => items.isEmpty
                 ? const EmptyView(message: 'لا توجد فعاليات محلية.')
                 : ListView.separated(
@@ -214,14 +294,21 @@ class _EventTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => Card(
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text(event.title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
-            const SizedBox(height: 6),
-            Text('${event.location} • ${event.capacity} مقعد'),
-            const SizedBox(height: 8),
-            Row(children: [
+    child: Padding(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            event.title,
+            style: Theme.of(context).textTheme.titleMedium
+                ?.copyWith(fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 6),
+          Text('${event.location} • ${event.capacity} مقعد'),
+          const SizedBox(height: 8),
+          Row(
+            children: [
               Expanded(
                 child: DropdownButtonFormField<String>(
                   initialValue: event.status,
@@ -234,34 +321,82 @@ class _EventTile extends ConsumerWidget {
                   ],
                   onChanged: (value) async {
                     if (value == null || value == event.status) return;
-                    await _run(context, ref, () => ref.read(adminControllerProvider.notifier).updateEventStatus(event.id, value));
+                    await _run(
+                      context,
+                      ref,
+                      () => ref
+                          .read(adminControllerProvider.notifier)
+                          .updateEventStatus(event.id, value),
+                    );
                   },
                 ),
               ),
               IconButton(
                 tooltip: 'حذف الفعالية',
                 onPressed: () async {
-                  final ok = await showDialog<bool>(context: context, builder: (dialogContext) => AlertDialog(title: const Text('حذف الفعالية؟'), content: Text('سيتم حذف «${event.title}» وسجلاتها المحلية التابعة.'), actions: [TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('إلغاء')), ElevatedButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('حذف'))]));
-                  if (ok == true && context.mounted) await _run(context, ref, () => ref.read(adminControllerProvider.notifier).deleteEvent(event.id));
+                  final ok = await showDialog<bool>(
+                    context: context,
+                    builder: (dialogContext) => AlertDialog(
+                      title: const Text('حذف الفعالية؟'),
+                      content: Text(
+                        'سيتم حذف «${event.title}» وسجلاتها المحلية التابعة.',
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(dialogContext, false),
+                          child: const Text('إلغاء'),
+                        ),
+                        ElevatedButton(
+                          onPressed: () => Navigator.pop(dialogContext, true),
+                          child: const Text('حذف'),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (ok == true && context.mounted)
+                    await _run(
+                      context,
+                      ref,
+                      () => ref
+                          .read(adminControllerProvider.notifier)
+                          .deleteEvent(event.id),
+                    );
                 },
                 icon: const Icon(Icons.delete_outline),
               ),
-            ]),
-          ]),
-        ),
-      );
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
-Future<void> _run(BuildContext context, WidgetRef ref, Future<void> Function() action) async {
+Future<void> _run(
+  BuildContext context,
+  WidgetRef ref,
+  Future<void> Function() action,
+) async {
   try {
     await action();
     ref.invalidate(adminUsersProvider);
     ref.invalidate(adminEventsProvider);
-    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم حفظ التغيير محلياً.')));
+    if (context.mounted)
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('تم حفظ التغيير محلياً.')));
   } catch (error) {
-    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_message(error))));
+    if (context.mounted)
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(_message(error))));
   }
 }
 
-String _message(Object error) => error.toString().replaceFirst('Bad state: ', '');
-String _roleLabel(String role) => switch (role) { 'participant' => 'مشارك', 'organizer' => 'منظم', 'admin' => 'مدير', _ => role };
+String _message(Object error) =>
+    error.toString().replaceFirst('Bad state: ', '');
+String _roleLabel(String role) => switch (role) {
+  'participant' => 'مشارك',
+  'organizer' => 'منظم',
+  'admin' => 'مدير',
+  _ => role,
+};

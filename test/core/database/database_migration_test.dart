@@ -7,7 +7,7 @@ import '../../../lib/core/database/database_constants.dart';
 import '../../../lib/core/database/sqflite_local_database.dart';
 
 void main() {
-  test('يرحّل v2 إلى v3 دون فقد سجل المستخدم القديم', () async {
+  test('يرحّل v2 إلى v4 دون فقد سجلات المستخدم والفعالية القديمة', () async {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
     final path =
@@ -31,6 +31,34 @@ void main() {
             'name': 'مستخدم قديم',
             'email': 'legacy@example.test',
             'role': 'participant',
+            'created_at': '2025-01-01T00:00:00.000Z',
+          });
+          await database.execute('''
+            CREATE TABLE events (
+              id TEXT PRIMARY KEY,
+              organizer_id TEXT NOT NULL,
+              title TEXT NOT NULL,
+              description TEXT NOT NULL DEFAULT '',
+              starts_at TEXT NOT NULL,
+              ends_at TEXT NOT NULL,
+              registration_closes_at TEXT,
+              location TEXT NOT NULL,
+              latitude REAL,
+              longitude REAL,
+              capacity INTEGER NOT NULL,
+              status TEXT NOT NULL,
+              created_at TEXT NOT NULL
+            )
+          ''');
+          await database.insert('events', {
+            'id': 'legacy-event',
+            'organizer_id': 'legacy-user',
+            'title': 'فعالية قديمة',
+            'starts_at': '2026-05-01T09:00:00.000Z',
+            'ends_at': '2026-05-01T10:00:00.000Z',
+            'location': 'قاعة قديمة',
+            'capacity': 20,
+            'status': 'active',
             'created_at': '2025-01-01T00:00:00.000Z',
           });
         },
@@ -61,6 +89,14 @@ void main() {
 
       expect(user?['email'], 'legacy@example.test');
       expect(user?['phone'], '');
+      final event = await upgraded.findById(
+        DatabaseConstants.events,
+        'legacy-event',
+      );
+      expect(event?['event_type'], 'conference');
+      expect(event?['room_count'], 1);
+      expect(event?['qr_enabled'], 1);
+      expect(event?['public_registration_enabled'], 1);
       expect(credentialTable, hasLength(1));
       expect(credentials, isEmpty);
     } finally {

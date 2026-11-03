@@ -95,7 +95,7 @@ void main() {
       rawValue:
           'smart-event://ticket?nonce=${Uri.encodeComponent(ticket.qrNonce)}',
       sessionId: 'mvp-session-1',
-      organizerId: organizer.id,
+      actor: organizer,
     );
     expect(checkIn.ticketId, ticket.id);
     expect(checkIn.userName, participant.name);
@@ -131,7 +131,9 @@ void main() {
     expect(report.ratingCount, 1);
     expect(report.averageRating, 5);
 
-    final offlineSnapshot = await data.syncManager.synchronize();
+    final offlineSnapshot = await data.syncManager.synchronize(
+      ownerUid: participant.id,
+    );
     expect(offlineSnapshot.availability.name, 'failed');
     expect(offlineSnapshot.pendingCount, greaterThan(0));
     expect(await data.currentTicket(participant.id), isNotNull);

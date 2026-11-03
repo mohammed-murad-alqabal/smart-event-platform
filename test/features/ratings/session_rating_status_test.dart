@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../lib/app/local_app_data.dart';
+import '../../../lib/core/sync/sync_queue_repository.dart';
 import '../../../lib/features/ratings/domain/session_rating_failure.dart';
 import '../../helpers/database_test_support.dart';
 
@@ -62,6 +63,12 @@ void main() {
     );
     expect(after.canRate, isFalse);
     expect(after.rating?.stars, 4);
+    final participantOutbox = await SyncQueueRepository(database)
+        .pending(ownerUid: 'participant-1');
+    expect(
+      participantOutbox.where((operation) => operation.entityType == 'rating'),
+      hasLength(1),
+    );
   });
 
   test('يرفض التقييم قبل الحضور أو بتقييم خارج النطاق', () async {

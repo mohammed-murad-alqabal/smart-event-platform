@@ -1,0 +1,761 @@
+[
+  {
+    "screen_id": "01",
+    "status": "rendered",
+    "reference": "design/ui/assets/screens/01-splash-screen.png",
+    "golden": "test/goldens/visual_screen_01.png",
+    "test": "test/visual_comparisons/screen_01_golden_test.dart",
+    "comparison": "docs/reviews/ui-2026-11-03/comparisons/screen_01_reference_vs_flutter.png",
+    "reference_dimensions": [
+      1440,
+      2560
+    ],
+    "golden_dimensions": [
+      390,
+      844
+    ],
+    "crop_box": [
+      184,
+      120,
+      1256,
+      2440
+    ],
+    "different_pixels_pct_exact": 97.03214242313769,
+    "different_pixels_pct_tolerance_10": 47.895248511362254,
+    "mae_rgb": 37.72554178312472,
+    "mae_by_channel_rgb": [
+      38.48488880787459,
+      37.28285636164783,
+      37.40888017985174
+    ],
+    "p95_max_channel_difference": 253.0,
+    "note": "اسم الملف يتضمن Splash، لكن محتوى الصورة هو شاشة تسجيل الدخول؛ الاختبار يقارن LoginPage.",
+    "audit_report": "docs/reviews/ui-2026-11-03/01-splash-screen.md"
+  },
+  {
+    "screen_id": "02",
+    "status": "rendered",
+    "reference": "design/ui/assets/screens/02-login-screen.png",
+    "golden": "test/goldens/visual_screen_02.png",
+    "test": "test/visual_comparisons/screen_02_golden_test.dart",
+    "comparison": "docs/reviews/ui-2026-11-03/comparisons/screen_02_reference_vs_flutter.png",
+    "reference_dimensions": [
+      1440,
+      2560
+    ],
+    "golden_dimensions": [
+      390,
+      844
+    ],
+    "crop_box": [
+      184,
+      120,
+      1256,
+      2440
+    ],
+    "different_pixels_pct_exact": 99.97812613926358,
+    "different_pixels_pct_tolerance_10": 98.33971320938146,
+    "mae_rgb": 18.75110787053915,
+    "mae_by_channel_rgb": [
+      17.088112164296998,
+      22.608470044962935,
+      16.556741402357517
+    ],
+    "p95_max_channel_difference": 168.0,
+    "note": "اسم الملف يتضمن Login، لكن محتوى الصورة هو شاشة Splash؛ الاختبار يقارن SplashPage.",
+    "audit_report": "docs/reviews/ui-2026-11-03/02-login-screen.md"
+  },
+  {
+    "screen_id": "03",
+    "status": "rendered",
+    "reference": "design/ui/assets/screens/03-registration-screen.png",
+    "golden": "test/goldens/visual_screen_03.png",
+    "test": "test/visual_comparisons/screen_03_golden_test.dart",
+    "comparison": "docs/reviews/ui-2026-11-03/comparisons/screen_03_reference_vs_flutter.png",
+    "reference_dimensions": [
+      1440,
+      2560
+    ],
+    "golden_dimensions": [
+      390,
+      844
+    ],
+    "crop_box": [
+      184,
+      120,
+      1256,
+      2440
+    ],
+    "different_pixels_pct_exact": 98.59885769838377,
+    "different_pixels_pct_tolerance_10": 47.98213634706526,
+    "mae_rgb": 44.995283955118076,
+    "mae_by_channel_rgb": [
+      40.746159922226276,
+      45.45841232227488,
+      48.781279620853084
+    ],
+    "p95_max_channel_difference": 246.0,
+    "note": "التقاط ثابت من صفحة الإنتاج باستخدام fixture محلي؛ ليس اختبار جهاز Android.",
+    "audit_report": "docs/reviews/ui-2026-11-03/03-registration-screen.md"
+  },
+  {
+    "screen_id": "04",
+    "status": "rendered",
+    "reference": "design/ui/assets/screens/04-profile-screen.png",
+    "golden": "test/goldens/visual_screen_04.png",
+    "test": "test/visual_comparisons/screen_04_golden_test.dart",
+    "comparison": "docs/reviews/ui-2026-11-03/comparisons/screen_04_reference_vs_flutter.png",
+    "reference_dimensions": [
+      1440,
+      2560
+    ],
+    "golden_dimensions": [
+      390,
+      844
+    ],
+    "crop_box": [
+      184,
+      120,
+      1256,
+      2440
+    ],
+    "different_pixels_pct_exact": 98.41110706039616,
+    "different_pixels_pct_tolerance_10": 50.4320087495443,
+    "mae_rgb": 56.41967837323288,
+    "mae_by_channel_rgb": [
+      47.72044902175234,
+      57.7275185320209,
+      63.811067565925384
+    ],
+    "p95_max_channel_difference": 244.0,
+    "note": "التقاط ثابت من صفحة الإنتاج باستخدام fixture محلي؛ ليس اختبار جهاز Android.",
+    "audit_report": "docs/reviews/ui-2026-11-03/04-profile-screen.md"
+  },
+  {
+    "screen_id": "05",
+    "status": "rendered",
+    "reference": "design/ui/assets/screens/05-home-screen.png",
+    "golden": "test/goldens/visual_screen_05.png",
+    "test": "test/visual_comparisons/screen_05_golden_test.dart",
+    "comparison": "docs/reviews/ui-2026-11-03/comparisons/screen_05_reference_vs_flutter.png",
+    "reference_dimensions": [
+      1440,
+      2560
+    ],
+    "golden_dimensions": [
+      390,
+      844
+    ],
+    "crop_box": [
+      184,
+      120,
+      1256,
+      2440
+    ],
+    "different_pixels_pct_exact": 98.4044233807267,
+    "different_pixels_pct_tolerance_10": 51.4862073155912,
+    "mae_rgb": 63.181809251832945,
+    "mae_by_channel_rgb": [
+      68.24010207801678,
+      61.46151719528497,
+      59.843808482197105
+    ],
+    "p95_max_channel_difference": 254.0,
+    "note": "التقاط ثابت من صفحة الإنتاج باستخدام fixture محلي؛ ليس اختبار جهاز Android.",
+    "audit_report": "docs/reviews/ui-2026-11-03/05-home-screen.md"
+  },
+  {
+    "screen_id": "06",
+    "status": "rendered",
+    "reference": "design/ui/assets/screens/06-event-details-screen.png",
+    "golden": "test/goldens/visual_screen_06.png",
+    "test": "test/visual_comparisons/screen_06_golden_test.dart",
+    "comparison": "docs/reviews/ui-2026-11-03/comparisons/screen_06_reference_vs_flutter.png",
+    "reference_dimensions": [
+      1440,
+      2560
+    ],
+    "golden_dimensions": [
+      390,
+      844
+    ],
+    "crop_box": [
+      184,
+      120,
+      1256,
+      2440
+    ],
+    "different_pixels_pct_exact": 98.65263093936079,
+    "different_pixels_pct_tolerance_10": 49.681917608457894,
+    "mae_rgb": 45.12493620123952,
+    "mae_by_channel_rgb": [
+      34.93785089318265,
+      49.28464576497752,
+      51.15231194555839
+    ],
+    "p95_max_channel_difference": 252.0,
+    "note": "التقاط ثابت من صفحة الإنتاج باستخدام fixture محلي؛ ليس اختبار جهاز Android.",
+    "audit_report": "docs/reviews/ui-2026-11-03/06-event-details-screen.md"
+  },
+  {
+    "screen_id": "07",
+    "status": "rendered",
+    "reference": "design/ui/assets/screens/07-sessions-list-screen.png",
+    "golden": "test/goldens/visual_screen_07.png",
+    "test": "test/visual_comparisons/screen_07_golden_test.dart",
+    "comparison": "docs/reviews/ui-2026-11-03/comparisons/screen_07_reference_vs_flutter.png",
+    "reference_dimensions": [
+      1440,
+      2560
+    ],
+    "golden_dimensions": [
+      390,
+      844
+    ],
+    "crop_box": [
+      184,
+      120,
+      1256,
+      2440
+    ],
+    "different_pixels_pct_exact": 90.39372949325556,
+    "different_pixels_pct_tolerance_10": 28.52017256045692,
+    "mae_rgb": 33.2993650504314,
+    "mae_by_channel_rgb": [
+      35.69522420707255,
+      32.279511483776886,
+      31.923359460444768
+    ],
+    "p95_max_channel_difference": 253.0,
+    "note": "التقاط ثابت من صفحة الإنتاج باستخدام fixture محلي؛ ليس اختبار جهاز Android.",
+    "audit_report": "docs/reviews/ui-2026-11-03/07-sessions-list-screen.md"
+  },
+  {
+    "screen_id": "08",
+    "status": "rendered",
+    "reference": "design/ui/assets/screens/08-digital-badge-qr-screen.png",
+    "golden": "test/goldens/visual_screen_08.png",
+    "test": "test/visual_comparisons/screen_08_golden_test.dart",
+    "comparison": "docs/reviews/ui-2026-11-03/comparisons/screen_08_reference_vs_flutter.png",
+    "reference_dimensions": [
+      1440,
+      2560
+    ],
+    "golden_dimensions": [
+      390,
+      844
+    ],
+    "crop_box": [
+      184,
+      120,
+      1256,
+      2440
+    ],
+    "different_pixels_pct_exact": 99.04666423623769,
+    "different_pixels_pct_tolerance_10": 43.05504921618666,
+    "mae_rgb": 55.15092457568761,
+    "mae_by_channel_rgb": [
+      61.24625106331268,
+      52.239962328350956,
+      51.9665603353992
+    ],
+    "p95_max_channel_difference": 253.0,
+    "note": "التقاط ثابت من صفحة الإنتاج باستخدام fixture محلي؛ ليس اختبار جهاز Android.",
+    "audit_report": "docs/reviews/ui-2026-11-03/08-digital-badge-qr-screen.md"
+  },
+  {
+    "screen_id": "09",
+    "status": "rendered",
+    "reference": "design/ui/assets/screens/09-recommendations-screen.png",
+    "golden": "test/goldens/visual_screen_09.png",
+    "test": "test/visual_comparisons/screen_09_golden_test.dart",
+    "comparison": "docs/reviews/ui-2026-11-03/comparisons/screen_09_reference_vs_flutter.png",
+    "reference_dimensions": [
+      1440,
+      2560
+    ],
+    "golden_dimensions": [
+      390,
+      844
+    ],
+    "crop_box": [
+      184,
+      120,
+      1256,
+      2440
+    ],
+    "different_pixels_pct_exact": 97.95114837768865,
+    "different_pixels_pct_tolerance_10": 38.31540891967432,
+    "mae_rgb": 38.688090898043505,
+    "mae_by_channel_rgb": [
+      33.99594118361891,
+      39.38443310244258,
+      42.68389840806903
+    ],
+    "p95_max_channel_difference": 247.0,
+    "note": "التقاط ثابت من صفحة الإنتاج باستخدام fixture محلي؛ ليس اختبار جهاز Android.",
+    "audit_report": "docs/reviews/ui-2026-11-03/09-recommendations-screen.md"
+  },
+  {
+    "screen_id": "10",
+    "status": "rendered",
+    "reference": "design/ui/assets/screens/10-session-details-rating-screen.png",
+    "golden": "test/goldens/visual_screen_10.png",
+    "test": "test/visual_comparisons/screen_10_golden_test.dart",
+    "comparison": "docs/reviews/ui-2026-11-03/comparisons/screen_10_reference_vs_flutter.png",
+    "reference_dimensions": [
+      1440,
+      2560
+    ],
+    "golden_dimensions": [
+      390,
+      844
+    ],
+    "crop_box": [
+      184,
+      120,
+      1256,
+      2440
+    ],
+    "different_pixels_pct_exact": 95.17013002794992,
+    "different_pixels_pct_tolerance_10": 44.286972900716975,
+    "mae_rgb": 55.63529084133349,
+    "mae_by_channel_rgb": [
+      66.73747417669219,
+      49.264777008141934,
+      50.903621339166364
+    ],
+    "p95_max_channel_difference": 254.0,
+    "note": "التقاط ثابت من صفحة الإنتاج باستخدام fixture محلي؛ ليس اختبار جهاز Android.",
+    "audit_report": "docs/reviews/ui-2026-11-03/10-session-details-rating-screen.md"
+  },
+  {
+    "screen_id": "11",
+    "status": "partial",
+    "reference": "design/ui/assets/screens/11-business-card-ocr-scanner.png",
+    "golden": "test/goldens/visual_screen_11.png",
+    "test": "test/visual_comparisons/screen_11_golden_test.dart",
+    "comparison": "docs/reviews/ui-2026-11-03/comparisons/screen_11_reference_vs_flutter.png",
+    "reference_dimensions": [
+      1440,
+      2560
+    ],
+    "golden_dimensions": [
+      390,
+      844
+    ],
+    "crop_box": [
+      184,
+      120,
+      1256,
+      2440
+    ],
+    "different_pixels_pct_exact": 99.82986997205006,
+    "different_pixels_pct_tolerance_10": 67.3022238425082,
+    "mae_rgb": 75.3864777008142,
+    "mae_by_channel_rgb": [
+      65.15052558026491,
+      76.40686596184227,
+      84.6020415603354
+    ],
+    "p95_max_channel_difference": 246.0,
+    "note": "تغطية جزئية: golden لحالة OCR قبل التقاط صورة؛ لا كاميرا أو إذن جهاز أو نتيجة OCR حقيقية في Widget renderer.",
+    "audit_report": "docs/reviews/ui-2026-11-03/11-business-card-ocr-scanner.md"
+  },
+  {
+    "screen_id": "12",
+    "status": "rendered",
+    "reference": "design/ui/assets/screens/12-contacts-networking-screen.png",
+    "golden": "test/goldens/visual_screen_12.png",
+    "test": "test/visual_comparisons/screen_12_golden_test.dart",
+    "comparison": "docs/reviews/ui-2026-11-03/comparisons/screen_12_reference_vs_flutter.png",
+    "reference_dimensions": [
+      1440,
+      2560
+    ],
+    "golden_dimensions": [
+      390,
+      844
+    ],
+    "crop_box": [
+      184,
+      120,
+      1256,
+      2440
+    ],
+    "different_pixels_pct_exact": 99.96749301251671,
+    "different_pixels_pct_tolerance_10": 81.0292866690971,
+    "mae_rgb": 50.04485255397578,
+    "mae_by_channel_rgb": [
+      55.11145339652449,
+      50.12054927694738,
+      44.902554988455464
+    ],
+    "p95_max_channel_difference": 248.0,
+    "note": "التقاط ثابت من صفحة الإنتاج باستخدام fixture محلي؛ ليس اختبار جهاز Android.",
+    "audit_report": "docs/reviews/ui-2026-11-03/12-contacts-networking-screen.md"
+  },
+  {
+    "screen_id": "13",
+    "status": "rendered",
+    "reference": "design/ui/assets/screens/13-organizer-dashboard.png",
+    "golden": "test/goldens/visual_screen_13.png",
+    "test": "test/visual_comparisons/screen_13_golden_test.dart",
+    "comparison": "docs/reviews/ui-2026-11-03/comparisons/screen_13_reference_vs_flutter.png",
+    "reference_dimensions": [
+      1440,
+      2560
+    ],
+    "golden_dimensions": [
+      390,
+      844
+    ],
+    "crop_box": [
+      184,
+      120,
+      1256,
+      2440
+    ],
+    "different_pixels_pct_exact": 97.3107303439057,
+    "different_pixels_pct_tolerance_10": 57.121764491432735,
+    "mae_rgb": 56.36269797869324,
+    "mae_by_channel_rgb": [
+      60.374313403815776,
+      53.24875744318872,
+      55.465023089075224
+    ],
+    "p95_max_channel_difference": 252.0,
+    "note": "التقاط ثابت من صفحة الإنتاج باستخدام fixture محلي؛ ليس اختبار جهاز Android.",
+    "audit_report": "docs/reviews/ui-2026-11-03/13-organizer-dashboard.md"
+  },
+  {
+    "screen_id": "15",
+    "status": "rendered",
+    "reference": "design/ui/assets/screens/15-manage-sessions-screen.png",
+    "golden": "test/goldens/visual_screen_15.png",
+    "test": "test/visual_comparisons/screen_15_golden_test.dart",
+    "comparison": "docs/reviews/ui-2026-11-03/comparisons/screen_15_reference_vs_flutter.png",
+    "reference_dimensions": [
+      1440,
+      2560
+    ],
+    "golden_dimensions": [
+      390,
+      844
+    ],
+    "crop_box": [
+      184,
+      120,
+      1256,
+      2440
+    ],
+    "different_pixels_pct_exact": 97.63853445133066,
+    "different_pixels_pct_tolerance_10": 44.17395795357881,
+    "mae_rgb": 47.053129177299795,
+    "mae_by_channel_rgb": [
+      52.58202697776157,
+      44.28460019443432,
+      44.292760359703486
+    ],
+    "p95_max_channel_difference": 253.0,
+    "note": "التقاط ثابت من صفحة الإنتاج باستخدام fixture محلي؛ ليس اختبار جهاز Android.",
+    "audit_report": "docs/reviews/ui-2026-11-03/15-manage-sessions-screen.md"
+  },
+  {
+    "screen_id": "16",
+    "status": "rendered",
+    "reference": "design/ui/assets/screens/16-attendees-management-screen.png",
+    "golden": "test/goldens/visual_screen_16.png",
+    "test": "test/visual_comparisons/screen_16_golden_test.dart",
+    "comparison": "docs/reviews/ui-2026-11-03/comparisons/screen_16_reference_vs_flutter.png",
+    "reference_dimensions": [
+      1440,
+      2560
+    ],
+    "golden_dimensions": [
+      390,
+      844
+    ],
+    "crop_box": [
+      184,
+      120,
+      1256,
+      2440
+    ],
+    "different_pixels_pct_exact": 97.68653542350225,
+    "different_pixels_pct_tolerance_10": 51.13318750759509,
+    "mae_rgb": 44.50752015230688,
+    "mae_by_channel_rgb": [
+      47.22578381334306,
+      43.33372220196865,
+      42.963054441608946
+    ],
+    "p95_max_channel_difference": 249.0,
+    "note": "التقاط ثابت من صفحة الإنتاج باستخدام fixture محلي؛ ليس اختبار جهاز Android.",
+    "audit_report": "docs/reviews/ui-2026-11-03/16-attendees-management-screen.md"
+  },
+  {
+    "screen_id": "18",
+    "status": "rendered",
+    "reference": "design/ui/assets/screens/18-attendance-log.png",
+    "golden": "test/goldens/visual_screen_18.png",
+    "test": "test/visual_comparisons/screen_18_golden_test.dart",
+    "comparison": "docs/reviews/ui-2026-11-03/comparisons/screen_18_reference_vs_flutter.png",
+    "reference_dimensions": [
+      1440,
+      2560
+    ],
+    "golden_dimensions": [
+      390,
+      844
+    ],
+    "crop_box": [
+      184,
+      120,
+      1256,
+      2440
+    ],
+    "different_pixels_pct_exact": 96.72165512212906,
+    "different_pixels_pct_tolerance_10": 40.56568234293353,
+    "mae_rgb": 40.59350569125451,
+    "mae_by_channel_rgb": [
+      43.21796998420221,
+      39.186796694616596,
+      39.37575039494471
+    ],
+    "p95_max_channel_difference": 246.0,
+    "note": "التقاط ثابت من صفحة الإنتاج باستخدام fixture محلي؛ ليس اختبار جهاز Android.",
+    "audit_report": "docs/reviews/ui-2026-11-03/18-attendance-log.md"
+  },
+  {
+    "screen_id": "19",
+    "status": "rendered",
+    "reference": "design/ui/assets/screens/19-ratings-feedback.png",
+    "golden": "test/goldens/visual_screen_19.png",
+    "test": "test/visual_comparisons/screen_19_golden_test.dart",
+    "comparison": "docs/reviews/ui-2026-11-03/comparisons/screen_19_reference_vs_flutter.png",
+    "reference_dimensions": [
+      1440,
+      2560
+    ],
+    "golden_dimensions": [
+      390,
+      844
+    ],
+    "crop_box": [
+      184,
+      120,
+      1256,
+      2440
+    ],
+    "different_pixels_pct_exact": 98.41657552558026,
+    "different_pixels_pct_tolerance_10": 37.5069874832908,
+    "mae_rgb": 47.30666646413092,
+    "mae_by_channel_rgb": [
+      54.36388686353141,
+      43.92768866204885,
+      43.62842386681249
+    ],
+    "p95_max_channel_difference": 252.0,
+    "note": "التقاط ثابت من صفحة الإنتاج باستخدام fixture محلي؛ ليس اختبار جهاز Android.",
+    "audit_report": "docs/reviews/ui-2026-11-03/19-ratings-feedback.md"
+  },
+  {
+    "screen_id": "20",
+    "status": "rendered",
+    "reference": "design/ui/assets/screens/20-export-reports.png",
+    "golden": "test/goldens/visual_screen_20.png",
+    "test": "test/visual_comparisons/screen_20_golden_test.dart",
+    "comparison": "docs/reviews/ui-2026-11-03/comparisons/screen_20_reference_vs_flutter.png",
+    "reference_dimensions": [
+      1440,
+      2560
+    ],
+    "golden_dimensions": [
+      390,
+      844
+    ],
+    "crop_box": [
+      184,
+      120,
+      1256,
+      2440
+    ],
+    "different_pixels_pct_exact": 98.74225300765586,
+    "different_pixels_pct_tolerance_10": 46.44367480860372,
+    "mae_rgb": 37.68916535018431,
+    "mae_by_channel_rgb": [
+      34.45799003524122,
+      37.68306598614655,
+      40.92644002916515
+    ],
+    "p95_max_channel_difference": 247.0,
+    "note": "التقاط ثابت من صفحة الإنتاج باستخدام fixture محلي؛ ليس اختبار جهاز Android.",
+    "audit_report": "docs/reviews/ui-2026-11-03/20-export-reports.md"
+  },
+  {
+    "screen_id": "21",
+    "status": "rendered",
+    "reference": "design/ui/assets/screens/21-settings.png",
+    "golden": "test/goldens/visual_screen_21.png",
+    "test": "test/visual_comparisons/screen_21_golden_test.dart",
+    "comparison": "docs/reviews/ui-2026-11-03/comparisons/screen_21_reference_vs_flutter.png",
+    "reference_dimensions": [
+      1440,
+      2560
+    ],
+    "golden_dimensions": [
+      390,
+      844
+    ],
+    "crop_box": [
+      184,
+      120,
+      1256,
+      2440
+    ],
+    "different_pixels_pct_exact": 98.93547211082756,
+    "different_pixels_pct_tolerance_10": 39.00777737270628,
+    "mae_rgb": 46.52598938712683,
+    "mae_by_channel_rgb": [
+      53.10677482075587,
+      43.41244075829384,
+      43.05875258233078
+    ],
+    "p95_max_channel_difference": 253.0,
+    "note": "التقاط ثابت من صفحة الإنتاج باستخدام fixture محلي؛ ليس اختبار جهاز Android.",
+    "audit_report": "docs/reviews/ui-2026-11-03/21-settings.md"
+  },
+  {
+    "screen_id": "22",
+    "status": "rendered",
+    "reference": "design/ui/assets/screens/22-offline-status-indicator.png",
+    "golden": "test/goldens/visual_screen_22.png",
+    "test": "test/visual_comparisons/screen_22_golden_test.dart",
+    "comparison": "docs/reviews/ui-2026-11-03/comparisons/screen_22_reference_vs_flutter.png",
+    "reference_dimensions": [
+      1440,
+      2560
+    ],
+    "golden_dimensions": [
+      390,
+      844
+    ],
+    "crop_box": [
+      184,
+      120,
+      1256,
+      2440
+    ],
+    "different_pixels_pct_exact": 99.22499696196378,
+    "different_pixels_pct_tolerance_10": 47.098371612589624,
+    "mae_rgb": 51.45026734718678,
+    "mae_by_channel_rgb": [
+      58.45484566776036,
+      47.12156701907887,
+      48.77438935472111
+    ],
+    "p95_max_channel_difference": 254.0,
+    "note": "التقاط ثابت من صفحة الإنتاج باستخدام fixture محلي؛ ليس اختبار جهاز Android.",
+    "audit_report": "docs/reviews/ui-2026-11-03/22-offline-status-indicator.md"
+  },
+  {
+    "screen_id": "23",
+    "status": "rendered",
+    "reference": "design/ui/assets/screens/23-search.png",
+    "golden": "test/goldens/visual_screen_23.png",
+    "test": "test/visual_comparisons/screen_23_golden_test.dart",
+    "comparison": "docs/reviews/ui-2026-11-03/comparisons/screen_23_reference_vs_flutter.png",
+    "reference_dimensions": [
+      1440,
+      2560
+    ],
+    "golden_dimensions": [
+      390,
+      844
+    ],
+    "crop_box": [
+      184,
+      120,
+      1256,
+      2440
+    ],
+    "different_pixels_pct_exact": 94.91280836067565,
+    "different_pixels_pct_tolerance_10": 45.34420950297727,
+    "mae_rgb": 59.00469984202212,
+    "mae_by_channel_rgb": [
+      67.36657856361647,
+      55.073161988090895,
+      54.57435897435897
+    ],
+    "p95_max_channel_difference": 254.0,
+    "note": "التقاط ثابت من صفحة الإنتاج باستخدام fixture محلي؛ ليس اختبار جهاز Android.",
+    "audit_report": "docs/reviews/ui-2026-11-03/23-search.md"
+  },
+  {
+    "screen_id": "24",
+    "status": "rendered",
+    "reference": "design/ui/assets/screens/24-notifications.png",
+    "golden": "test/goldens/visual_screen_24.png",
+    "test": "test/visual_comparisons/screen_24_golden_test.dart",
+    "comparison": "docs/reviews/ui-2026-11-03/comparisons/screen_24_reference_vs_flutter.png",
+    "reference_dimensions": [
+      1440,
+      2560
+    ],
+    "golden_dimensions": [
+      390,
+      844
+    ],
+    "crop_box": [
+      184,
+      120,
+      1256,
+      2440
+    ],
+    "different_pixels_pct_exact": 95.49550370640418,
+    "different_pixels_pct_tolerance_10": 38.90691457042168,
+    "mae_rgb": 44.63076923076923,
+    "mae_by_channel_rgb": [
+      47.498763519261146,
+      42.867884919188235,
+      43.52565925385831
+    ],
+    "p95_max_channel_difference": 249.0,
+    "note": "التقاط ثابت من صفحة الإنتاج باستخدام fixture محلي؛ ليس اختبار جهاز Android.",
+    "audit_report": "docs/reviews/ui-2026-11-03/24-notifications.md"
+  },
+  {
+    "screen_id": "25",
+    "status": "rendered",
+    "reference": "design/ui/assets/screens/25-my-tickets.png",
+    "golden": "test/goldens/visual_screen_25.png",
+    "test": "test/visual_comparisons/screen_25_golden_test.dart",
+    "comparison": "docs/reviews/ui-2026-11-03/comparisons/screen_25_reference_vs_flutter.png",
+    "reference_dimensions": [
+      1440,
+      2560
+    ],
+    "golden_dimensions": [
+      390,
+      844
+    ],
+    "crop_box": [
+      184,
+      120,
+      1256,
+      2440
+    ],
+    "different_pixels_pct_exact": 96.5746141694009,
+    "different_pixels_pct_tolerance_10": 48.26163567869729,
+    "mae_rgb": 53.04755741888443,
+    "mae_by_channel_rgb": [
+      58.75185624012638,
+      50.74537610888322,
+      49.6454399076437
+    ],
+    "p95_max_channel_difference": 250.0,
+    "note": "التقاط ثابت من صفحة الإنتاج باستخدام fixture محلي؛ ليس اختبار جهاز Android.",
+    "audit_report": "docs/reviews/ui-2026-11-03/25-my-tickets.md"
+  }
+]
