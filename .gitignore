@@ -37,3 +37,6 @@ Thumbs.db
 *.sqlite
 *.sqlite3
 secrets/
+
+# Flutter golden test artifacts generated only on failure
+test/**/failures/*.png
