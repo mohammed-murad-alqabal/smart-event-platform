@@ -59,4 +59,5 @@ flutter {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+    implementation(files("../../packages/flutter_tesseract_ocr/android/libs/tesseract4android-release.aar"))
 }

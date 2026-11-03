@@ -4,21 +4,7 @@ version '1.0'
 buildscript {
     repositories {
         google()
-        jcenter()
-    }
-
-    dependencies {
-        classpath 'com.android.tools.build:gradle:7.1.2'
-    }
-
-}
-
-rootProject.allprojects {
-    repositories {
-        flatDir {
-           dirs project(':flutter_tesseract_ocr').file('libs')
-        }
-
+        mavenCentral()
     }
 }
 
@@ -49,5 +35,5 @@ android {
 //     }
 // }
 dependencies {
-    api(name: 'tesseract4android-release', ext: 'aar')
+    compileOnly files('libs/tesseract4android-release.aar')
 }
