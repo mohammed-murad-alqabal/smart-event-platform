@@ -6,10 +6,17 @@
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
-		<key>CFBundleDisplayName</key>
-		<string>منصة إدارة الفعاليات</string>
-		<key>NSCameraUsageDescription</key>
-		<string>نستخدم الكاميرا لمسح رموز QR والتقاط بطاقات العمل.</string>
+	<key>CFBundleDisplayName</key>
+	<string>منصة إدارة الفعاليات</string>
+	<key>FirebaseMessagingAutoInitEnabled</key>
+	<false/>
+	<key>NSCameraUsageDescription</key>
+	<string>نستخدم الكاميرا لمسح رموز QR والتقاط بطاقات العمل.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+		<string>remote-notification</string>
+	</array>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

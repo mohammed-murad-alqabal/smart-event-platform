@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'app_navigator.dart';
 import 'app_models.dart';
 import 'app_providers.dart';
 import 'app_theme.dart';
@@ -64,6 +65,7 @@ class SmartEventApp extends ConsumerWidget {
   MaterialApp _materialApp() => MaterialApp(
     title: 'منصة إدارة الفعاليات',
     debugShowCheckedModeBanner: false,
+    navigatorKey: AppNavigator.navigatorKey,
     theme: AppTheme.light(),
     locale: const Locale('ar'),
     supportedLocales: const [Locale('ar'), Locale('en')],
@@ -216,20 +218,25 @@ class _SessionGate extends ConsumerWidget {
   const _SessionGate();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => ref
-      .watch(currentUserProvider)
-      .when(
-        loading: () => const SplashPage(),
-        error: (error, _) => _RetrySession(message: error.toString()),
-        data: (user) {
-          if (user == null) return const LoginPage();
-          return switch (user.role) {
-            'organizer' => const OrganizerDashboardPage(),
-            'admin' => const AdminDashboardPage(),
-            _ => const HomePage(),
-          };
-        },
-      );
+  Widget build(BuildContext context, WidgetRef ref) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      AppNavigator.flushPendingNotification();
+    });
+    return ref
+        .watch(currentUserProvider)
+        .when(
+          loading: () => const SplashPage(),
+          error: (error, _) => _RetrySession(message: error.toString()),
+          data: (user) {
+            if (user == null) return const LoginPage();
+            return switch (user.role) {
+              'organizer' => const OrganizerDashboardPage(),
+              'admin' => const AdminDashboardPage(),
+              _ => const HomePage(),
+            };
+          },
+        );
+  }
 }
 
 class _RoleGuard extends ConsumerWidget {
