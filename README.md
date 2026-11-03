@@ -27,7 +27,7 @@
 | المدير | إدارة المستخدمين والأدوار فقط، مع تقارير الفعاليات المحلية وفق الصلاحية؛ لا يدير محتوى الفعاليات نيابة عن المنظم |
 
 ## التقنيات
-Flutter 3.47.0، Dart 3.13.0، SQLite عبر `sqflite` لبيانات الفعاليات، Firebase Authentication وCloud Firestore للهوية وملف الحساب فقط، Firebase Cloud Messaging للتنبيهات، `flutter_secure_storage` لجلسة الزائر، `mobile_scanner`، `flutter_tesseract_ocr` مع نموذجي `ara+eng`، ومكتبات PDF وQR. لا تزال مزامنة بيانات الأعمال إلى السحابة مؤجلة. تفاصيل القرار في [وثيقة المعمارية](docs/11-architecture-and-technology-decisions.md).
+Flutter 3.47.0، Dart 3.13.0، SQLite عبر `sqflite` لبيانات الفعاليات، Firebase Authentication وCloud Firestore للهوية وملف الحساب فقط، Firebase Cloud Messaging للتنبيهات، `flutter_secure_storage` لجلسة الزائر، `mobile_scanner`، وfork محلي من `flutter_tesseract_ocr` مع نموذجي `ara+eng`، ومكتبات PDF وQR. يعالج OCR البطاقة كاملة ثم يستخدم تمريرتين منفصلتين بقوائم أحرف للبريد والهاتف. لا تزال مزامنة بيانات الأعمال إلى السحابة مؤجلة. تفاصيل القرار في [وثيقة المعمارية](docs/11-architecture-and-technology-decisions.md).
 
 ## إعداد Firebase الحالي
 معرّف المشروع `smart-event-platform-63433` على خطة Spark، وطريقة Email/Password مفعّلة. قاعدة Firestore `(default)` إقليمية في الدمام (`me-central2`)؛ القواعد المنشورة تسمح للمستخدم بملفه فقط وتمنع منح دور المنظم أو المدير من العميل. التحليلات والنسخ الاحتياطي المجدول غير مفعّلين. راجع [دليل Firebase](docs/firebase-auth-firestore-integration-guide-ar.md) لإعداد CLI والنشر وحدود البيانات.
@@ -47,7 +47,7 @@ flutter analyze
 flutter test
 ```
 
-تتضمن أصول OCR نموذجي العربية والإنجليزية من `tessdata_fast` بحجم إجمالي يقارب 5.3 MiB قبل ضغط التطبيق، مع الترخيص والمصدر والبصمات في `assets/tessdata/README.md`. تجهز الخدمة نسخة الصورة للقراءة وتطبع أرقام الهاتف العربية والفارسية إلى ASCII دون تخمين رمز البلد. راجع نتائج الأسماء والشركات يدوياً؛ ولا يعد تحليل الحقول تلقائياً معصوماً من الخطأ. تظل الكاميرا وOCR بحاجة إلى اختبار عملي على جهاز Android؛ بناء iOS يتطلب macOS وXcode. راجع [خريطة مطابقة الشاشات](docs/28-ui-implementation-mapping.md) و[تقرير التدقيق الحالي](docs/reviews/2026-11-02-comprehensive-audit-ar.md).
+تتضمن أصول OCR نموذجي العربية والإنجليزية من `tessdata_fast` بحجم إجمالي يقارب 5.3 MiB قبل ضغط التطبيق، مع الترخيص والمصدر والبصمات في `assets/tessdata/README.md`. ينفذ OCR قراءة عامة ثم تمريرتين بقوائم أحرف مخصصة للبريد والهاتف، ويعود إلى القراءة العامة عند تعذر المرور المتخصص. تطبع الخدمة الأرقام العربية والفارسية إلى ASCII دون تخمين رمز البلد. راجع نتائج الأسماء والشركات يدوياً؛ ولا يعد تحليل الحقول تلقائياً معصوماً من الخطأ. لم يُختبر native Tesseract عملياً على جهاز؛ بناء iOS يتطلب macOS وXcode. راجع [خريطة مطابقة الشاشات](docs/28-ui-implementation-mapping.md) و[تقرير التدقيق الحالي](docs/reviews/2026-11-02-comprehensive-audit-ar.md).
 
 ## توليد أيقونات التطبيق
 إعداد `flutter_launcher_icons` موجود في `pubspec.yaml`. عند تغيير التصميم، استبدل `assets/branding/smart_event_launcher_icon.png`، واستبدل `assets/branding/smart_event_launcher_foreground.png` أيضاً إذا تغير شكل طبقة Android التكيفية، ثم شغّل:

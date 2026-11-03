@@ -23,7 +23,7 @@
 | 8 | Digital Badge QR | `DigitalBadgePage` → `MyTicketsPage` | يعرض QR حقيقياً مرتبطاً بتذكرة، مع nonce عشوائي 32 بايت؛ شاشة الشارة المستقلة لا تزال إحالة إلى التذاكر. |
 | 9 | Recommendations | `RecommendationsPage` | اقتراحات محلية مبنية على الجلسات والتقييمات/الحفظ المتاحة؛ fallback عند قلة البيانات محلي. |
 | 10 | Session Details & Rating | `SessionsPage` و`RateSessionDialog` | لا يسمح بالتقييم إلا بعد تحقق الحضور، ويمنع التكرار؛ تفاصيل الشاشة ليست مطابقة تماماً للصورة. |
-| 11 | Business Card OCR Scanner | `BusinessCardOcrPage` | Tesseract محلي بنموذجي `ara+eng`، تصحيح EXIF وتغيير حجم آمن للصورة، تطبيع الأرقام العربية/الفارسية والهاتف، ومراجعة/موافقة قبل الحفظ؛ يلزم اختبار OCR عملياً على أجهزة فعلية. |
+| 11 | Business Card OCR Scanner | `BusinessCardOcrPage` | Tesseract محلي بنموذجي `ara+eng`؛ قراءة عامة ثم تمريرتان بقوائم أحرف للبريد والهاتف، تصحيح EXIF وتغيير حجم آمن، وتطبيع الأرقام العربية/الفارسية؛ النتائج قابلة للمراجعة قبل الحفظ ويلزم اختبارها على أجهزة فعلية. |
 | 12 | Contacts / Networking | `ContactsPage` | بيانات محلية قابلة للبحث والإضافة من OCR والحذف بعد تأكيد؛ التحرير والمشاركة الشبكية غير مفعّلين. |
 | 13 | Organizer Dashboard | `OrganizerDashboardPage` | ملخص تشغيل فعلي من بيانات المنظم؛ الرسوم الحالية مؤشرات سعة مبسطة وليست نسخة مطابقة للمرجع. |
 | 14 | Create Event | `OrganizerEventEditorPage` | إنشاء وتحرير فعالية وربط المنظم؛ يلزم اختبار الجهاز النهائي وGolden للمقاسات. |

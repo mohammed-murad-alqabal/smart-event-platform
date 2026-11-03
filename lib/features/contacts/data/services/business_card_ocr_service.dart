@@ -23,7 +23,11 @@ final class BusinessCardDraft {
   final String rawText;
 }
 
-typedef BusinessCardOcrRunner = Future<String> Function(String imagePath);
+typedef BusinessCardOcrRunner = Future<String> Function(
+  String imagePath, {
+  required String language,
+  required Map<String, String> args,
+});
 typedef BusinessCardTempDirectoryProvider = Future<Directory> Function();
 
 /// Converts a camera image to a corrected, moderately sized PNG, then runs
@@ -41,6 +45,30 @@ final class BusinessCardOcrService {
 
   final BusinessCardOcrRunner _runner;
   final BusinessCardTempDirectoryProvider _tempDirectoryProvider;
+
+  static const Map<String, String> fullCardOcrArgs = {
+    'psm': '11',
+    'preserve_interword_spaces': '1',
+    // The Android engine is reused. Reinitialize once per card so field-pass
+    // whitelists from the previous image cannot leak into this full-card pass.
+    'reset_engine': '1',
+  };
+
+  static const Map<String, String> emailOcrArgs = {
+    'psm': '11',
+    'preserve_interword_spaces': '1',
+    'tessedit_char_whitelist': "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@._%+-!#\$&'*=/ ?^_`{|}~",
+    'load_system_dawg': 'false',
+    'load_freq_dawg': 'false',
+  };
+
+  static const Map<String, String> phoneOcrArgs = {
+    'psm': '11',
+    'preserve_interword_spaces': '1',
+    'tessedit_char_whitelist': '0123456789٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹+()-.٬، ',
+    'load_system_dawg': 'false',
+    'load_freq_dawg': 'false',
+  };
 
   static int _temporaryFileSequence = 0;
 
@@ -64,13 +92,31 @@ final class BusinessCardOcrService {
       final inputBytes = await source.readAsBytes();
       final processedBytes = await compute(_preprocessImageBytes, inputBytes);
       await processedFile.writeAsBytes(processedBytes, flush: true);
-      final recognizedText = await _runner(processedFile.path);
+      final recognizedText = await _runner(
+        processedFile.path,
+        language: 'ara+eng',
+        args: fullCardOcrArgs,
+      );
       if (recognizedText.trim().isEmpty) {
         throw const BusinessCardOcrException(
           'لم يُعثر على نص واضح. قرّب البطاقة، حسّن الإضاءة، أو أدخل البيانات يدوياً.',
         );
       }
-      return extractFields(recognizedText);
+      final emailText = await _runOptionalPass(
+        processedFile.path,
+        language: 'eng',
+        args: emailOcrArgs,
+      );
+      final phoneText = await _runOptionalPass(
+        processedFile.path,
+        language: 'ara+eng',
+        args: phoneOcrArgs,
+      );
+      return extractFields(
+        recognizedText,
+        emailText: emailText,
+        phoneText: phoneText,
+      );
     } finally {
       if (await processedFile.exists()) {
         await processedFile.delete();
@@ -78,16 +124,29 @@ final class BusinessCardOcrService {
     }
   }
 
-  static Future<String> _runTesseract(String imagePath) =>
-      FlutterTesseractOcr.extractText(
-        imagePath,
-        language: 'ara+eng',
-        args: const {
-          // Business cards contain short, spatially separated text lines.
-          'psm': '11',
-          'preserve_interword_spaces': '1',
-        },
-      );
+  Future<String> _runOptionalPass(
+    String imagePath, {
+    required String language,
+    required Map<String, String> args,
+  }) async {
+    try {
+      return await _runner(imagePath, language: language, args: args);
+    } catch (_) {
+      // Field-specific recognition is an enhancement; retain fields from the
+      // successful full-card pass if a secondary native call fails.
+      return '';
+    }
+  }
+
+  static Future<String> _runTesseract(
+    String imagePath, {
+    required String language,
+    required Map<String, String> args,
+  }) => FlutterTesseractOcr.extractText(
+    imagePath,
+    language: language,
+    args: args,
+  );
 
   /// Normalizes photo orientation, scales unusually small/large captures, and
   /// writes PNG bytes. It deliberately avoids forced binarization/grayscale:
@@ -132,7 +191,11 @@ final class BusinessCardOcrService {
 
   /// Extracts likely fields conservatively. The OCR text remains available in
   /// [BusinessCardDraft.rawText], and the UI still asks the user to review it.
-  static BusinessCardDraft extractFields(String rawText) {
+  static BusinessCardDraft extractFields(
+    String rawText, {
+    String emailText = '',
+    String phoneText = '',
+  }) {
     final lines = rawText
         .split(RegExp(r'\r?\n'))
         .map(normalizeDisplayText)
@@ -144,8 +207,16 @@ final class BusinessCardOcrService {
       caseSensitive: false,
     );
     final email =
-        emailPattern.firstMatch(rawText)?.group(0)?.toLowerCase() ?? '';
-    final phoneCandidate = _findPhone(lines);
+        _findEmail(emailText, emailPattern) ??
+        _findEmail(rawText, emailPattern) ??
+        '';
+    final supplementalPhoneLines = phoneText
+        .split(RegExp(r'\r?\n'))
+        .map(normalizeDisplayText)
+        .where((line) => line.isNotEmpty)
+        .toList(growable: false);
+    final phoneCandidate =
+        _findPhone(lines) ?? _findPhone(supplementalPhoneLines);
 
     final candidates = <String>[];
     for (final line in lines) {
@@ -169,6 +240,17 @@ final class BusinessCardOcrService {
       phone: phoneCandidate?.number ?? '',
       rawText: rawText,
     );
+  }
+
+  static String? _findEmail(String text, RegExp emailPattern) {
+    for (final line in text.split(RegExp(r'\r?\n'))) {
+      // Narrow email OCR can insert spaces around punctuation or split an
+      // address into adjacent tokens. Remove spacing only within that line.
+      final compactLine = line.replaceAll(RegExp(r'\s+'), '');
+      final match = emailPattern.firstMatch(compactLine);
+      if (match != null) return match.group(0)?.toLowerCase();
+    }
+    return null;
   }
 
   static final RegExp _phoneLabelPattern = RegExp(
