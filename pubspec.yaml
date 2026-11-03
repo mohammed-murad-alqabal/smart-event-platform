@@ -22,7 +22,6 @@ dependencies:
   flutter_local_notifications: ^19.4.0
   timezone: ^0.10.1
   shared_preferences: ^2.5.3
-  google_mlkit_text_recognition: ^0.15.0
   image_picker: ^1.2.3
   path_provider: ^2.1.5
   pdf: ^3.11.3
@@ -30,6 +29,8 @@ dependencies:
   firebase_auth: ^7.0.1
   cloud_firestore: ^7.1.0
   firebase_messaging: ^17.0.1
+  flutter_tesseract_ocr: ^0.4.31
+  image: ^4.11.0
 
 dev_dependencies:
   flutter_test:
@@ -43,6 +44,9 @@ flutter:
   assets:
     - assets/branding/smart_event_logo.png
     - assets/branding/smart_event_app_icon.png
+    - assets/tessdata_config.json
+    - assets/tessdata/ara.traineddata
+    - assets/tessdata/eng.traineddata
     - assets/events/
   fonts:
     - family: NotoSansArabic
