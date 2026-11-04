@@ -488,6 +488,7 @@ class ContactsPage extends ConsumerStatefulWidget {
 class _ContactsPageState extends ConsumerState<ContactsPage> {
   String query = '';
   String? deletingContactId;
+  String? editingContactId;
 
   @override
   Widget build(BuildContext context) => PageScaffold(
@@ -562,6 +563,10 @@ class _ContactsPageState extends ConsumerState<ContactsPage> {
                             final contact = filtered[index];
                             return _ContactCard(
                               contact: contact,
+                              editing: editingContactId == contact.id,
+                              onEdit: editingContactId == contact.id
+                                  ? null
+                                  : () => _editContact(context, contact),
                               onDelete: deletingContactId == contact.id
                                   ? null
                                   : () => _deleteContact(context, contact),
@@ -574,6 +579,67 @@ class _ContactsPageState extends ConsumerState<ContactsPage> {
           },
         ),
   );
+
+  Future<void> _editContact(
+    BuildContext context,
+    BusinessContactModel contact,
+  ) async {
+    final user = await ref.read(currentUserProvider.future);
+    if (!mounted || user == null) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('انتهت الجلسة؛ سجّل الدخول مجدداً.')),
+        );
+      }
+      return;
+    }
+    if (contact.ownerId != user.id) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('لا تملك صلاحية تعديل جهة الاتصال هذه.')),
+      );
+      return;
+    }
+    final values = await showDialog<_ContactEditValues>(
+      context: context,
+      builder: (_) => _ContactEditDialog(contact: contact),
+    );
+    if (values == null || !mounted) return;
+    setState(() => editingContactId = contact.id);
+    try {
+      final latestUser = await ref.read(currentUserProvider.future);
+      if (latestUser == null || latestUser.id != contact.ownerId) {
+        throw StateError('لا تملك صلاحية تعديل جهة الاتصال هذه.');
+      }
+      await LocalDataScope.of(context).contacts.update(
+        BusinessContactModel(
+          id: contact.id,
+          ownerId: latestUser.id,
+          name: values.name,
+          company: values.company,
+          email: values.email,
+          phone: values.phone,
+          source: contact.source,
+          consentedAt: contact.consentedAt,
+          createdAt: contact.createdAt,
+          updatedAt: DateTime.now().toUtc(),
+        ),
+      );
+      ref.invalidate(contactsProvider);
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('تم تعديل جهة الاتصال.')));
+      }
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذر تعديل جهة الاتصال: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => editingContactId = null);
+    }
+  }
 
   Future<void> _deleteContact(
     BuildContext context,
@@ -621,8 +687,15 @@ class _ContactsPageState extends ConsumerState<ContactsPage> {
 }
 
 class _ContactCard extends StatelessWidget {
-  const _ContactCard({required this.contact, required this.onDelete});
+  const _ContactCard({
+    required this.contact,
+    required this.editing,
+    required this.onEdit,
+    required this.onDelete,
+  });
   final BusinessContactModel contact;
+  final bool editing;
+  final VoidCallback? onEdit;
   final VoidCallback? onDelete;
   @override
   Widget build(BuildContext context) => Card(
@@ -637,12 +710,136 @@ class _ContactCard extends StatelessWidget {
       ),
       subtitle: Text('${contact.company}\n${contact.email}\n${contact.phone}'),
       isThreeLine: true,
-      trailing: IconButton(
-        onPressed: onDelete,
-        icon: const Icon(Icons.delete_outline),
-        tooltip: 'حذف',
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            onPressed: onEdit,
+            icon: editing
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.edit_outlined),
+            tooltip: 'تعديل',
+          ),
+          IconButton(
+            onPressed: onDelete,
+            icon: const Icon(Icons.delete_outline),
+            tooltip: 'حذف',
+          ),
+        ],
       ),
     ),
+  );
+}
+
+final class _ContactEditValues {
+  const _ContactEditValues({
+    required this.name,
+    required this.company,
+    required this.email,
+    required this.phone,
+  });
+  final String name;
+  final String company;
+  final String email;
+  final String phone;
+}
+
+class _ContactEditDialog extends StatefulWidget {
+  const _ContactEditDialog({required this.contact});
+  final BusinessContactModel contact;
+
+  @override
+  State<_ContactEditDialog> createState() => _ContactEditDialogState();
+}
+
+class _ContactEditDialogState extends State<_ContactEditDialog> {
+  late final TextEditingController nameController = TextEditingController(
+    text: widget.contact.name,
+  );
+  late final TextEditingController companyController = TextEditingController(
+    text: widget.contact.company,
+  );
+  late final TextEditingController emailController = TextEditingController(
+    text: widget.contact.email,
+  );
+  late final TextEditingController phoneController = TextEditingController(
+    text: widget.contact.phone,
+  );
+  final formKey = GlobalKey<FormState>();
+
+  @override
+  void dispose() {
+    nameController.dispose();
+    companyController.dispose();
+    emailController.dispose();
+    phoneController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('تعديل جهة الاتصال'),
+    content: Form(
+      key: formKey,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextFormField(
+              controller: nameController,
+              autofocus: true,
+              decoration: const InputDecoration(labelText: 'الاسم'),
+              validator: (value) => value == null || value.trim().isEmpty
+                  ? 'أدخل اسم جهة الاتصال.'
+                  : null,
+            ),
+            TextFormField(
+              controller: companyController,
+              decoration: const InputDecoration(labelText: 'الجهة'),
+            ),
+            TextFormField(
+              controller: emailController,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(labelText: 'البريد الإلكتروني'),
+              validator: (value) {
+                if (value == null || value.trim().isEmpty) return null;
+                return InputValidators.email(value);
+              },
+            ),
+            TextFormField(
+              controller: phoneController,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(labelText: 'الهاتف'),
+            ),
+          ],
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('إلغاء'),
+      ),
+      FilledButton(
+        onPressed: () {
+          if (!(formKey.currentState?.validate() ?? false)) return;
+          Navigator.pop(
+            context,
+            _ContactEditValues(
+              name: nameController.text.trim(),
+              company: companyController.text.trim(),
+              email: emailController.text.trim(),
+              phone: phoneController.text.trim(),
+            ),
+          );
+        },
+        child: const Text('حفظ'),
+      ),
+    ],
   );
 }
 

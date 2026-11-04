@@ -43,6 +43,8 @@ abstract final class DatabaseSchema {
         room_count INTEGER NOT NULL DEFAULT 1 CHECK (room_count > 0),
         qr_enabled INTEGER NOT NULL DEFAULT 1 CHECK (qr_enabled IN (0, 1)),
         public_registration_enabled INTEGER NOT NULL DEFAULT 1 CHECK (public_registration_enabled IN (0, 1)),
+        registered_count INTEGER NOT NULL DEFAULT 0 CHECK (registered_count >= 0),
+        is_published INTEGER NOT NULL DEFAULT 0 CHECK (is_published IN (0, 1)),
         status TEXT NOT NULL CHECK (status IN ('draft', 'active', 'completed', 'archived')),
         created_at TEXT NOT NULL,
         FOREIGN KEY (organizer_id) REFERENCES ${DatabaseConstants.users}(id)

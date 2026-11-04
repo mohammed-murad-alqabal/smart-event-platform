@@ -21,6 +21,7 @@ import '../features/events/data/models/registration_model.dart';
 import '../features/events/data/repositories/event_repository_impl.dart';
 import '../features/events/data/repositories/registration_repository_impl.dart';
 import '../features/events/domain/entities/event.dart';
+import '../features/events/domain/registration_policy.dart';
 import '../features/program/data/models/session_model.dart';
 import '../features/program/data/models/saved_session_model.dart';
 import '../features/program/data/repositories/saved_session_repository_impl.dart';
@@ -150,6 +151,120 @@ final class LocalAppData {
         0,
   );
 
+  /// Caches only the public projection; never creates a sync outbox write.
+  /// A complete successful server listing also marks removed publications as
+  /// hidden while retaining event rows required by existing tickets.
+  Future<void> cachePublicEvents(List<Event> values) async {
+    final publicEvents = values
+        .where((event) => event.isPublicCatalogEvent && event.isPublished)
+        .toList(growable: false);
+    final publishedIds = publicEvents.map((event) => event.id).toSet();
+    await database.transaction((tx) async {
+      final catalogUser = await tx.query(
+        DatabaseConstants.users,
+        where: 'id = ?',
+        whereArgs: [Event.publicCatalogOrganizerId],
+        limit: 1,
+      );
+      if (catalogUser.isEmpty) {
+        await tx.insert(DatabaseConstants.users, {
+          'id': Event.publicCatalogOrganizerId,
+          'name': 'كتالوج الفعاليات',
+          'email': 'public-event-catalog@local.invalid',
+          'role': 'organizer',
+          'phone': '',
+          'created_at': DateTime.now().toUtc().toIso8601String(),
+        });
+      }
+
+      final cachedRows = await tx.query(
+        DatabaseConstants.events,
+        where: 'organizer_id = ?',
+        whereArgs: [Event.publicCatalogOrganizerId],
+      );
+      for (final row in cachedRows) {
+        final id = row['id']! as String;
+        if (!publishedIds.contains(id)) {
+          await tx.update(
+            DatabaseConstants.events,
+            {'is_published': 0},
+            where: 'id = ?',
+            whereArgs: [id],
+          );
+        }
+      }
+
+      for (final event in publicEvents) {
+        final existing = await tx.query(
+          DatabaseConstants.events,
+          where: 'id = ?',
+          whereArgs: [event.id],
+          limit: 1,
+        );
+        if (existing.isNotEmpty &&
+            existing.first['organizer_id'] != Event.publicCatalogOrganizerId) {
+          // Never overwrite a locally owned event with a public projection.
+          continue;
+        }
+        final values = EventModel.fromEntity(event.copyWith(isPublished: true))
+            .toMap();
+        if (existing.isEmpty) {
+          await tx.insert(DatabaseConstants.events, values);
+        } else {
+          await tx.update(
+            DatabaseConstants.events,
+            values,
+            where: 'id = ?',
+            whereArgs: [event.id],
+          );
+        }
+      }
+    });
+  }
+
+  Future<void> updateCachedPublicEventCount({
+    required String eventId,
+    required int registeredCount,
+  }) async {
+    if (registeredCount < 0) throw ArgumentError.value(registeredCount);
+    await database.update(
+      DatabaseConstants.events,
+      {'registered_count': registeredCount},
+      where: 'id = ? AND organizer_id = ?',
+      whereArgs: [eventId, Event.publicCatalogOrganizerId],
+    );
+  }
+
+  Future<void> setEventPublished({
+    required String eventId,
+    required String ownerUid,
+    required bool published,
+  }) => database.transaction((tx) async {
+    final rows = await tx.query(
+      DatabaseConstants.events,
+      where: 'id = ? AND organizer_id = ?',
+      whereArgs: [eventId, ownerUid],
+      limit: 1,
+    );
+    if (rows.isEmpty) throw StateError('الفعالية غير مملوكة لهذا الحساب.');
+    final values = {'is_published': published ? 1 : 0};
+    await tx.update(
+      DatabaseConstants.events,
+      values,
+      where: 'id = ?',
+      whereArgs: [eventId],
+    );
+    final updated = {...rows.first, ...values};
+    await syncQueue.enqueueInTransaction(
+      tx,
+      ownerUid: ownerUid,
+      entityType: 'event',
+      entityId: eventId,
+      operation: SyncOperationType.update,
+      payload: EventModel.fromMap(updated).toMap(),
+    );
+  });
+
   Future<List<Session>> listSessions(String eventId) =>
       sessions.listByEvent(eventId);
 
@@ -276,6 +391,8 @@ final class LocalAppData {
   Future<TicketModel> registerForEvent({
     required String eventId,
     required String userId,
+    String? qrNonce,
+    bool serverConfirmed = false,
   }) async {
     final existing = await registrations.findForUser(eventId, userId);
     final existingTicket = existing == null
@@ -294,31 +411,36 @@ final class LocalAppData {
       );
       if (eventRows.isEmpty) throw StateError('الفعالية غير موجودة محلياً.');
       final event = eventRows.first;
-      final publicRegistrationEnabled =
-          ((event['public_registration_enabled'] as num?)?.toInt() ?? 1) != 0;
-      if (!publicRegistrationEnabled) {
-        throw StateError('التسجيل العام مغلق لهذه الفعالية.');
+      if (!serverConfirmed) {
+        final publicRegistrationEnabled =
+            ((event['public_registration_enabled'] as num?)?.toInt() ?? 1) != 0;
+        if (!publicRegistrationEnabled) {
+          throw StateError('التسجيل العام مغلق لهذه الفعالية.');
+        }
+        final startsAt = DateTime.parse(event['starts_at']! as String);
+        final closesAt = event['registration_closes_at'] as String?;
+        final registrationOpen = RegistrationPolicy.isOpen(
+          status: event['status']! as String,
+          publicRegistrationEnabled: publicRegistrationEnabled,
+          startsAt: startsAt,
+          closesAt: closesAt == null ? null : DateTime.parse(closesAt),
+          now: now,
+        );
+        if (!registrationOpen) throw StateError('التسجيل مغلق لهذه الفعالية.');
+        final count =
+            Sqflite.firstIntValue(
+              await tx.rawQuery(
+                '''SELECT COUNT(*) FROM ${DatabaseConstants.registrations} r
+                   INNER JOIN ${DatabaseConstants.tickets} t ON t.registration_id = r.id
+                   WHERE r.event_id = ? AND t.status != 'cancelled' ''',
+                [eventId],
+              ),
+            ) ??
+            0;
+        if (count >= (event['capacity']! as int)) {
+          throw StateError('اكتملت سعة الفعالية.');
+        }
       }
-      final startsAt = DateTime.parse(event['starts_at']! as String);
-      final closesAt = event['registration_closes_at'] as String?;
-      final registrationClosed =
-          closesAt != null && now.isAfter(DateTime.parse(closesAt));
-      if (event['status'] != 'active' ||
-          now.isAfter(startsAt) ||
-          registrationClosed)
-        throw StateError('التسجيل مغلق لهذه الفعالية.');
-      final count =
-          Sqflite.firstIntValue(
-            await tx.rawQuery(
-              '''SELECT COUNT(*) FROM ${DatabaseConstants.registrations} r
-                 INNER JOIN ${DatabaseConstants.tickets} t ON t.registration_id = r.id
-                 WHERE r.event_id = ? AND t.status != 'cancelled' ''',
-              [eventId],
-            ),
-          ) ??
-          0;
-      if (count >= (event['capacity']! as int))
-        throw StateError('اكتملت سعة الفعالية.');
       final registration = RegistrationModel(
         id: 'registration-$eventId-$userId',
         eventId: eventId,
@@ -336,9 +458,9 @@ final class LocalAppData {
         await tx.insert(DatabaseConstants.registrations, registration.toMap());
       }
       final random = Random.secure();
-      final nonce = base64Url.encode(
-        List<int>.generate(32, (_) => random.nextInt(256)),
-      );
+      final nonce =
+          qrNonce ??
+          base64Url.encode(List<int>.generate(32, (_) => random.nextInt(256)));
       final ticket = TicketModel(
         id: 'ticket-${registration.id}',
         registrationId: registration.id,
@@ -392,6 +514,117 @@ final class LocalAppData {
           ...ticket.toMap(),
           'public_event_snapshot': _publicEventSnapshot(
             event,
+            ownerUid: userId,
+          ),
+        },
+      );
+      return ticket;
+    });
+  }
+
+  /// Materializes a server-confirmed reservation into this UID's private cache.
+  /// This deliberately bypasses local capacity checks: the callable transaction
+  /// has already secured the seat globally.
+  Future<TicketModel> restorePublicRegistration({
+    required String eventId,
+    required String userId,
+    required String qrNonce,
+    required DateTime createdAt,
+  }) async {
+    if (qrNonce.trim().isEmpty) {
+      throw StateError('لا يحتوي الحجز السحابي على رمز تذكرة صالح.');
+    }
+    final registrationId = 'registration-$eventId-$userId';
+    final ticketId = 'ticket-$registrationId';
+    final now = createdAt.toUtc();
+    return database.transaction((tx) async {
+      final eventRows = await tx.query(
+        DatabaseConstants.events,
+        where: 'id = ? AND organizer_id = ?',
+        whereArgs: [eventId, Event.publicCatalogOrganizerId],
+        limit: 1,
+      );
+      if (eventRows.isEmpty) {
+        throw StateError('لم يتم تخزين الفعالية العامة محلياً بعد.');
+      }
+      final existingTickets = await tx.query(
+        DatabaseConstants.tickets,
+        where: 'registration_id = ?',
+        whereArgs: [registrationId],
+        limit: 1,
+      );
+      if (existingTickets.isNotEmpty &&
+          existingTickets.first['status'] != 'cancelled') {
+        return TicketModel.fromMap(existingTickets.first);
+      }
+
+      final registration = RegistrationModel(
+        id: registrationId,
+        eventId: eventId,
+        userId: userId,
+        createdAt: now,
+      );
+      final existingRegistration = await tx.query(
+        DatabaseConstants.registrations,
+        where: 'id = ?',
+        whereArgs: [registrationId],
+        limit: 1,
+      );
+      if (existingRegistration.isEmpty) {
+        await tx.insert(DatabaseConstants.registrations, registration.toMap());
+      } else {
+        await tx.update(
+          DatabaseConstants.registrations,
+          registration.toMap()..remove('id'),
+          where: 'id = ?',
+          whereArgs: [registrationId],
+        );
+      }
+      final ticket = TicketModel(
+        id: ticketId,
+        registrationId: registrationId,
+        qrNonce: qrNonce,
+        issuedAt: now,
+        status: 'issued',
+      );
+      if (existingTickets.isEmpty) {
+        await tx.insert(DatabaseConstants.tickets, ticket.toMap());
+      } else {
+        await tx.update(
+          DatabaseConstants.tickets,
+          ticket.toMap()..remove('id'),
+          where: 'id = ?',
+          whereArgs: [ticketId],
+        );
+      }
+      await syncQueue.enqueueInTransaction(
+        tx,
+        ownerUid: userId,
+        entityType: 'registration',
+        entityId: registrationId,
+        operation: existingRegistration.isEmpty
+            ? SyncOperationType.create
+            : SyncOperationType.update,
+        payload: {
+          ...registration.toMap(),
+          'public_event_snapshot': _publicEventSnapshot(
+            eventRows.first,
+            ownerUid: userId,
+          ),
+        },
+      );
+      await syncQueue.enqueueInTransaction(
+        tx,
+        ownerUid: userId,
+        entityType: 'ticket',
+        entityId: ticketId,
+        operation: existingTickets.isEmpty
+            ? SyncOperationType.create
+            : SyncOperationType.update,
+        payload: {
+          ...ticket.toMap(),
+          'public_event_snapshot': _publicEventSnapshot(
+            eventRows.first,
             ownerUid: userId,
           ),
         },
@@ -461,6 +694,27 @@ final class LocalAppData {
         },
       );
     });
+  }
+
+  /// Performs the local attendance guard before releasing a cloud seat.
+  /// [cancelRegistration] repeats the check in its write transaction.
+  Future<void> validateCanCancelRegistration({
+    required String eventId,
+    required String userId,
+  }) async {
+    final registration = await registrations.findForUser(eventId, userId);
+    if (registration == null) throw StateError('لا يوجد تسجيل لهذا المستخدم.');
+    final ticket = await tickets.findByRegistration(registration.id);
+    if (ticket == null) throw StateError('التذكرة غير موجودة.');
+    final attendance = await database.query(
+      DatabaseConstants.attendance,
+      where: 'ticket_id = ?',
+      whereArgs: [ticket.id],
+      limit: 1,
+    );
+    if (attendance.isNotEmpty || ticket.status == 'used') {
+      throw StateError('لا يمكن إلغاء تسجيل تم استخدام تذكرته للحضور.');
+    }
   }
 
   Future<void> saveSessionForUser({
@@ -645,7 +899,9 @@ final class LocalAppData {
     required String ownerUid,
   }) => {
     'id': row['id'],
-    'organizer_id': row['organizer_id'] == ownerUid
+    'organizer_id': row['organizer_id'] == Event.publicCatalogOrganizerId
+        ? Event.publicCatalogOrganizerId
+        : row['organizer_id'] == ownerUid
         ? ownerUid
         : _publicOrganizerStubId(row['id']),
     'title': row['title'],
@@ -661,6 +917,8 @@ final class LocalAppData {
     'room_count': row['room_count'],
     'qr_enabled': row['qr_enabled'],
     'public_registration_enabled': row['public_registration_enabled'],
+    'registered_count': row['registered_count'] ?? 0,
+    'is_published': row['is_published'] ?? 0,
     'status': row['status'],
     'created_at': row['created_at'],
   };

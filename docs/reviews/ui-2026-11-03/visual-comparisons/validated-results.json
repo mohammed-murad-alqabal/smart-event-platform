@@ -152,13 +152,13 @@
       1256,
       2440
     ],
-    "different_pixels_pct_exact": 98.4044233807267,
-    "different_pixels_pct_tolerance_10": 51.4862073155912,
-    "mae_rgb": 63.181809251832945,
+    "different_pixels_pct_exact": 98.40381577348401,
+    "different_pixels_pct_tolerance_10": 51.48286547575647,
+    "mae_rgb": 63.18142848462754,
     "mae_by_channel_rgb": [
-      68.24010207801678,
-      61.46151719528497,
-      59.843808482197105
+      68.23955826953457,
+      61.46111009843237,
+      59.84361708591567
     ],
     "p95_max_channel_difference": 254.0,
     "note": "التقاط ثابت من صفحة الإنتاج باستخدام fixture محلي؛ ليس اختبار جهاز Android.",
@@ -284,13 +284,13 @@
       1256,
       2440
     ],
-    "different_pixels_pct_exact": 97.95114837768865,
-    "different_pixels_pct_tolerance_10": 38.31540891967432,
-    "mae_rgb": 38.688090898043505,
+    "different_pixels_pct_exact": 97.95783205735812,
+    "different_pixels_pct_tolerance_10": 38.71521448535666,
+    "mae_rgb": 39.10827054725159,
     "mae_by_channel_rgb": [
-      33.99594118361891,
-      39.38443310244258,
-      42.68389840806903
+      34.53217584153603,
+      39.74639688905092,
+      43.04623891116782
     ],
     "p95_max_channel_difference": 247.0,
     "note": "التقاط ثابت من صفحة الإنتاج باستخدام fixture محلي؛ ليس اختبار جهاز Android.",
@@ -359,7 +359,7 @@
       84.6020415603354
     ],
     "p95_max_channel_difference": 246.0,
-    "note": "تغطية جزئية: golden لحالة OCR قبل التقاط صورة؛ لا كاميرا أو إذن جهاز أو نتيجة OCR حقيقية في Widget renderer.",
+    "note": "تغطية جزئية: golden لحالة OCR قبل التقاط صورة؛ Widget renderer لا يختبر كاميرا أو أذونات جهاز أو OCR native. أفاد المستخدم باختبار الكاميرا والأذونات على محاكيه.",
     "audit_report": "docs/reviews/ui-2026-11-03/11-business-card-ocr-scanner.md"
   },
   {
@@ -383,15 +383,15 @@
       1256,
       2440
     ],
-    "different_pixels_pct_exact": 99.96749301251671,
-    "different_pixels_pct_tolerance_10": 81.0292866690971,
-    "mae_rgb": 50.04485255397578,
+    "different_pixels_pct_exact": 99.97873374650625,
+    "different_pixels_pct_tolerance_10": 80.84670069267226,
+    "mae_rgb": 48.8196307773322,
     "mae_by_channel_rgb": [
-      55.11145339652449,
-      50.12054927694738,
-      44.902554988455464
+      53.692623648073884,
+      49.01858670555353,
+      43.74768197836918
     ],
-    "p95_max_channel_difference": 248.0,
+    "p95_max_channel_difference": 246.0,
     "note": "التقاط ثابت من صفحة الإنتاج باستخدام fixture محلي؛ ليس اختبار جهاز Android.",
     "audit_report": "docs/reviews/ui-2026-11-03/12-contacts-networking-screen.md"
   },
@@ -416,13 +416,13 @@
       1256,
       2440
     ],
-    "different_pixels_pct_exact": 97.3107303439057,
-    "different_pixels_pct_tolerance_10": 57.121764491432735,
-    "mae_rgb": 56.36269797869324,
+    "different_pixels_pct_exact": 97.30313525337222,
+    "different_pixels_pct_tolerance_10": 55.786547575647106,
+    "mae_rgb": 53.1029793008466,
     "mae_by_channel_rgb": [
-      60.374313403815776,
-      53.24875744318872,
-      55.465023089075224
+      54.32462632154575,
+      51.36923076923077,
+      53.61508081176328
     ],
     "p95_max_channel_difference": 252.0,
     "note": "التقاط ثابت من صفحة الإنتاج باستخدام fixture محلي؛ ليس اختبار جهاز Android.",
@@ -449,13 +449,13 @@
       1256,
       2440
     ],
-    "different_pixels_pct_exact": 97.63853445133066,
-    "different_pixels_pct_tolerance_10": 44.17395795357881,
-    "mae_rgb": 47.053129177299795,
+    "different_pixels_pct_exact": 97.48146797909831,
+    "different_pixels_pct_tolerance_10": 43.94185198687568,
+    "mae_rgb": 46.18415360311095,
     "mae_by_channel_rgb": [
-      52.58202697776157,
-      44.28460019443432,
-      44.292760359703486
+      51.46648134645765,
+      43.55688115202333,
+      43.529098310851865
     ],
     "p95_max_channel_difference": 253.0,
     "note": "التقاط ثابت من صفحة الإنتاج باستخدام fixture محلي؛ ليس اختبار جهاز Android.",

@@ -41,16 +41,19 @@ void main() {
   Event event({
     String id = 'event-owned',
     String organizerId = 'organizer-1',
+    int capacity = 100,
+    DateTime? startsAt,
+    DateTime? endsAt,
   }) => EventModel(
     id: id,
     organizerId: organizerId,
     title: 'فعالية المنظم',
     description: 'وصف',
-    startsAt: DateTime.utc(2026, 5, 1, 9),
-    endsAt: DateTime.utc(2026, 5, 1, 17),
+    startsAt: startsAt ?? DateTime.utc(2026, 5, 1, 9),
+    endsAt: endsAt ?? DateTime.utc(2026, 5, 1, 17),
     registrationClosesAt: DateTime.utc(2026, 4, 30, 23),
     location: 'قاعة الاختبار',
-    capacity: 100,
+    capacity: capacity,
     status: 'draft',
     createdAt: DateTime.utc(2026, 1, 1),
   );
@@ -161,6 +164,100 @@ void main() {
     );
   });
 
+  test('يرفض تعديل الفعالية بما يبطل جلسة موجودة', () async {
+    final service = await openService();
+    await service.createEvent(actor: organizer, event: event());
+    await service.createSession(
+      actor: organizer,
+      session: Session(
+        id: 'session-existing',
+        eventId: 'event-owned',
+        title: 'جلسة قائمة',
+        description: '',
+        startsAt: DateTime.utc(2026, 5, 1, 10),
+        endsAt: DateTime.utc(2026, 5, 1, 11),
+        maxAttendees: 80,
+      ),
+    );
+
+    await expectLater(
+      service.updateEvent(actor: organizer, event: event(capacity: 79)),
+      throwsA(isA<OrganizerCrudFailure>()),
+    );
+    await expectLater(
+      service.updateEvent(
+        actor: organizer,
+        event: event(endsAt: DateTime.utc(2026, 5, 1, 10, 30)),
+      ),
+      throwsA(isA<OrganizerCrudFailure>()),
+    );
+    final unchanged = (await service.listEvents(organizer)).single;
+    expect(unchanged.capacity, 100);
+    expect(unchanged.endsAt.hour, 17);
+  });
+
+  test('يرفض سعة جلسة أكبر من القاعة ويحمي القاعة عند خفض سعتها', () async {
+    final service = await openService();
+    await service.createEvent(actor: organizer, event: event());
+    const room = Room(
+      id: 'room-small',
+      eventId: 'event-owned',
+      name: 'قاعة صغيرة',
+      capacity: 20,
+    );
+    await service.createRoom(actor: organizer, room: room);
+
+    await expectLater(
+      service.createSession(
+        actor: organizer,
+        session: Session(
+          id: 'session-too-large',
+          eventId: 'event-owned',
+          roomId: room.id,
+          title: 'جلسة أكبر من القاعة',
+          description: '',
+          startsAt: DateTime.utc(2026, 5, 1, 10),
+          endsAt: DateTime.utc(2026, 5, 1, 11),
+          maxAttendees: 21,
+        ),
+      ),
+      throwsA(isA<OrganizerCrudFailure>()),
+    );
+    await service.createSession(
+      actor: organizer,
+      session: Session(
+        id: 'session-fits-room',
+        eventId: 'event-owned',
+        roomId: room.id,
+        title: 'جلسة مناسبة',
+        description: '',
+        startsAt: DateTime.utc(2026, 5, 1, 10),
+        endsAt: DateTime.utc(2026, 5, 1, 11),
+        maxAttendees: 20,
+      ),
+    );
+
+    await expectLater(
+      service.updateRoom(
+        actor: organizer,
+        room: const Room(
+          id: 'room-small',
+          eventId: 'event-owned',
+          name: 'قاعة صغيرة',
+          capacity: 19,
+        ),
+      ),
+      throwsA(isA<OrganizerCrudFailure>()),
+    );
+    expect(
+      (await service.listRooms(
+        actor: organizer,
+        eventId: event().id,
+      )).single.capacity,
+      20,
+    );
+  });
+
   test('يدير القاعات والمتحدثين ويتحقق من تبعيتهما للفعالية', () async {
     final service = await openService();
     await service.createEvent(actor: organizer, event: event());
@@ -212,6 +309,15 @@ void main() {
       room.id,
     );
 
+    await expectLater(
+      service.deleteRoom(actor: organizer, roomId: room.id),
+      throwsA(isA<OrganizerCrudFailure>()),
+    );
+    await expectLater(
+      service.deleteSpeaker(actor: organizer, speakerId: speaker.id),
+      throwsA(isA<OrganizerCrudFailure>()),
+    );
+    await service.deleteSession(actor: organizer, sessionId: session.id);
     await service.deleteRoom(actor: organizer, roomId: room.id);
     await service.deleteSpeaker(actor: organizer, speakerId: speaker.id);
     expect(
@@ -263,12 +369,32 @@ void main() {
       'checked_in_at': '2026-05-01T10:05:00.000Z',
     });
 
+    await database.insert(
+      'events',
+      eventValues(id: 'event-other', organizerId: organizer.id),
+    );
+    await database.insert('sessions', {
+      'id': 'session-other',
+      'event_id': 'event-other',
+      'title': 'جلسة فعالية أخرى',
+      'description': '',
+      'starts_at': '2026-05-01T10:00:00.000Z',
+      'ends_at': '2026-05-01T11:00:00.000Z',
+    });
+    await database.insert('attendance', {
+      'id': 'attendance-other-session',
+      'ticket_id': 'ticket-attendee',
+      'session_id': 'session-other',
+      'checked_in_at': '2026-05-01T10:06:00.000Z',
+    });
+
     final service = OrganizerManagementService(database);
     final attendees = await service.listAttendees(actor: organizer);
     expect(attendees, hasLength(1));
     expect(attendees.single.name, 'مستخدم اختبار');
     expect(attendees.single.ticketStatus, 'issued');
     expect(attendees.single.hasAttended, isTrue);
+    expect(attendees.single.attendedSessions, 1);
     final log = await service.listAttendanceLog(
       actor: organizer,
       eventId: 'event-owned',
@@ -276,8 +402,8 @@ void main() {
     expect(log, hasLength(1));
     expect(log.single.sessionTitle, 'جلسة');
     expect(
-      () => service.listAttendees(actor: organizer, eventId: 'event-other'),
-      throwsA(isA<OrganizerCrudFailure>()),
+      await service.listAttendees(actor: organizer, eventId: 'event-other'),
+      isEmpty,
     );
   });
 
@@ -311,6 +437,39 @@ void main() {
       attendees: [],
     ).summaryCsv();
     expect(csv, contains('"event_title","فعالية، تجريبية"'));
+    final attendeeCsv = OrganizerEventReport(
+      eventId: 'event-owned',
+      eventTitle: 'فعالية، تجريبية',
+      sessionCount: 2,
+      registrationCount: 1,
+      attendedParticipantCount: 1,
+      attendanceCheckInCount: 2,
+      attendees: [
+        OrganizerAttendee(
+          userId: 'user-1',
+          name: 'اسم، "مقتبس"',
+          email: 'person@example.test',
+          eventId: 'event-owned',
+          eventTitle: 'فعالية، تجريبية',
+          registeredAt: DateTime.utc(2026, 4, 1),
+          ticketStatus: 'issued',
+          attendedSessions: 2,
+        ),
+      ],
+    ).attendeesCsv();
+    expect(attendeeCsv, contains('"report_summary","value"'));
+    expect(attendeeCsv, contains('"attendance_check_ins","2"'));
+    expect(
+      attendeeCsv,
+      contains(
+        '"name","email","event","registered_at","ticket_status","attended_sessions"',
+      ),
+    );
+    expect(attendeeCsv, contains('"اسم، ""مقتبس"""'));
+    expect(
+      attendeeCsv.indexOf('"report_summary","value"'),
+      lessThan(attendeeCsv.indexOf('"name","email"')),
+    );
     expect(
       () => reports.eventReport(actor: organizer, eventId: 'event-other'),
       throwsA(isA<OrganizerCrudFailure>()),

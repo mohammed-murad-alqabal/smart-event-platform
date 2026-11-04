@@ -87,7 +87,14 @@ class _OrganizerSessionsPageState extends ConsumerState<OrganizerSessionsPage> {
               children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 18, 16, 10),
-                  child: _EventSelectorLabel(title: event.title),
+                  child: _EventSelectorLabel(
+                    title: event.title,
+                    onManageResources: () => Navigator.pushNamed(
+                      context,
+                      AppRoutes.manageResources,
+                      arguments: widget.eventId,
+                    ),
+                  ),
                 ),
                 if (auxiliaryError != null)
                   Padding(
@@ -394,9 +401,13 @@ class _HeaderClipper extends CustomClipper<Path> {
 }
 
 class _EventSelectorLabel extends StatelessWidget {
-  const _EventSelectorLabel({required this.title});
+  const _EventSelectorLabel({
+    required this.title,
+    required this.onManageResources,
+  });
 
   final String title;
+  final VoidCallback onManageResources;
 
   @override
   Widget build(BuildContext context) {
@@ -430,6 +441,12 @@ class _EventSelectorLabel extends StatelessWidget {
                 fontWeight: FontWeight.w700,
               ),
             ),
+          ),
+          const SizedBox(width: 8),
+          OutlinedButton.icon(
+            onPressed: onManageResources,
+            icon: const Icon(Icons.tune, size: 18),
+            label: const Text('الموارد'),
           ),
         ],
       ),

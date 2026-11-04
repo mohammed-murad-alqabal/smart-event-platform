@@ -72,6 +72,8 @@ final class SyncApplyService {
       'room_count',
       'qr_enabled',
       'public_registration_enabled',
+      'registered_count',
+      'is_published',
       'status',
       'created_at',
     },
@@ -123,6 +125,8 @@ final class SyncApplyService {
     'room_count',
     'qr_enabled',
     'public_registration_enabled',
+    'registered_count',
+    'is_published',
     'status',
     'created_at',
   };
@@ -874,6 +878,8 @@ final class SyncApplyService {
       'qr_enabled': snapshot['qr_enabled'] ?? 1,
       'public_registration_enabled':
           snapshot['public_registration_enabled'] ?? 1,
+      'registered_count': snapshot['registered_count'] ?? 0,
+      'is_published': snapshot['is_published'] ?? 0,
       'status': snapshot['status'] ?? 'active',
       'created_at':
           snapshot['created_at'] ?? source.createdAt.toUtc().toIso8601String(),
@@ -1144,6 +1150,26 @@ final class SyncApplyService {
       )).isNotEmpty;
     }
 
+    Future<bool> belongsToEvent(
+      String table,
+      Object? id,
+      Object? eventId,
+    ) async {
+      if (id is! String ||
+          id.isEmpty ||
+          eventId is! String ||
+          eventId.isEmpty) {
+        return false;
+      }
+      return (await db.query(
+        table,
+        columns: const ['id'],
+        where: 'id = ? AND event_id = ?',
+        whereArgs: [id, eventId],
+        limit: 1,
+      )).isNotEmpty;
+    }
+
     switch (entityType) {
       case 'event':
         return exists(DatabaseConstants.users, values['organizer_id']);
@@ -1154,10 +1180,18 @@ final class SyncApplyService {
         if (!await exists(DatabaseConstants.events, values['event_id']))
           return false;
         if (values['room_id'] != null &&
-            !await exists(DatabaseConstants.rooms, values['room_id']))
+            !await belongsToEvent(
+              DatabaseConstants.rooms,
+              values['room_id'],
+              values['event_id'],
+            ))
           return false;
         if (values['speaker_id'] != null &&
-            !await exists(DatabaseConstants.speakers, values['speaker_id']))
+            !await belongsToEvent(
+              DatabaseConstants.speakers,
+              values['speaker_id'],
+              values['event_id'],
+            ))
           return false;
         return true;
       case 'registration':

@@ -26,6 +26,14 @@ final class OrganizerEventReport {
 
   String attendeesCsv() {
     final rows = <List<String>>[
+      ['report_summary', 'value'],
+      ['event_title', eventTitle],
+      ['sessions', '$sessionCount'],
+      ['registrations', '$registrationCount'],
+      ['attended_participants', '$attendedParticipantCount'],
+      ['attendance_check_ins', '$attendanceCheckInCount'],
+      ['attendance_rate', attendanceRate.toStringAsFixed(4)],
+      [],
       [
         'name',
         'email',

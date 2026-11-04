@@ -2,8 +2,8 @@
 
 - **screen_id:** `06`
 - **الحالة:** `rendered`
-- **الاختبار:** [`test/visual_comparisons/screen_06_golden_test.dart`](../../../test/visual_comparisons/screen_06_golden_test.dart)
-- **golden:** [`test/goldens/visual_screen_06.png`](../../../test/goldens/visual_screen_06.png)
+- **الاختبار:** [`test/visual_comparisons/screen_06_golden_test.dart`](../../../../test/visual_comparisons/screen_06_golden_test.dart)
+- **golden:** [`test/goldens/visual_screen_06.png`](../../../../test/goldens/visual_screen_06.png)
 - **المقارنة:** [`comparisons/screen_06_reference_vs_flutter.png`](../comparisons/screen_06_reference_vs_flutter.png)
 
 ## طريقة القياس

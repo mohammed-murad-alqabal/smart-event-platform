@@ -176,3 +176,49 @@ test('يرفض القراءة والكتابة دون مصادقة', async () =>
   await assertFails(getDoc(reference));
   await assertFails(setDoc(reference, validRecord('owner-a')));
 });
+
+test('public catalog is authenticated-read only and attendee records are exact-owner get only', async () => {
+  const event = {
+    id: 'public-event-1',
+    title: 'Public event',
+    capacity: 5,
+    isPublished: true,
+    registeredCount: 0,
+  };
+  const unpublishedEvent = {
+    id: 'unpublished-event',
+    title: 'Unpublished event',
+    isPublished: false,
+  };
+  const registration = {
+    userUid: 'participant-a',
+    status: 'registered',
+    qrNonce: 'private-nonce',
+    createdAt: Timestamp.fromDate(new Date('2026-11-03T12:00:00.000Z')),
+  };
+  await environment.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, 'public_events', event.id), event);
+    await setDoc(doc(db, 'public_events', unpublishedEvent.id), unpublishedEvent);
+    await setDoc(doc(db, 'public_event_registrations', 'registration-public-event-1-participant-a'), registration);
+  });
+
+  const participant = environment.authenticatedContext('participant-a').firestore();
+  const otherParticipant = environment.authenticatedContext('participant-b').firestore();
+  const unauthenticated = environment.unauthenticatedContext().firestore();
+  await assertSucceeds(getDoc(doc(participant, 'public_events', event.id)));
+  const missingEvent = await getDoc(doc(participant, 'public_events', 'missing-event'));
+  assert.equal(missingEvent.exists(), false);
+  await assertSucceeds(
+    getDocs(query(collection(participant, 'public_events'), where('isPublished', '==', true))),
+  );
+  await assertFails(getDoc(doc(participant, 'public_events', unpublishedEvent.id)));
+  await assertFails(setDoc(doc(participant, 'public_events', 'client-write'), event));
+  await assertFails(getDoc(doc(unauthenticated, 'public_events', event.id)));
+  await assertSucceeds(getDoc(doc(participant, 'public_event_registrations', 'registration-public-event-1-participant-a')));
+  await assertFails(getDoc(doc(otherParticipant, 'public_event_registrations', 'registration-public-event-1-participant-a')));
+  await assertFails(getDocs(collection(participant, 'public_event_registrations')));
+  await assertFails(setDoc(doc(participant, 'public_event_registrations', 'registration-public-event-1-participant-a'), registration));
+  await assertFails(getDoc(doc(participant, 'public_event_control', event.id)));
+  await assertFails(getDoc(doc(participant, 'registration_idempotency', 'anything')));
+});

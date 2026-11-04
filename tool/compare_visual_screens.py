@@ -33,7 +33,7 @@ PARTIAL_SCREENS = {11}
 SPECIAL_NOTES = {
     1: "اسم الملف يتضمن Splash، لكن محتوى الصورة هو شاشة تسجيل الدخول؛ الاختبار يقارن LoginPage.",
     2: "اسم الملف يتضمن Login، لكن محتوى الصورة هو شاشة Splash؛ الاختبار يقارن SplashPage.",
-    11: "تغطية جزئية: golden لحالة OCR قبل التقاط صورة؛ لا كاميرا أو إذن جهاز أو نتيجة OCR حقيقية في Widget renderer.",
+    11: "تغطية جزئية: golden لحالة OCR قبل التقاط صورة؛ Widget renderer لا يختبر كاميرا أو أذونات جهاز أو OCR native. أفاد المستخدم باختبار الكاميرا والأذونات على محاكيه.",
 }
 
 
@@ -163,14 +163,14 @@ def main() -> None:
     for row in results:
         sid = str(row["screen_id"])
         screen_report = REPORT_DIR / f"screen-{sid}.md"
-        comparison = str(row["comparison"]).replace("docs/reviews/ui-2026-11-03/", "")
+        comparison = relative(ROOT / str(row["comparison"]), SUMMARY_PATH.parent)
         report_rows.append(
             f"| {sid} | {row['status']} | {float(row['different_pixels_pct_exact']):.4f}% | {float(row['different_pixels_pct_tolerance_10']):.4f}% | {float(row['mae_rgb']):.4f} | [التقرير]({relative(screen_report, SUMMARY_PATH.parent)}) | [المقارنة]({comparison}) |"
         )
     summary = [
         "# التقرير النهائي للمقارنة المرئية — 23 شاشة",
         "",
-        "**النتيجة التشغيلية:** جرى تشغيل اختبارات Widget الـ23 تسلسلياً باستخدام Flutter SDK المحلي، ونجحت `23/23`. الشاشة 11 جزئية لأن OCR والكاميرا الفعليين يتطلبان جهازاً. هذا ليس اختبار Android emulator؛ لا يوجد AVD/`adb`/`emulator` في البيئة.",
+        "**النتيجة التشغيلية:** جرى تشغيل اختبارات Widget الـ23 تسلسلياً باستخدام Flutter SDK المحلي، ونجحت `23/23`. الشاشة 11 جزئية لأن OCR native يتطلب جهازاً. أفاد المستخدم بأنه اختبر الكاميرا والأذونات على محاكي Android لديه؛ لم نُعد اختبارها في هذه البيئة التي لا توفر AVD/`adb`/`emulator`.",
         "",
         "## المنهج",
         "",
@@ -194,7 +194,7 @@ def main() -> None:
         "",
         "- المقارنة عبر Flutter Widget renderer، لا محاكي Android أو جهاز حقيقي.",
         "- البيانات/الهوية تُثبت محلياً في fixtures ولا تشمل Firebase أو شبكة حقيقية.",
-        "- QR screenshot لا يختبر فك الكاميرا أو الأذونات. OCR لا يلتقط بطاقة فعلية ولا يثبت دعم العربية.",
+        "- QR screenshot لا يختبر فك الكاميرا أو الأذونات (اختبارها على محاكي المستخدم تأكيد مستقل). OCR لا يلتقط بطاقة فعلية ولا يثبت تشغيل Tesseract native بالعربية.",
         "- 01/02 أصلان باسمين معكوسين؛ النتائج تتبع المحتوى الفعلي لا اسم الصورة.",
         "- 14 و17 مستثنات من هذه الدفعة، ولهما goldens وتقارير منفصلة سابقة.",
         "",
