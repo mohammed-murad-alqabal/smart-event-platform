@@ -152,13 +152,13 @@
       1256,
       2440
     ],
-    "different_pixels_pct_exact": 98.56908494349253,
-    "different_pixels_pct_tolerance_10": 56.58798152873983,
-    "mae_rgb": 83.06212784056386,
+    "different_pixels_pct_exact": 98.6386559727792,
+    "different_pixels_pct_tolerance_10": 58.16259569814072,
+    "mae_rgb": 87.59232085713128,
     "mae_by_channel_rgb": [
-      92.09510876169644,
-      79.48114594725969,
-      77.61012881273545
+      98.01017438327865,
+      83.4651992951756,
+      81.3015888929396
     ],
     "p95_max_channel_difference": 254.0,
     "note": "التقاط ثابت من صفحة الإنتاج باستخدام fixture محلي؛ ليس اختبار جهاز Android.",

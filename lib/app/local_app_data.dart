@@ -392,7 +392,7 @@ final class LocalAppData {
     required String eventId,
     required String userId,
     String? qrNonce,
-    bool serverConfirmed = false,
+    bool remoteConfirmed = false,
   }) async {
     final existing = await registrations.findForUser(eventId, userId);
     final existingTicket = existing == null
@@ -411,7 +411,7 @@ final class LocalAppData {
       );
       if (eventRows.isEmpty) throw StateError('الفعالية غير موجودة محلياً.');
       final event = eventRows.first;
-      if (!serverConfirmed) {
+      if (!remoteConfirmed) {
         final publicRegistrationEnabled =
             ((event['public_registration_enabled'] as num?)?.toInt() ?? 1) != 0;
         if (!publicRegistrationEnabled) {
@@ -522,8 +522,8 @@ final class LocalAppData {
     });
   }
 
-  /// Materializes a server-confirmed reservation into this UID's private cache.
-  /// This deliberately bypasses local capacity checks: the callable transaction
+  /// Materializes a Firestore-confirmed reservation into this UID's private cache.
+  /// This deliberately bypasses local capacity checks: the remote transaction
   /// has already secured the seat globally.
   Future<TicketModel> restorePublicRegistration({
     required String eventId,

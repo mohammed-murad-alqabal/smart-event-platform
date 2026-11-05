@@ -10,12 +10,85 @@ service cloud.firestore {
       return signedIn() && request.auth.uid == uid;
     }
 
+    function hasRole(role) {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == role;
+    }
+
+    function publicEventPath(eventId) {
+      return /databases/$(database)/documents/public_events/$(eventId);
+    }
+
+    function eventControlPath(eventId) {
+      return /databases/$(database)/documents/public_event_control/$(eventId);
+    }
+
+    function registrationPath(eventId, uid) {
+      return /databases/$(database)/documents/public_events/$(eventId)/registrations/$(uid);
+    }
+
+    function ownsPublicEvent(eventId) {
+      return hasRole('organizer')
+        && exists(eventControlPath(eventId))
+        && get(eventControlPath(eventId)).data.ownerUid == request.auth.uid;
+    }
+
+    function validPublicEvent(eventId, data) {
+      return data.keys().hasAll([
+          'id', 'title', 'description', 'startsAt', 'endsAt',
+          'registrationClosesAt', 'location', 'capacity', 'eventType',
+          'roomCount', 'qrEnabled', 'publicRegistrationEnabled', 'status',
+          'isPublished', 'registeredCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'title', 'description', 'startsAt', 'endsAt',
+          'registrationClosesAt', 'location', 'capacity', 'eventType',
+          'roomCount', 'qrEnabled', 'publicRegistrationEnabled', 'status',
+          'isPublished', 'registeredCount', 'createdAt', 'updatedAt'
+        ])
+        && data.id == eventId
+        && data.title is string
+        && data.title.size() > 0
+        && data.title.size() <= 200
+        && data.description is string
+        && data.description.size() <= 5000
+        && data.location is string
+        && data.location.size() <= 500
+        && data.startsAt is timestamp
+        && data.endsAt is timestamp
+        && data.endsAt > data.startsAt
+        && (data.registrationClosesAt == null
+          || (data.registrationClosesAt is timestamp
+            && data.registrationClosesAt <= data.startsAt));
+    }
+
+    function validPublicEventRemainder(eventId, data) {
+      return data.capacity is int
+        && data.capacity >= 1
+        && data.capacity <= 100000
+        && data.roomCount is int
+        && data.roomCount >= 0
+        && data.roomCount <= 100000
+        && data.eventType in ['conference', 'workshop', 'exhibition', 'meetup', 'training']
+        && data.qrEnabled is bool
+        && data.publicRegistrationEnabled is bool
+        && data.status in ['draft', 'active', 'completed', 'archived']
+        && data.isPublished is bool
+        && (!data.isPublished || data.status == 'active')
+        && data.registeredCount is int
+        && data.registeredCount >= 0
+        && data.registeredCount <= data.capacity
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     match /users/{uid} {
       allow get: if ownsUser(uid);
       allow list: if false;
 
       // Client-created profiles are permanently participant-only; organizer
-      // provisioning must come from a trusted server/admin path.
+      // provisioning must come from a trusted admin path.
       allow create: if ownsUser(uid)
         && request.resource.data.keys().hasAll([
           'uid', 'name', 'email', 'phone', 'role', 'createdAt', 'updatedAt'
@@ -152,29 +225,229 @@ service cloud.firestore {
       }
     }
 
-    // Public catalog documents are server-created and contain no organizer UID.
     match /public_events/{eventId} {
+      function ownRegistrationPath() {
+        return registrationPath(eventId, request.auth.uid);
+      }
+
+      function validCatalogDocument(data) {
+        return validPublicEvent(eventId, data)
+          && validPublicEventRemainder(eventId, data);
+      }
+
+      function hasOwnRegistration() {
+        let path = registrationPath(eventId, request.auth.uid);
+        return signedIn()
+          && exists(path)
+          && get(path).data.userUid == request.auth.uid
+          && get(path).data.eventId == eventId;
+      }
+
+      function validRegistrationCreatedForCaller() {
+        let path = ownRegistrationPath();
+        return signedIn()
+          && existsAfter(path)
+          && getAfter(path).data.eventId == eventId
+          && getAfter(path).data.userUid == request.auth.uid
+          && getAfter(path).data.status == 'registered'
+          && (!exists(path)
+            || (get(path).data.eventId == eventId
+              && get(path).data.userUid == request.auth.uid
+              && get(path).data.status == 'cancelled'));
+      }
+
+      function validRegistrationCancelledForCaller() {
+        let path = ownRegistrationPath();
+        return signedIn()
+          && exists(path)
+          && get(path).data.eventId == eventId
+          && get(path).data.userUid == request.auth.uid
+          && get(path).data.status == 'registered'
+          && existsAfter(path)
+          && getAfter(path).data.eventId == eventId
+          && getAfter(path).data.userUid == request.auth.uid
+          && getAfter(path).data.status == 'cancelled';
+      }
+
+      function participantCounterUpdate() {
+        return hasRole('participant')
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['registeredCount', 'updatedAt'])
+          && request.resource.data.updatedAt is timestamp
+          && request.resource.data.registeredCount is int
+          && ((request.resource.data.registeredCount
+                == resource.data.registeredCount + 1
+              && resource.data.registeredCount < resource.data.capacity
+              && validRegistrationCreatedForCaller())
+            || (request.resource.data.registeredCount
+                == resource.data.registeredCount - 1
+              && resource.data.registeredCount > 0
+              && validRegistrationCancelledForCaller()));
+      }
+
+      function organizerCatalogUpdate() {
+        return ownsPublicEvent(eventId)
+          && validCatalogDocument(request.resource.data)
+          && request.resource.data.registeredCount == resource.data.registeredCount
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'title', 'description', 'startsAt', 'endsAt',
+            'registrationClosesAt', 'location', 'capacity', 'eventType',
+            'roomCount', 'qrEnabled', 'publicRegistrationEnabled', 'status',
+            'isPublished', 'updatedAt'
+          ]);
+      }
+
       allow get: if signedIn()
-        && (!exists(/databases/$(database)/documents/public_events/$(eventId))
-          || resource.data.isPublished == true);
+        && (!exists(publicEventPath(eventId))
+          || resource.data.isPublished == true
+          || ownsPublicEvent(eventId)
+          || hasOwnRegistration());
       allow list: if signedIn() && resource.data.isPublished == true;
-      allow create, update, delete: if false;
+
+      allow create: if hasRole('organizer')
+        && validCatalogDocument(request.resource.data)
+        && request.resource.data.registeredCount == 0
+        && existsAfter(eventControlPath(eventId))
+        && getAfter(eventControlPath(eventId)).data.eventId == eventId
+        && getAfter(eventControlPath(eventId)).data.ownerUid == request.auth.uid;
+
+      allow update: if organizerCatalogUpdate() || participantCounterUpdate();
+      allow delete: if false;
+
+      match /registrations/{uid} {
+        function eventExistsAndOpen() {
+          let event = get(publicEventPath(eventId)).data;
+          return exists(publicEventPath(eventId))
+            && event.isPublished == true
+            && event.publicRegistrationEnabled == true
+            && event.status == 'active'
+            && event.startsAt > request.time
+            && (event.registrationClosesAt == null
+              || event.registrationClosesAt > request.time)
+            && event.registeredCount is int
+            && event.registeredCount < event.capacity;
+        }
+
+        function registrationData(data, expectedStatus) {
+          return data.keys().hasAll([
+              'eventId', 'userUid', 'status', 'qrNonce', 'createdAt', 'updatedAt',
+              'registeredCount'
+            ])
+            && data.keys().hasOnly([
+              'eventId', 'userUid', 'status', 'qrNonce', 'createdAt', 'updatedAt',
+              'registeredCount'
+            ])
+            && data.eventId == eventId
+            && data.userUid == uid
+            && data.status == expectedStatus
+            && data.qrNonce is string
+            && data.qrNonce.size() >= 32
+            && data.qrNonce.size() <= 128
+            && data.createdAt is timestamp
+            && data.updatedAt is timestamp
+            && data.registeredCount is int
+            && data.registeredCount >= 0;
+        }
+
+        function eventCountIncreased() {
+          let event = get(publicEventPath(eventId)).data;
+          let eventAfter = getAfter(publicEventPath(eventId)).data;
+          return eventCountOpen(event)
+            && eventAfter.registeredCount == event.registeredCount + 1
+            && request.resource.data.registeredCount
+              == eventAfter.registeredCount;
+        }
+
+        function eventCountOpen(event) {
+          return event.isPublished == true
+            && event.publicRegistrationEnabled == true
+            && event.status == 'active'
+            && event.startsAt > request.time
+            && (event.registrationClosesAt == null
+              || event.registrationClosesAt > request.time)
+            && event.registeredCount is int
+            && event.registeredCount < event.capacity;
+        }
+
+        function eventCountDecreased() {
+          let event = get(publicEventPath(eventId)).data;
+          let eventAfter = getAfter(publicEventPath(eventId)).data;
+          return event.registeredCount is int
+            && event.registeredCount > 0
+            && eventAfter.registeredCount == event.registeredCount - 1
+            && request.resource.data.registeredCount
+              == eventAfter.registeredCount;
+        }
+
+        function immutableRegistrationIdentity() {
+          return request.resource.data.eventId == resource.data.eventId
+            && request.resource.data.userUid == resource.data.userUid;
+        }
+
+        allow get: if hasRole('participant')
+          && request.auth.uid == uid
+          && (!exists(registrationPath(eventId, uid))
+            || (resource.data.userUid == uid
+              && resource.data.eventId == eventId));
+        allow list: if false;
+
+        allow create: if hasRole('participant')
+          && request.auth.uid == uid
+          && registrationData(request.resource.data, 'registered')
+          && eventExistsAndOpen()
+          && eventCountIncreased();
+
+        allow update: if hasRole('participant')
+          && request.auth.uid == uid
+          && immutableRegistrationIdentity()
+          && ((resource.data.status == 'cancelled'
+              && registrationData(request.resource.data, 'registered')
+              && request.resource.data.createdAt > resource.data.createdAt
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'status', 'qrNonce', 'createdAt', 'updatedAt', 'registeredCount'
+              ])
+              && eventExistsAndOpen()
+              && eventCountIncreased())
+            || (resource.data.status == 'registered'
+              && request.resource.data.eventId == eventId
+              && request.resource.data.userUid == uid
+              && request.resource.data.status == 'cancelled'
+              && !('qrNonce' in request.resource.data)
+              && request.resource.data.createdAt == resource.data.createdAt
+              && request.resource.data.updatedAt is timestamp
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'status', 'qrNonce', 'updatedAt', 'registeredCount'
+              ])
+              && eventCountDecreased()));
+
+        allow delete: if false;
+      }
     }
 
-    // The attendee's private participant record is readable only as one exact get.
-    // It is never queryable and never writable by a client.
-    match /public_event_registrations/{registrationId} {
-      allow get: if signedIn() && resource.data.userUid == request.auth.uid;
-      allow list, create, update, delete: if false;
-    }
-
-    // Ownership and idempotency state are trusted-server-only.
     match /public_event_control/{eventId} {
-      allow read, write: if false;
-    }
-
-    match /registration_idempotency/{idempotencyId} {
-      allow read, write: if false;
+      allow get: if hasRole('organizer')
+        && (!exists(eventControlPath(eventId))
+          || (resource.data.eventId == eventId
+            && resource.data.ownerUid == request.auth.uid));
+      allow list: if false;
+      allow create: if hasRole('organizer')
+        && !exists(eventControlPath(eventId))
+        && !exists(publicEventPath(eventId))
+        && request.resource.data.keys().hasAll([
+          'eventId', 'ownerUid', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'eventId', 'ownerUid', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.eventId == eventId
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp
+        && existsAfter(publicEventPath(eventId))
+        && getAfter(publicEventPath(eventId)).data.id == eventId
+        && getAfter(publicEventPath(eventId)).data.registeredCount == 0;
+      allow update, delete: if false;
     }
 
     match /{document=**} {

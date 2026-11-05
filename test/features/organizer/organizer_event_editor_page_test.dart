@@ -132,7 +132,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.textContaining('الكتالوج السحابي غير مفعّل في هذه النسخة'),
+      find.textContaining(
+        'الكتالوج السحابي غير مفعّل حتى تُنشر قواعد Firestore',
+      ),
       findsOneWidget,
     );
     final catalogSwitch = find.ancestor(

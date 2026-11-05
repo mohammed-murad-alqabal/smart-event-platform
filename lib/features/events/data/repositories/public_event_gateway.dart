@@ -1,7 +1,8 @@
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_auth/firebase_auth.dart' as firebase_auth;
 
 import '../../domain/entities/event.dart';
 import '../models/event_model.dart';
@@ -52,18 +53,26 @@ final class OrganizerEventSummary {
   final int remainingCapacity;
 }
 
+/// Spark-compatible catalog access through the authenticated Firestore SDK.
+///
+/// Reservation and cancellation are client transactions, but they are safe
+/// only with the matching, reviewed Firestore Rules deployed. Rules bind every
+/// aggregate-counter change to the caller's deterministic private registration
+/// document through getAfter(). The app defaults the feature off until then.
 final class FirebasePublicEventGateway implements PublicEventGateway {
   FirebasePublicEventGateway({
     required FirebaseFirestore firestore,
-    required FirebaseFunctions functions,
+    required firebase_auth.FirebaseAuth auth,
   }) : _firestore = firestore,
-       _functions = functions;
+       _auth = auth;
 
   final FirebaseFirestore _firestore;
-  final FirebaseFunctions _functions;
+  final firebase_auth.FirebaseAuth _auth;
 
   static const _publicEvents = 'public_events';
-  static const _registrations = 'public_event_registrations';
+  static const _registrations = 'registrations';
+  static const _eventControl = 'public_event_control';
+  static const _users = 'users';
 
   @override
   Future<List<Event>> listPublishedEvents() async {
@@ -104,7 +113,7 @@ final class FirebasePublicEventGateway implements PublicEventGateway {
   Future<Event?> findPublishedEvent(String eventId) async {
     final snapshot = await _firestore
         .collection(_publicEvents)
-        .doc(eventId)
+        .doc(_validateEventId(eventId))
         .get();
     final data = snapshot.data();
     if (!snapshot.exists || data == null || data['isPublished'] != true) {
@@ -117,11 +126,10 @@ final class FirebasePublicEventGateway implements PublicEventGateway {
   Future<int> registeredCount(String eventId) async {
     final snapshot = await _firestore
         .collection(_publicEvents)
-        .doc(eventId)
+        .doc(_validateEventId(eventId))
         .get();
     if (!snapshot.exists) throw StateError('الفعالية غير منشورة في الكتالوج.');
-    final value = snapshot.data()?['registeredCount'];
-    return value is num ? value.toInt() : 0;
+    return _int(snapshot.data()?['registeredCount']);
   }
 
   @override
@@ -129,83 +137,229 @@ final class FirebasePublicEventGateway implements PublicEventGateway {
     required String eventId,
     required String userId,
   }) async {
-    final registrationId = _registrationId(eventId, userId);
-    final snapshot = await _firestore
-        .collection(_registrations)
-        .doc(registrationId)
-        .get();
-    final data = snapshot.data();
-    if (!snapshot.exists || data == null) return null;
-    return PublicRegistration(
-      registrationId: snapshot.id,
-      status: data['status'] as String? ?? 'unknown',
-      qrNonce: data['qrNonce'] as String? ?? '',
-      createdAt: _date(data['createdAt']),
-      registeredCount: (data['registeredCount'] as num?)?.toInt() ?? 0,
-    );
+    final uid = _requireUid();
+    if (uid != userId) {
+      throw StateError('لا يمكن قراءة تسجيل مستخدم آخر.');
+    }
+    final safeEventId = _validateEventId(eventId);
+    final registration = await _registrationRef(safeEventId, uid).get();
+    final data = registration.data();
+    if (!registration.exists || data == null) return null;
+    return _registrationFromData(data, _int(data['registeredCount']));
   }
 
   @override
   Future<PublicRegistration> register(String eventId) async {
-    final result = await _call('registerForPublicEvent', {
-      'eventId': eventId,
-      'requestId': _requestId(),
+    final uid = _requireUid();
+    final safeEventId = _validateEventId(eventId);
+    final eventRef = _firestore.collection(_publicEvents).doc(safeEventId);
+    final registrationRef = _registrationRef(safeEventId, uid);
+    // Firestore can retry the transaction callback after contention. Keep the
+    // QR value stable, and derive the registration timestamp from each read.
+    // This nonce is client-generated, not a trusted server credential. Public
+    // cross-account QR check-in remains unsupported without a trusted service.
+    final qrNonce = _newNonce();
+
+    return _firestore.runTransaction((transaction) async {
+      final eventSnapshot = await transaction.get(eventRef);
+      final registrationSnapshot = await transaction.get(registrationRef);
+      if (!eventSnapshot.exists) {
+        throw StateError('الفعالية غير منشورة في الكتالوج.');
+      }
+      final event = eventSnapshot.data()!;
+      final currentCount = _int(event['registeredCount']);
+      if (registrationSnapshot.exists &&
+          registrationSnapshot.data()?['status'] == 'registered') {
+        return _registrationFromData(
+          registrationSnapshot.data()!,
+          currentCount,
+        );
+      }
+      _ensureRegistrationOpen(event);
+      final capacity = _int(event['capacity']);
+      if (currentCount >= capacity) throw StateError('اكتملت سعة الفعالية.');
+      if (registrationSnapshot.exists &&
+          registrationSnapshot.data()?['status'] != 'cancelled') {
+        throw StateError('حالة التسجيل لا تسمح بإعادة الحجز.');
+      }
+
+      final previousCreatedAt = registrationSnapshot.data()?['createdAt'];
+      final createdAt = _nextCreatedAt(
+        previousCreatedAt is Timestamp ? previousCreatedAt : null,
+      );
+      final nextCount = currentCount + 1;
+      transaction.update(eventRef, {
+        'registeredCount': nextCount,
+        'updatedAt': createdAt,
+      });
+      transaction.set(registrationRef, {
+        'eventId': safeEventId,
+        'userUid': uid,
+        'status': 'registered',
+        'qrNonce': qrNonce,
+        'createdAt': createdAt,
+        'updatedAt': createdAt,
+        'registeredCount': nextCount,
+      });
+      return PublicRegistration(
+        registrationId: _localRegistrationId(safeEventId, uid),
+        status: 'registered',
+        qrNonce: qrNonce,
+        createdAt: createdAt.toDate().toUtc(),
+        registeredCount: nextCount,
+      );
     });
-    return PublicRegistration(
-      registrationId: result['registrationId'] as String,
-      status: result['status'] as String,
-      qrNonce: result['qrNonce'] as String,
-      createdAt: _date(result['createdAt']),
-      registeredCount: (result['registeredCount'] as num).toInt(),
-    );
   }
 
   @override
   Future<int> cancel(String eventId) async {
-    final result = await _call('cancelPublicRegistration', {
-      'eventId': eventId,
-      'requestId': _requestId(),
+    final uid = _requireUid();
+    final safeEventId = _validateEventId(eventId);
+    final eventRef = _firestore.collection(_publicEvents).doc(safeEventId);
+    final registrationRef = _registrationRef(safeEventId, uid);
+    final updatedAt = Timestamp.now();
+
+    return _firestore.runTransaction((transaction) async {
+      final eventSnapshot = await transaction.get(eventRef);
+      final registrationSnapshot = await transaction.get(registrationRef);
+      if (!eventSnapshot.exists || !registrationSnapshot.exists) {
+        throw StateError('لا يوجد تسجيل سحابي لهذا الحساب.');
+      }
+      final event = eventSnapshot.data()!;
+      final registration = registrationSnapshot.data()!;
+      final currentCount = _int(event['registeredCount']);
+      final status = registration['status'];
+      if (status == 'cancelled') return currentCount;
+      if (status == 'used') {
+        throw StateError('لا يمكن إلغاء تسجيل استُخدمت تذكرته.');
+      }
+      if (status != 'registered') {
+        throw StateError('حالة التسجيل لا تسمح بالإلغاء.');
+      }
+      if (currentCount < 1) {
+        throw StateError('تعذر التحقق من عداد المقاعد؛ لم يُلغَ التسجيل.');
+      }
+      final nextCount = currentCount - 1;
+      transaction.update(eventRef, {
+        'registeredCount': nextCount,
+        'updatedAt': updatedAt,
+      });
+      transaction.update(registrationRef, {
+        'status': 'cancelled',
+        'qrNonce': FieldValue.delete(),
+        'updatedAt': updatedAt,
+        'registeredCount': nextCount,
+      });
+      return nextCount;
     });
-    return (result['registeredCount'] as num).toInt();
   }
 
   @override
   Future<OrganizerEventSummary> organizerSummary(String eventId) async {
-    final result = await _call('getOrganizerEventSummary', {
-      'eventId': eventId,
-    });
+    final uid = _requireUid();
+    final safeEventId = _validateEventId(eventId);
+    final eventSnapshot = await _firestore
+        .collection(_publicEvents)
+        .doc(safeEventId)
+        .get();
+    final controlSnapshot = await _firestore
+        .collection(_eventControl)
+        .doc(safeEventId)
+        .get();
+    if (!eventSnapshot.exists || !controlSnapshot.exists) {
+      throw StateError('لا يوجد نشر سحابي مؤكد لهذه الفعالية.');
+    }
+    if (controlSnapshot.data()?['ownerUid'] != uid) {
+      throw StateError('لا تملك صلاحية عرض إجمالي هذه الفعالية.');
+    }
+    final event = eventSnapshot.data()!;
+    final capacity = _int(event['capacity']);
+    final count = _int(event['registeredCount']);
     return OrganizerEventSummary(
-      eventId: result['eventId'] as String,
-      capacity: (result['capacity'] as num).toInt(),
-      registeredCount: (result['registeredCount'] as num).toInt(),
-      remainingCapacity: (result['remainingCapacity'] as num).toInt(),
+      eventId: safeEventId,
+      capacity: capacity,
+      registeredCount: count,
+      remainingCapacity: max(0, capacity - count),
     );
   }
 
   @override
   Future<void> publish(Event event, {required bool published}) async {
-    await _call('publishPublicEvent', {
-      'isPublished': published,
-      'event': {
-        'id': event.id,
-        'title': event.title,
-        'description': event.description,
-        'startsAt': event.startsAt.toUtc().toIso8601String(),
-        'endsAt': event.endsAt.toUtc().toIso8601String(),
-        'registrationClosesAt': event.registrationClosesAt
-            ?.toUtc()
-            .toIso8601String(),
-        'location': event.location,
+    final uid = _requireUid();
+    final eventId = _validateEventId(event.id);
+    if (published && event.status != 'active') {
+      throw StateError('فعّل الفعالية قبل نشرها في الكتالوج.');
+    }
+    final eventRef = _firestore.collection(_publicEvents).doc(eventId);
+    final controlRef = _firestore.collection(_eventControl).doc(eventId);
+    final userRef = _firestore.collection(_users).doc(uid);
+    final now = Timestamp.now();
+
+    await _firestore.runTransaction((transaction) async {
+      final userSnapshot = await transaction.get(userRef);
+      final eventSnapshot = await transaction.get(eventRef);
+      final controlSnapshot = await transaction.get(controlRef);
+      if (!userSnapshot.exists || userSnapshot.data()?['role'] != 'organizer') {
+        throw StateError('يلزم دور منظم معتمد لإدارة النشر السحابي.');
+      }
+      if (controlSnapshot.exists &&
+          controlSnapshot.data()?['ownerUid'] != uid) {
+        throw StateError('لا تملك هذه الفعالية المنشورة.');
+      }
+      if (eventSnapshot.exists && !controlSnapshot.exists) {
+        throw StateError('لا يمكن تبني مستند كتالوج لا يملك سجلاً موثوقاً.');
+      }
+      final existing = eventSnapshot.data();
+      final registeredCount = _int(existing?['registeredCount']);
+      if (event.capacity < registeredCount) {
+        throw StateError('لا يمكن خفض السعة دون عدد التسجيلات المؤكدة.');
+      }
+      final createdAt = existing?['createdAt'] is Timestamp
+          ? existing!['createdAt'] as Timestamp
+          : Timestamp.fromDate(event.createdAt.toUtc());
+      transaction.set(eventRef, {
+        'id': eventId,
+        'title': event.title.trim(),
+        'description': event.description.trim(),
+        'startsAt': Timestamp.fromDate(event.startsAt.toUtc()),
+        'endsAt': Timestamp.fromDate(event.endsAt.toUtc()),
+        'registrationClosesAt': event.registrationClosesAt == null
+            ? null
+            : Timestamp.fromDate(event.registrationClosesAt!.toUtc()),
+        'location': event.location.trim(),
         'capacity': event.capacity,
         'eventType': event.eventType,
         'roomCount': event.roomCount,
         'qrEnabled': event.qrEnabled,
         'publicRegistrationEnabled': event.publicRegistrationEnabled,
         'status': event.status,
-        'createdAt': event.createdAt.toUtc().toIso8601String(),
-      },
+        'isPublished': published,
+        'registeredCount': registeredCount,
+        'createdAt': createdAt,
+        'updatedAt': now,
+      }, SetOptions(merge: true));
+      if (!controlSnapshot.exists) {
+        transaction.set(controlRef, {
+          'eventId': eventId,
+          'ownerUid': uid,
+          'createdAt': now,
+          'updatedAt': now,
+        });
+      }
     });
   }
+
+  CollectionReference<Map<String, dynamic>> _registrationCollection(
+    String eventId,
+  ) => _firestore
+      .collection(_publicEvents)
+      .doc(eventId)
+      .collection(_registrations);
+
+  DocumentReference<Map<String, dynamic>> _registrationRef(
+    String eventId,
+    String uid,
+  ) => _registrationCollection(eventId).doc(uid);
 
   Event _eventFromDocument(QueryDocumentSnapshot<Map<String, dynamic>> doc) =>
       _eventFromData(doc.id, doc.data());
@@ -223,36 +377,83 @@ final class FirebasePublicEventGateway implements PublicEventGateway {
     location: data['location'] as String? ?? '',
     latitude: (data['latitude'] as num?)?.toDouble(),
     longitude: (data['longitude'] as num?)?.toDouble(),
-    capacity: (data['capacity'] as num?)?.toInt() ?? 0,
+    capacity: _int(data['capacity']),
     eventType: data['eventType'] as String? ?? Event.defaultEventType,
-    roomCount: (data['roomCount'] as num?)?.toInt() ?? Event.defaultRoomCount,
+    roomCount: _int(data['roomCount'], fallback: Event.defaultRoomCount),
     qrEnabled: data['qrEnabled'] as bool? ?? Event.defaultQrEnabled,
     publicRegistrationEnabled:
         data['publicRegistrationEnabled'] as bool? ?? false,
-    registeredCount: (data['registeredCount'] as num?)?.toInt() ?? 0,
+    registeredCount: _int(data['registeredCount']),
     isPublished: data['isPublished'] as bool? ?? false,
     status: data['status'] as String? ?? 'draft',
     createdAt: _date(data['createdAt']),
   );
 
-  Future<Map<String, dynamic>> _call(
-    String name,
-    Map<String, Object?> data,
-  ) async {
-    final response = await _functions.httpsCallable(name).call(data);
-    final value = response.data;
-    if (value is! Map) {
-      throw StateError('استجابة غير صالحة من خدمة الفعاليات.');
+  PublicRegistration _registrationFromData(
+    Map<String, dynamic> data,
+    int registeredCount,
+  ) => PublicRegistration(
+    registrationId: _localRegistrationId(
+      data['eventId'] as String,
+      data['userUid'] as String,
+    ),
+    status: data['status'] as String? ?? 'unknown',
+    qrNonce: data['qrNonce'] as String? ?? '',
+    createdAt: _date(data['createdAt']),
+    registeredCount: registeredCount,
+  );
+
+  String _requireUid() {
+    final uid = _auth.currentUser?.uid;
+    if (uid == null || uid.isEmpty) {
+      throw StateError('يجب تسجيل الدخول بحساب Firebase لتنفيذ هذه العملية.');
     }
-    return Map<String, dynamic>.from(value);
+    return uid;
   }
 
-  static String _registrationId(String eventId, String userId) =>
-      'registration-$eventId-$userId';
+  static String _validateEventId(String eventId) {
+    if (eventId.trim().isEmpty || eventId.contains('/')) {
+      throw ArgumentError.value(eventId, 'eventId', 'معرّف فعالية غير صالح.');
+    }
+    return eventId;
+  }
 
-  static String _requestId() {
+  static String _localRegistrationId(String eventId, String uid) =>
+      'registration-$eventId-$uid';
+
+  static int _int(Object? value, {int fallback = 0}) =>
+      value is num ? value.toInt() : fallback;
+
+  static Timestamp _nextCreatedAt(Timestamp? previous) {
+    final now = DateTime.now().toUtc();
+    if (previous == null || now.isAfter(previous.toDate())) {
+      return Timestamp.fromDate(now);
+    }
+    return Timestamp.fromDate(
+      previous.toDate().add(const Duration(milliseconds: 1)),
+    );
+  }
+
+  static String _newNonce() {
     final random = Random.secure();
-    return '${DateTime.now().microsecondsSinceEpoch}-${random.nextInt(1 << 32)}';
+    return base64Url.encode(List<int>.generate(32, (_) => random.nextInt(256)));
+  }
+
+  static void _ensureRegistrationOpen(Map<String, dynamic> event) {
+    if (event['isPublished'] != true ||
+        event['publicRegistrationEnabled'] != true ||
+        event['status'] != 'active') {
+      throw StateError('التسجيل غير مفتوح لهذه الفعالية.');
+    }
+    final now = DateTime.now().toUtc();
+    final startsAt = _date(event['startsAt']);
+    if (!startsAt.isAfter(now)) {
+      throw StateError('أُغلق التسجيل لأن الفعالية بدأت.');
+    }
+    final closesAt = event['registrationClosesAt'];
+    if (closesAt != null && !_date(closesAt).isAfter(now)) {
+      throw StateError('أُغلق التسجيل لهذه الفعالية.');
+    }
   }
 
   static DateTime _date(Object? value) => switch (value) {

@@ -319,7 +319,7 @@ class _PublicCatalogUnavailableNotice extends StatelessWidget {
           SizedBox(width: 10),
           Expanded(
             child: Text(
-              'الكتالوج السحابي غير مفعّل في هذه النسخة. العدد المعروض قديم، ولا يمكن تأكيد مقعد جديد أو إلغاء حجز عبر الخادم.',
+              'الكتالوج السحابي غير مفعّل حتى تُنشر قواعد Firestore المراجعة. قد يكون العدد المخزن قديماً؛ لن يتأكد حجز أو إلغاء عبر الإنترنت حالياً.',
               textAlign: TextAlign.right,
             ),
           ),

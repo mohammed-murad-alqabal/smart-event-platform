@@ -1,5 +1,4 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart' as firebase_auth;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -44,20 +43,17 @@ final firestoreProvider = Provider<FirebaseFirestore>(
   (ref) => FirebaseFirestore.instance,
 );
 
-final firebaseFunctionsProvider = Provider<FirebaseFunctions>(
-  (ref) => FirebaseFunctions.instanceFor(region: 'us-central1'),
-);
-// Opt in only after the callable backend and its approved rules are deployed.
+// Opt in only after the matching client-write Firestore Rules are deployed.
 final publicCatalogBackendEnabledProvider = Provider<bool>(
   (ref) => const bool.fromEnvironment(
-    'PUBLIC_EVENT_BACKEND_ENABLED',
+    'PUBLIC_EVENT_FIRESTORE_ENABLED',
     defaultValue: false,
   ),
 );
 final publicEventGatewayProvider = Provider<PublicEventGateway>((ref) {
   return FirebasePublicEventGateway(
     firestore: ref.watch(firestoreProvider),
-    functions: ref.watch(firebaseFunctionsProvider),
+    auth: ref.watch(firebaseAuthProvider),
   );
 });
 
@@ -844,13 +840,13 @@ class RegistrationController extends FamilyAsyncNotifier<TicketModel?, String> {
             .read(publicEventGatewayProvider)
             .register(_eventId);
         if (!reservation.isActive) {
-          throw StateError('لم يؤكد الخادم حجز المقعد.');
+          throw StateError('لم تؤكد معاملة Firestore حجز المقعد.');
         }
         ticket = await data.registerForEvent(
           eventId: _eventId,
           userId: user.id,
           qrNonce: reservation.qrNonce,
-          serverConfirmed: true,
+          remoteConfirmed: true,
         );
         await data.updateCachedPublicEventCount(
           eventId: _eventId,

@@ -625,7 +625,7 @@ class _LocalCatalogNotice extends StatelessWidget {
         SizedBox(width: 8),
         Expanded(
           child: Text(
-            'الكتالوج والحجز السحابي غير مفعّلين في هذه النسخة.',
+            'الكتالوج والحجز السحابي معطّلان حتى تفعيل قواعد Firestore المراجعة.',
             textAlign: TextAlign.right,
             style: TextStyle(fontSize: 12, height: 1.2),
           ),
