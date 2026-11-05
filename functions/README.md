@@ -4,6 +4,8 @@
 
 تطبيق Flutter لا يستدعي Cloud Functions للكتالوج. يستخدم Firebase Auth وFirestore client SDK، ويجري الحجز والإلغاء في Firestore transactions ذرية مباشرة. تربط قواعد `firestore.rules` زيادة/خفض `registeredCount` بمستند المشارك الحتمي `public_events/{eventId}/registrations/{uid}` عبر `getAfter()`. لا يسمح بكتابة العداد وحده، أو تعداد سجلات المشاركين، أو قراءة سجل مستخدم آخر.
 
+تُلزم القواعد `createdAt`/`updatedAt` ذات الصلة بـ`request.time`؛ يجب على العميل استخدام `FieldValue.serverTimestamp()` لا ساعة الجهاز. بعد معاملة التسجيل يعيد التطبيق قراءة مستند UID للحصول على الوقت الموثوق قبل إنشاء نسخة التذكرة المحلية.
+
 النشر العام ينشئ مستند `public_events/{eventId}` وسجل ملكية خاصاً `public_event_control/{eventId}` معاً داخل transaction؛ يستطيع المنظم الموثق ذو `users/{uid}.role == organizer` إدارة فعاليته فقط. لا يمكن للمستخدم تغيير دوره بنفسه. يحصل المنظم على العدد والسعة والمقاعد المتبقية فقط، ولا يحصل على roster أو PII.
 
 **مهم:** القواعد الجديدة محلية/اختبارية فقط ولم تُنشر إلى production. تطبيق المشروع افتراضياً يبقي الكتالوج والحجز معطلين؛ لا تفعّل `PUBLIC_EVENT_FIRESTORE_ENABLED` في build حتى تعتمد وتنشر قواعد Firestore المطابقة إلى المشروع المستهدف وتتحقق من role provisioning. لا تتطلب قواعد Firestore نفسها Blaze، لكن نشرها إلى الإنتاج يغيّر قواعد المشروع القائمة ويتطلب موافقة منفصلة. لا تنفذ `firebase deploy` ضمن الاختبارات.
