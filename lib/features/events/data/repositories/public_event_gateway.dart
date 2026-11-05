@@ -155,60 +155,77 @@ final class FirebasePublicEventGateway implements PublicEventGateway {
     final eventRef = _firestore.collection(_publicEvents).doc(safeEventId);
     final registrationRef = _registrationRef(safeEventId, uid);
     // Firestore can retry the transaction callback after contention. Keep the
-    // QR value stable, and derive the registration timestamp from each read.
+    // QR value stable; timestamp transforms are assigned by Firestore.
     // This nonce is client-generated, not a trusted server credential. Public
     // cross-account QR check-in remains unsupported without a trusted service.
     final qrNonce = _newNonce();
 
-    return _firestore.runTransaction((transaction) async {
-      final eventSnapshot = await transaction.get(eventRef);
-      final registrationSnapshot = await transaction.get(registrationRef);
-      if (!eventSnapshot.exists) {
-        throw StateError('الفعالية غير منشورة في الكتالوج.');
-      }
-      final event = eventSnapshot.data()!;
-      final currentCount = _int(event['registeredCount']);
-      if (registrationSnapshot.exists &&
-          registrationSnapshot.data()?['status'] == 'registered') {
-        return _registrationFromData(
-          registrationSnapshot.data()!,
-          currentCount,
-        );
-      }
-      _ensureRegistrationOpen(event);
-      final capacity = _int(event['capacity']);
-      if (currentCount >= capacity) throw StateError('اكتملت سعة الفعالية.');
-      if (registrationSnapshot.exists &&
-          registrationSnapshot.data()?['status'] != 'cancelled') {
-        throw StateError('حالة التسجيل لا تسمح بإعادة الحجز.');
-      }
+    int registeredCount;
+    try {
+      registeredCount = await _firestore.runTransaction<int>((
+        transaction,
+      ) async {
+        final eventSnapshot = await transaction.get(eventRef);
+        final registrationSnapshot = await transaction.get(registrationRef);
+        if (!eventSnapshot.exists) {
+          throw StateError('الفعالية غير منشورة في الكتالوج.');
+        }
+        final event = eventSnapshot.data()!;
+        final currentCount = _int(event['registeredCount']);
+        if (registrationSnapshot.exists &&
+            registrationSnapshot.data()?['status'] == 'registered') {
+          return currentCount;
+        }
+        _ensureRegistrationOpen(event);
+        final capacity = _int(event['capacity']);
+        if (currentCount >= capacity) throw StateError('اكتملت سعة الفعالية.');
+        if (registrationSnapshot.exists &&
+            registrationSnapshot.data()?['status'] != 'cancelled') {
+          throw StateError('حالة التسجيل لا تسمح بإعادة الحجز.');
+        }
 
-      final previousCreatedAt = registrationSnapshot.data()?['createdAt'];
-      final createdAt = _nextCreatedAt(
-        previousCreatedAt is Timestamp ? previousCreatedAt : null,
-      );
-      final nextCount = currentCount + 1;
-      transaction.update(eventRef, {
-        'registeredCount': nextCount,
-        'updatedAt': createdAt,
+        final nextCount = currentCount + 1;
+        transaction.update(eventRef, {
+          'registeredCount': nextCount,
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+        transaction.set(registrationRef, {
+          'eventId': safeEventId,
+          'userUid': uid,
+          'status': 'registered',
+          'qrNonce': qrNonce,
+          'createdAt': FieldValue.serverTimestamp(),
+          'updatedAt': FieldValue.serverTimestamp(),
+          'registeredCount': nextCount,
+        });
+        return nextCount;
       });
-      transaction.set(registrationRef, {
-        'eventId': safeEventId,
-        'userUid': uid,
-        'status': 'registered',
-        'qrNonce': qrNonce,
-        'createdAt': createdAt,
-        'updatedAt': createdAt,
-        'registeredCount': nextCount,
-      });
-      return PublicRegistration(
-        registrationId: _localRegistrationId(safeEventId, uid),
-        status: 'registered',
-        qrNonce: qrNonce,
-        createdAt: createdAt.toDate().toUtc(),
-        registeredCount: nextCount,
-      );
-    });
+    } catch (error, stackTrace) {
+      try {
+        final latestRegistration = await registrationRef.get();
+        final latestData = latestRegistration.data();
+        if (latestRegistration.exists &&
+            latestData != null &&
+            latestData['status'] == 'registered') {
+          final latestEvent = await eventRef.get();
+          return _registrationFromData(
+            latestData,
+            _int(latestEvent.data()?['registeredCount']),
+          );
+        }
+      } catch (_) {
+        // Preserve the transaction error if recovery reads are unavailable.
+      }
+      Error.throwWithStackTrace(error, stackTrace);
+    }
+    final confirmedSnapshot = await registrationRef.get();
+    final registration = confirmedSnapshot.data();
+    if (!confirmedSnapshot.exists ||
+        registration == null ||
+        registration['status'] != 'registered') {
+      throw StateError('تعذر استعادة الحجز المؤكد من Firestore.');
+    }
+    return _registrationFromData(registration, registeredCount);
   }
 
   @override
@@ -217,8 +234,6 @@ final class FirebasePublicEventGateway implements PublicEventGateway {
     final safeEventId = _validateEventId(eventId);
     final eventRef = _firestore.collection(_publicEvents).doc(safeEventId);
     final registrationRef = _registrationRef(safeEventId, uid);
-    final updatedAt = Timestamp.now();
-
     return _firestore.runTransaction((transaction) async {
       final eventSnapshot = await transaction.get(eventRef);
       final registrationSnapshot = await transaction.get(registrationRef);
@@ -242,12 +257,12 @@ final class FirebasePublicEventGateway implements PublicEventGateway {
       final nextCount = currentCount - 1;
       transaction.update(eventRef, {
         'registeredCount': nextCount,
-        'updatedAt': updatedAt,
+        'updatedAt': FieldValue.serverTimestamp(),
       });
       transaction.update(registrationRef, {
         'status': 'cancelled',
         'qrNonce': FieldValue.delete(),
-        'updatedAt': updatedAt,
+        'updatedAt': FieldValue.serverTimestamp(),
         'registeredCount': nextCount,
       });
       return nextCount;
@@ -293,7 +308,6 @@ final class FirebasePublicEventGateway implements PublicEventGateway {
     final eventRef = _firestore.collection(_publicEvents).doc(eventId);
     final controlRef = _firestore.collection(_eventControl).doc(eventId);
     final userRef = _firestore.collection(_users).doc(uid);
-    final now = Timestamp.now();
 
     await _firestore.runTransaction((transaction) async {
       final userSnapshot = await transaction.get(userRef);
@@ -316,7 +330,7 @@ final class FirebasePublicEventGateway implements PublicEventGateway {
       }
       final createdAt = existing?['createdAt'] is Timestamp
           ? existing!['createdAt'] as Timestamp
-          : Timestamp.fromDate(event.createdAt.toUtc());
+          : FieldValue.serverTimestamp();
       transaction.set(eventRef, {
         'id': eventId,
         'title': event.title.trim(),
@@ -336,14 +350,14 @@ final class FirebasePublicEventGateway implements PublicEventGateway {
         'isPublished': published,
         'registeredCount': registeredCount,
         'createdAt': createdAt,
-        'updatedAt': now,
+        'updatedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
       if (!controlSnapshot.exists) {
         transaction.set(controlRef, {
           'eventId': eventId,
           'ownerUid': uid,
-          'createdAt': now,
-          'updatedAt': now,
+          'createdAt': FieldValue.serverTimestamp(),
+          'updatedAt': FieldValue.serverTimestamp(),
         });
       }
     });
@@ -423,16 +437,6 @@ final class FirebasePublicEventGateway implements PublicEventGateway {
 
   static int _int(Object? value, {int fallback = 0}) =>
       value is num ? value.toInt() : fallback;
-
-  static Timestamp _nextCreatedAt(Timestamp? previous) {
-    final now = DateTime.now().toUtc();
-    if (previous == null || now.isAfter(previous.toDate())) {
-      return Timestamp.fromDate(now);
-    }
-    return Timestamp.fromDate(
-      previous.toDate().add(const Duration(milliseconds: 1)),
-    );
-  }
 
   static String _newNonce() {
     final random = Random.secure();

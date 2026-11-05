@@ -38,5 +38,5 @@
 
 - `flutter devices --machine` في بيئة العمل يعرض Linux ARM64 فقط؛ لا Android SDK/AVD، ولا `adb`/`emulator`/`sdkmanager`، ولا `/dev/kvm`. فشلت محاولة APK بسبب غياب SDK ولم نلتقط screenshot على Android emulator؛ الكاميرا والأذونات اختبرهما المستخدم كما أفاد.
 - آخر مجموعة Flutter كاملة **167/167** ناجحة، و`flutter analyze --no-pub` بلا أخطاء.
-- Firestore Rules Emulator **16/16** وCloud Functions Emulator **7/7** على المشروع التجريبي. `npm audit --audit-level=high` لا يعرض high/critical؛ تبقى moderate advisories في أدوات Node التطويرية.
+- Firestore Rules Emulator **18/18** وCloud Functions Emulator **7/7** على المشروع التجريبي. `npm audit --audit-level=high` لا يعرض high/critical؛ تبقى moderate advisories في أدوات Node التطويرية.
 - service tests تستخدم SQLite/fake remote؛ Widget QR يحقن كاميرا/handler اختبارياً؛ لا اختبار كاميرا أو Firebase production live.

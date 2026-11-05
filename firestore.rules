@@ -243,20 +243,22 @@ service cloud.firestore {
           && get(path).data.eventId == eventId;
       }
 
-      function validRegistrationCreatedForCaller() {
+        function validRegistrationCreatedForCaller() {
         let path = ownRegistrationPath();
         return signedIn()
           && existsAfter(path)
           && getAfter(path).data.eventId == eventId
           && getAfter(path).data.userUid == request.auth.uid
           && getAfter(path).data.status == 'registered'
+          && getAfter(path).data.createdAt == request.time
+          && getAfter(path).data.updatedAt == request.time
           && (!exists(path)
             || (get(path).data.eventId == eventId
               && get(path).data.userUid == request.auth.uid
               && get(path).data.status == 'cancelled'));
       }
 
-      function validRegistrationCancelledForCaller() {
+        function validRegistrationCancelledForCaller() {
         let path = ownRegistrationPath();
         return signedIn()
           && exists(path)
@@ -266,14 +268,15 @@ service cloud.firestore {
           && existsAfter(path)
           && getAfter(path).data.eventId == eventId
           && getAfter(path).data.userUid == request.auth.uid
-          && getAfter(path).data.status == 'cancelled';
+          && getAfter(path).data.status == 'cancelled'
+          && getAfter(path).data.updatedAt == request.time;
       }
 
       function participantCounterUpdate() {
         return hasRole('participant')
           && request.resource.data.diff(resource.data).affectedKeys()
             .hasOnly(['registeredCount', 'updatedAt'])
-          && request.resource.data.updatedAt is timestamp
+          && request.resource.data.updatedAt == request.time
           && request.resource.data.registeredCount is int
           && ((request.resource.data.registeredCount
                 == resource.data.registeredCount + 1
@@ -290,6 +293,7 @@ service cloud.firestore {
           && validCatalogDocument(request.resource.data)
           && request.resource.data.registeredCount == resource.data.registeredCount
           && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.updatedAt == request.time
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'title', 'description', 'startsAt', 'endsAt',
             'registrationClosesAt', 'location', 'capacity', 'eventType',
@@ -307,6 +311,8 @@ service cloud.firestore {
 
       allow create: if hasRole('organizer')
         && validCatalogDocument(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
         && request.resource.data.registeredCount == 0
         && existsAfter(eventControlPath(eventId))
         && getAfter(eventControlPath(eventId)).data.eventId == eventId
@@ -345,7 +351,7 @@ service cloud.firestore {
             && data.qrNonce.size() >= 32
             && data.qrNonce.size() <= 128
             && data.createdAt is timestamp
-            && data.updatedAt is timestamp
+            && data.updatedAt == request.time
             && data.registeredCount is int
             && data.registeredCount >= 0;
         }
@@ -395,6 +401,7 @@ service cloud.firestore {
         allow create: if hasRole('participant')
           && request.auth.uid == uid
           && registrationData(request.resource.data, 'registered')
+          && request.resource.data.createdAt == request.time
           && eventExistsAndOpen()
           && eventCountIncreased();
 
@@ -403,6 +410,7 @@ service cloud.firestore {
           && immutableRegistrationIdentity()
           && ((resource.data.status == 'cancelled'
               && registrationData(request.resource.data, 'registered')
+              && request.resource.data.createdAt == request.time
               && request.resource.data.createdAt > resource.data.createdAt
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
                 'status', 'qrNonce', 'createdAt', 'updatedAt', 'registeredCount'
@@ -415,7 +423,7 @@ service cloud.firestore {
               && request.resource.data.status == 'cancelled'
               && !('qrNonce' in request.resource.data)
               && request.resource.data.createdAt == resource.data.createdAt
-              && request.resource.data.updatedAt is timestamp
+              && request.resource.data.updatedAt == request.time
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
                 'status', 'qrNonce', 'updatedAt', 'registeredCount'
               ])
@@ -442,8 +450,8 @@ service cloud.firestore {
         ])
         && request.resource.data.eventId == eventId
         && request.resource.data.ownerUid == request.auth.uid
-        && request.resource.data.createdAt is timestamp
-        && request.resource.data.updatedAt is timestamp
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
         && existsAfter(publicEventPath(eventId))
         && getAfter(publicEventPath(eventId)).data.id == eventId
         && getAfter(publicEventPath(eventId)).data.registeredCount == 0;
