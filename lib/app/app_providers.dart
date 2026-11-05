@@ -34,6 +34,8 @@ final secureSessionProvider = Provider<SecureSession>(
   (ref) => const FlutterSecureSession(),
 );
 
+final appNowProvider = Provider<DateTime>((ref) => DateTime.now().toUtc());
+
 final firebaseAuthProvider = Provider<firebase_auth.FirebaseAuth>(
   (ref) => firebase_auth.FirebaseAuth.instance,
 );

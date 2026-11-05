@@ -92,3 +92,9 @@
 التحقق النهائي: `flutter analyze --no-pub` بلا ملاحظات، `flutter test` **162/162**، Rules Emulator **7/7**، Functions Emulator **7/7**. شُغلت اختبارات Node على `demo-smart-event-platform`؛ لم يحصل `firebase deploy` ولم تُستخدم بيانات الإنتاج. تسجل بعض حزم التطوير moderate advisories، بينما عتبة audit high/critical خالية.
 
 هذه المرحلة لا تضيف QR check-in عبر UID مختلفة، أو roster للمنظم، أو FCM sender، أو اعتماد Firebase organizer ذاتي الخدمة؛ ولا تثبت إعداد Firebase live أو جاهزية تطبيق الإنتاج. التغييرات على الفرع `manus/functional-completion-20261104` ولم تُدفع/تُدمج حتى هذا السجل.
+
+## معالجة ملاحظات GitHub CI — 2026-11-05
+
+بعد فتح PR #7، نجح فحص الوثائق وبناء Android، بينما أبلغ Flutter CI عن فرق بكسل واحد في كل من Golden الشاشة 17. أضيف comparator بعتبة `0.0000031` خاص بملف اختبارات QR فقط، وهي أقل من فرق بكسلين لصورة 390×844؛ تبقى المقارنات الأخرى دقيقة كما هي، وتظل اختبارات السلوك صارمة. كشف التشغيل الكامل أيضاً أن Golden الشاشة 05 كان يبني تاريخ الفعاليات على `DateTime.now()`؛ أضيف `appNowProvider` قابل للحقن وثُبّت وقت fixture لمنع انجراف الصورة يوماً بعد يوم.
+
+بعد الإصلاح: `flutter analyze --no-pub` نظيف، اختبارات QR والشاشة 05 المستهدفة ناجحة، وأمر Flutter CI المحلي وكامل الاختبارات ناجحان **162/162**. يلزم فحص نتائج GitHub Actions على رأس الفرع المحدث قبل الدمج؛ لم يُنشر backend أو قواعد الكتالوج.

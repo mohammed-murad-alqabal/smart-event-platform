@@ -91,9 +91,16 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
           onRetry: () => ref.invalidate(eventsProvider),
         ),
         data: (events) {
-          final upcoming = events.where(_isUpcoming).where(_matches).toList()
-            ..sort((a, b) => a.startsAt.compareTo(b.startsAt));
-          final active = events.where(_isActive).firstOrNull;
+          final now = ref.watch(appNowProvider);
+          final upcoming =
+              events
+                  .where((event) => _isUpcoming(event, now))
+                  .where(_matches)
+                  .toList()
+                ..sort((a, b) => a.startsAt.compareTo(b.startsAt));
+          final active = events
+              .where((event) => _isActive(event, now))
+              .firstOrNull;
           return ListView(
             padding: EdgeInsets.zero,
             children: [
@@ -166,15 +173,13 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
         event.description.toLowerCase().contains(normalized);
   }
 
-  bool _isUpcoming(Event event) {
-    final now = DateTime.now().toUtc();
+  bool _isUpcoming(Event event, DateTime now) {
     return event.status == 'active' &&
         (!event.isPublicCatalogEvent || event.isPublished) &&
         event.startsAt.isAfter(now);
   }
 
-  bool _isActive(Event event) {
-    final now = DateTime.now().toUtc();
+  bool _isActive(Event event, DateTime now) {
     return event.status == 'active' &&
         (!event.isPublicCatalogEvent || event.isPublished) &&
         event.startsAt.isBefore(now) &&
