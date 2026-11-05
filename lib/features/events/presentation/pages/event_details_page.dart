@@ -19,6 +19,9 @@ class EventDetailsPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final catalogBackendEnabled = ref.watch(
+      publicCatalogBackendEnabledProvider,
+    );
     final eventState = ref.watch(eventProvider(eventId));
     final sessionsState = ref.watch(sessionsProvider(eventId));
     final registrationCount = ref.watch(
@@ -40,6 +43,7 @@ class EventDetailsPage extends ConsumerWidget {
                 )
               : _EventDetailsBody(
                   event: event,
+                  catalogBackendEnabled: catalogBackendEnabled,
                   sessionsState: sessionsState,
                   registrationCount: registrationCount,
                   registration: registration,
@@ -113,6 +117,7 @@ class EventDetailsPage extends ConsumerWidget {
 class _EventDetailsBody extends StatelessWidget {
   const _EventDetailsBody({
     required this.event,
+    required this.catalogBackendEnabled,
     required this.sessionsState,
     required this.registrationCount,
     required this.registration,
@@ -122,6 +127,7 @@ class _EventDetailsBody extends StatelessWidget {
     required this.onRetryRegistration,
   });
   final Event event;
+  final bool catalogBackendEnabled;
   final AsyncValue<List<Session>> sessionsState;
   final AsyncValue<int> registrationCount;
   final AsyncValue<TicketModel?> registration;
@@ -184,6 +190,10 @@ class _EventDetailsBody extends StatelessWidget {
               ),
               const SizedBox(height: 18),
               _TagRow(event: event),
+              if (event.isPublicCatalogEvent && !catalogBackendEnabled) ...[
+                const SizedBox(height: 12),
+                const _PublicCatalogUnavailableNotice(),
+              ],
               const SizedBox(height: 18),
               _CapacityCard(event: event, registrationCount: registrationCount),
               const SizedBox(height: 18),
@@ -204,6 +214,7 @@ class _EventDetailsBody extends StatelessWidget {
               const SizedBox(height: 10),
               _RegistrationAction(
                 event: event,
+                catalogBackendEnabled: catalogBackendEnabled,
                 registration: registration,
                 registrationCount: registrationCount,
                 onRegister: onRegister,
@@ -291,6 +302,30 @@ class _Tag extends StatelessWidget {
     label: Text(label),
     side: const BorderSide(color: AppColors.accent),
     backgroundColor: Colors.white,
+  );
+}
+
+class _PublicCatalogUnavailableNotice extends StatelessWidget {
+  const _PublicCatalogUnavailableNotice();
+
+  @override
+  Widget build(BuildContext context) => Card(
+    color: const Color(0xFFFFF4E8),
+    child: const Padding(
+      padding: EdgeInsets.all(14),
+      child: Row(
+        children: [
+          Icon(Icons.cloud_off_outlined, color: AppColors.accent),
+          SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'الكتالوج السحابي غير مفعّل في هذه النسخة. العدد المعروض قديم، ولا يمكن تأكيد مقعد جديد أو إلغاء حجز عبر الخادم.',
+              textAlign: TextAlign.right,
+            ),
+          ),
+        ],
+      ),
+    ),
   );
 }
 
@@ -415,6 +450,7 @@ class _SessionSummary extends StatelessWidget {
 class _RegistrationAction extends StatelessWidget {
   const _RegistrationAction({
     required this.event,
+    required this.catalogBackendEnabled,
     required this.registration,
     required this.registrationCount,
     required this.onRegister,
@@ -422,6 +458,7 @@ class _RegistrationAction extends StatelessWidget {
     required this.onRetry,
   });
   final Event event;
+  final bool catalogBackendEnabled;
   final AsyncValue<TicketModel?> registration;
   final AsyncValue<int> registrationCount;
   final VoidCallback onRegister;
@@ -458,21 +495,33 @@ class _RegistrationAction extends StatelessWidget {
               onPressed: null,
               icon: const Icon(Icons.check),
               label: Text(
-                event.isPublicCatalogEvent
+                event.isPublicCatalogEvent && !catalogBackendEnabled
+                    ? 'تذكرة محفوظة محلياً — تعذّر تحديث حالتها'
+                    : event.isPublicCatalogEvent
                     ? 'تم تأكيد المقعد (${ticket.status})'
                     : 'تم التسجيل محلياً (${ticket.status})',
               ),
             ),
             TextButton.icon(
-              onPressed: onCancel,
+              onPressed: event.isPublicCatalogEvent && !catalogBackendEnabled
+                  ? null
+                  : onCancel,
               icon: const Icon(Icons.cancel_outlined),
-              label: const Text('إلغاء التسجيل'),
+              label: Text(
+                event.isPublicCatalogEvent && !catalogBackendEnabled
+                    ? 'الإلغاء السحابي غير متاح'
+                    : 'إلغاء التسجيل',
+              ),
             ),
           ],
         );
       }
 
-      final canRegister = _canRegister(event, registrationCount);
+      final canRegister = _canRegister(
+        event,
+        registrationCount,
+        catalogBackendEnabled: catalogBackendEnabled,
+      );
       return ElevatedButton.icon(
         onPressed: canRegister ? onRegister : null,
         icon: const Icon(Icons.how_to_reg),
@@ -481,7 +530,11 @@ class _RegistrationAction extends StatelessWidget {
               ? ticket == null
                     ? 'التسجيل في الفعالية'
                     : 'إعادة التسجيل'
-              : _registrationUnavailableReason(event, registrationCount),
+              : _registrationUnavailableReason(
+                  event,
+                  registrationCount,
+                  catalogBackendEnabled: catalogBackendEnabled,
+                ),
         ),
       );
     },
@@ -545,7 +598,12 @@ class _InfoRow extends StatelessWidget {
   );
 }
 
-bool _canRegister(Event event, AsyncValue<int> registrationCount) {
+bool _canRegister(
+  Event event,
+  AsyncValue<int> registrationCount, {
+  required bool catalogBackendEnabled,
+}) {
+  if (event.isPublicCatalogEvent && !catalogBackendEnabled) return false;
   final now = DateTime.now().toUtc();
   if (!RegistrationPolicy.isOpen(
     status: event.status,
@@ -564,8 +622,12 @@ bool _canRegister(Event event, AsyncValue<int> registrationCount) {
 
 String _registrationUnavailableReason(
   Event event,
-  AsyncValue<int> registrationCount,
-) {
+  AsyncValue<int> registrationCount, {
+  required bool catalogBackendEnabled,
+}) {
+  if (event.isPublicCatalogEvent && !catalogBackendEnabled) {
+    return 'الحجز السحابي غير متاح في هذه النسخة';
+  }
   final now = DateTime.now().toUtc();
   if (!event.publicRegistrationEnabled) return 'التسجيل العام مغلق';
   if (event.status != 'active') return _eventStatusLabel(event);

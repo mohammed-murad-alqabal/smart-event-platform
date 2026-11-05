@@ -124,6 +124,24 @@ void main() {
     expect(controller.wasUpdate, isTrue);
   });
 
+  testWidgets('يعطّل النشر السحابي في النسخة الافتراضية ويشرح الحفظ المحلي', (
+    tester,
+  ) async {
+    final controller = _FakeOrganizerEventController();
+    await tester.pumpWidget(_page(controller: controller));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('الكتالوج السحابي غير مفعّل في هذه النسخة'),
+      findsOneWidget,
+    );
+    final catalogSwitch = find.ancestor(
+      of: find.text('نشر في كتالوج المشاركين'),
+      matching: find.byType(SwitchListTile),
+    );
+    expect(tester.widget<SwitchListTile>(catalogSwitch).onChanged, isNull);
+  });
+
   testWidgets('يعرض خطأ controller ولا يغلق الصفحة عند فشل الحفظ', (
     tester,
   ) async {

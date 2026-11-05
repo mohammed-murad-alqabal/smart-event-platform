@@ -47,7 +47,13 @@ final firestoreProvider = Provider<FirebaseFirestore>(
 final firebaseFunctionsProvider = Provider<FirebaseFunctions>(
   (ref) => FirebaseFunctions.instanceFor(region: 'us-central1'),
 );
-
+// Opt in only after the callable backend and its approved rules are deployed.
+final publicCatalogBackendEnabledProvider = Provider<bool>(
+  (ref) => const bool.fromEnvironment(
+    'PUBLIC_EVENT_BACKEND_ENABLED',
+    defaultValue: false,
+  ),
+);
 final publicEventGatewayProvider = Provider<PublicEventGateway>((ref) {
   return FirebasePublicEventGateway(
     firestore: ref.watch(firestoreProvider),
@@ -381,15 +387,17 @@ Future<User> requireCurrentUser(Ref ref) async {
 final eventsProvider = FutureProvider<List<Event>>((ref) async {
   final user = await ref.watch(currentUserProvider.future);
   final data = await ref.watch(localAppDataProvider.future);
-  final cloudUser = ref.read(firebaseAuthProvider).currentUser;
-  if (user != null && cloudUser?.uid == user.id) {
-    try {
-      final published = await ref
-          .read(publicEventGatewayProvider)
-          .listPublishedEvents();
-      await data.cachePublicEvents(published);
-    } on Object {
-      // Keep the last SQLite catalog snapshot when the service is unavailable.
+  if (ref.watch(publicCatalogBackendEnabledProvider) && user != null) {
+    final cloudUser = ref.read(firebaseAuthProvider).currentUser;
+    if (cloudUser?.uid == user.id) {
+      try {
+        final published = await ref
+            .read(publicEventGatewayProvider)
+            .listPublishedEvents();
+        await data.cachePublicEvents(published);
+      } on Object {
+        // Keep the last SQLite catalog snapshot when the service is unavailable.
+      }
     }
   }
   return data.listEvents();
@@ -468,6 +476,9 @@ final organizerEventReportProvider =
 final organizerPublicEventSummaryProvider =
     FutureProvider.family<OrganizerEventSummary, String>((ref, eventId) async {
       final user = await requireCurrentUser(ref);
+      if (!ref.watch(publicCatalogBackendEnabledProvider)) {
+        throw StateError('الإجمالي السحابي غير متاح في هذه النسخة.');
+      }
       final data = await ref.watch(localAppDataProvider.future);
       final event = await data.events.findById(eventId);
       if (event == null || !event.isPublished) {
@@ -521,6 +532,12 @@ class OrganizerEventController extends AsyncNotifier<void> {
       }
       final previous = await data.events.findById(event.id);
       final previousPublished = previous?.isPublished ?? false;
+      if ((event.isPublished || previousPublished) &&
+          !ref.read(publicCatalogBackendEnabledProvider)) {
+        throw StateError(
+          'النشر السحابي غير متاح في هذه النسخة؛ لم تُحفظ التغييرات على الفعالية المنشورة.',
+        );
+      }
       final localEvent = event.copyWith(
         isPublished: previousPublished,
         registeredCount: previous?.registeredCount ?? 0,
@@ -573,6 +590,9 @@ class OrganizerEventController extends AsyncNotifier<void> {
       final data = await ref.read(localAppDataProvider.future);
       final event = await data.events.findById(eventId);
       if (event?.isPublished == true) {
+        if (!ref.read(publicCatalogBackendEnabledProvider)) {
+          throw StateError('تعذر التحقق من النشر السحابي؛ لم تُحذف الفعالية.');
+        }
         if (ref.read(firebaseAuthProvider).currentUser?.uid != user.id) {
           throw StateError('تعذر إلغاء نشر الفعالية دون جلسة Firebase للمنظم.');
         }
@@ -651,6 +671,7 @@ final eventProvider = FutureProvider.family<Event?, String>((
   final data = await ref.watch(localAppDataProvider.future);
   final local = await data.events.findById(eventId);
   if (local != null) return local;
+  if (!ref.watch(publicCatalogBackendEnabledProvider)) return null;
   if (user == null ||
       ref.read(firebaseAuthProvider).currentUser?.uid != user.id) {
     return null;
@@ -670,6 +691,9 @@ final eventRegistrationCountProvider = FutureProvider.family<int, String>((
   final data = await ref.watch(localAppDataProvider.future);
   final event = await data.events.findById(eventId);
   if (event?.isPublicCatalogEvent == true) {
+    if (!ref.watch(publicCatalogBackendEnabledProvider)) {
+      return event!.registeredCount;
+    }
     try {
       final count = await ref
           .read(publicEventGatewayProvider)
@@ -778,6 +802,7 @@ class RegistrationController extends FamilyAsyncNotifier<TicketModel?, String> {
     }
     final event = await data.events.findById(eventId);
     if (event?.isPublicCatalogEvent != true ||
+        !ref.read(publicCatalogBackendEnabledProvider) ||
         ref.read(firebaseAuthProvider).currentUser?.uid != user.id) {
       return localTicket;
     }
@@ -807,6 +832,11 @@ class RegistrationController extends FamilyAsyncNotifier<TicketModel?, String> {
       if (event == null) throw StateError('الفعالية غير متوفرة محلياً.');
       final TicketModel ticket;
       if (event.isPublicCatalogEvent) {
+        if (!ref.read(publicCatalogBackendEnabledProvider)) {
+          throw StateError(
+            'الحجز العام غير متاح في هذه النسخة؛ لم يتم تأكيد أي مقعد.',
+          );
+        }
         if (ref.read(firebaseAuthProvider).currentUser?.uid != user.id) {
           throw StateError('اتصل بالإنترنت وسجّل الدخول لتأكيد المقعد.');
         }
@@ -861,6 +891,11 @@ class RegistrationController extends FamilyAsyncNotifier<TicketModel?, String> {
       final data = await ref.read(localAppDataProvider.future);
       final event = await data.events.findById(_eventId);
       if (event?.isPublicCatalogEvent == true) {
+        if (!ref.read(publicCatalogBackendEnabledProvider)) {
+          throw StateError(
+            'إلغاء مقعد الكتالوج غير متاح في هذه النسخة؛ لم يُرسل أي تغيير.',
+          );
+        }
         if (ref.read(firebaseAuthProvider).currentUser?.uid != user.id) {
           throw StateError('اتصل بالإنترنت لإلغاء المقعد في الكتالوج.');
         }

@@ -20,7 +20,7 @@
 | 02 | rendered | 99.9781% | 98.3397% | 18.7511 | [التقرير](validated/screen-02.md) | [المقارنة](../comparisons/screen_02_reference_vs_flutter.png) |
 | 03 | rendered | 98.5989% | 47.9821% | 44.9953 | [التقرير](validated/screen-03.md) | [المقارنة](../comparisons/screen_03_reference_vs_flutter.png) |
 | 04 | rendered | 98.4111% | 50.4320% | 56.4197 | [التقرير](validated/screen-04.md) | [المقارنة](../comparisons/screen_04_reference_vs_flutter.png) |
-| 05 | rendered | 98.4038% | 51.4829% | 63.1814 | [التقرير](validated/screen-05.md) | [المقارنة](../comparisons/screen_05_reference_vs_flutter.png) |
+| 05 | rendered | 98.5691% | 56.5880% | 83.0621 | [التقرير](validated/screen-05.md) | [المقارنة](../comparisons/screen_05_reference_vs_flutter.png) |
 | 06 | rendered | 98.6526% | 49.6819% | 45.1249 | [التقرير](validated/screen-06.md) | [المقارنة](../comparisons/screen_06_reference_vs_flutter.png) |
 | 07 | rendered | 90.3937% | 28.5202% | 33.2994 | [التقرير](validated/screen-07.md) | [المقارنة](../comparisons/screen_07_reference_vs_flutter.png) |
 | 08 | rendered | 99.0467% | 43.0550% | 55.1509 | [التقرير](validated/screen-08.md) | [المقارنة](../comparisons/screen_08_reference_vs_flutter.png) |
@@ -40,7 +40,7 @@
 | 24 | rendered | 95.4955% | 38.9069% | 44.6308 | [التقرير](validated/screen-24.md) | [المقارنة](../comparisons/screen_24_reference_vs_flutter.png) |
 | 25 | rendered | 96.5746% | 48.2616% | 53.0476 | [التقرير](validated/screen-25.md) | [المقارنة](../comparisons/screen_25_reference_vs_flutter.png) |
 
-المتوسط الحسابي للاختلاف الدقيق: **97.6065%**؛ الوسيط: **98.4038%**. متوسط MAE: **47.7235/255**. لا يُفسر أي رقم على أنه نسبة تطابق.
+المتوسط الحسابي للاختلاف الدقيق: **97.6136%**؛ الوسيط: **98.4111%**. متوسط MAE: **48.5879/255**. لا يُفسر أي رقم على أنه نسبة تطابق.
 
 ## حدود الاختبار
 
