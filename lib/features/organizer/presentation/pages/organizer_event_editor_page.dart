@@ -238,6 +238,9 @@ class _OrganizerEventEditorPageState
 
   @override
   Widget build(BuildContext context) {
+    final catalogBackendEnabled = ref.watch(
+      publicCatalogBackendEnabledProvider,
+    );
     final operation = ref.watch(organizerEventControllerProvider);
     final busy = saving || operation.isLoading;
     return Directionality(
@@ -481,18 +484,20 @@ class _OrganizerEventEditorPageState
                               _EditorSwitch(
                                 title: 'نشر في كتالوج المشاركين',
                                 value: publishToCatalog,
-                                enabled: !busy,
+                                enabled: !busy && catalogBackendEnabled,
                                 onChanged: (value) =>
                                     setState(() => publishToCatalog = value),
                               ),
-                              const Padding(
+                              Padding(
                                 padding: EdgeInsetsDirectional.only(
                                   start: 12,
                                   end: 8,
                                   bottom: 6,
                                 ),
                                 child: Text(
-                                  'يتطلب اتصالاً وحساب منظم معتمداً. تظهر بيانات الفعالية والعدد الإجمالي فقط؛ لا تظهر هويات المشاركين للمنظم.',
+                                  catalogBackendEnabled
+                                      ? 'يتطلب اتصالاً وحساب منظم معتمداً. تظهر بيانات الفعالية والعدد الإجمالي فقط؛ لا تظهر هويات المشاركين للمنظم.'
+                                      : 'الكتالوج السحابي غير مفعّل في هذه النسخة. يمكنك حفظ الفعالية محلياً فقط؛ لا يمكن نشرها أو تأكيد حجوزات عبر الإنترنت.',
                                   textAlign: TextAlign.right,
                                   style: TextStyle(
                                     color: AppColors.muted,

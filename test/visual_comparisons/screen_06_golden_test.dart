@@ -48,14 +48,14 @@ class _FixtureRegistrationController extends RegistrationController {
   Future<TicketModel?> build(String eventId) async => null;
 }
 
-Widget _fixturePage() {
+Widget _fixturePage({Event? event}) {
+  final shownEvent = event ?? _fixtureEvent;
   return ProviderScope(
     overrides: [
-      eventProvider(_fixtureEvent.id)
-          .overrideWith((ref) async => _fixtureEvent),
-      sessionsProvider(_fixtureEvent.id)
+      eventProvider(shownEvent.id).overrideWith((ref) async => shownEvent),
+      sessionsProvider(shownEvent.id)
           .overrideWith((ref) async => _fixtureSessions),
-      eventRegistrationCountProvider(_fixtureEvent.id)
+      eventRegistrationCountProvider(shownEvent.id)
           .overrideWith((ref) async => 45),
       registrationControllerProvider.overrideWith(
         _FixtureRegistrationController.new,
@@ -69,7 +69,7 @@ Widget _fixturePage() {
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       home: Directionality(
         textDirection: TextDirection.rtl,
-        child: EventDetailsPage(eventId: _fixtureEvent.id),
+        child: EventDetailsPage(eventId: shownEvent.id),
       ),
     ),
   );
@@ -97,4 +97,36 @@ void main() {
       matchesGoldenFile('../goldens/visual_screen_06.png'),
     );
   });
+
+  testWidgets(
+    'Spark mode labels cached catalog data and disables seat booking',
+    (tester) async {
+      final startsAt = DateTime.now().toUtc().add(const Duration(days: 3));
+      final publicEvent = Event(
+        id: _fixtureEvent.id,
+        organizerId: Event.publicCatalogOrganizerId,
+        title: _fixtureEvent.title,
+        description: _fixtureEvent.description,
+        startsAt: startsAt,
+        endsAt: startsAt.add(const Duration(hours: 8)),
+        location: _fixtureEvent.location,
+        capacity: _fixtureEvent.capacity,
+        publicRegistrationEnabled: true,
+        isPublished: true,
+        status: 'active',
+        createdAt: _fixtureEvent.createdAt,
+      );
+
+      await tester.pumpWidget(_fixturePage(event: publicEvent));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('الكتالوج السحابي غير مفعّل'), findsOneWidget);
+      final bookingButton = find.widgetWithText(
+        ElevatedButton,
+        'الحجز السحابي غير متاح في هذه النسخة',
+      );
+      expect(bookingButton, findsOneWidget);
+      expect(tester.widget<ElevatedButton>(bookingButton).onPressed, isNull);
+    },
+  );
 }
