@@ -28,7 +28,6 @@ dependencies:
   firebase_core: ^5.1.0
   firebase_auth: ^7.0.1
   cloud_firestore: ^7.1.0
-  cloud_functions: ^7.0.1
   firebase_messaging: ^17.0.1
   # Local fork applies field-specific OCR args on iOS and resets Android state.
   flutter_tesseract_ocr:

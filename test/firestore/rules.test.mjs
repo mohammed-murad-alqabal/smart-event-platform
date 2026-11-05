@@ -10,6 +10,7 @@ import {
 } from '@firebase/rules-unit-testing';
 import {
   collection,
+  deleteField,
   deleteDoc,
   doc,
   documentId,
@@ -17,10 +18,12 @@ import {
   getDocs,
   orderBy,
   query,
+  runTransaction,
   setDoc,
   Timestamp,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 
 const currentDirectory = path.dirname(fileURLToPath(import.meta.url));
@@ -69,7 +72,126 @@ function recordRef(db, uid, id = 'record-1') {
   return doc(db, 'users', uid, 'sync_records', id);
 }
 
-test('يسمح للمالك فقط بإنشاء وقراءة سجل مزامنة صحيح', async () => {
+const future = (hours = 24) => Timestamp.fromDate(
+  new Date(Date.now() + hours * 60 * 60 * 1000),
+);
+
+function publicEvent(eventId, overrides = {}) {
+  const now = Timestamp.now();
+  return {
+    id: eventId,
+    title: 'Public event',
+    description: 'Description',
+    startsAt: future(24),
+    endsAt: future(26),
+    registrationClosesAt: null,
+    location: 'Room A',
+    capacity: 5,
+    eventType: 'conference',
+    roomCount: 1,
+    qrEnabled: true,
+    publicRegistrationEnabled: true,
+    status: 'active',
+    isPublished: true,
+    registeredCount: 0,
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+function eventRef(db, eventId) {
+  return doc(db, 'public_events', eventId);
+}
+
+function registrationRef(db, eventId, uid) {
+  return doc(db, 'public_events', eventId, 'registrations', uid);
+}
+
+function registrationData(eventId, uid, overrides = {}) {
+  const now = Timestamp.now();
+  return {
+    eventId,
+    userUid: uid,
+    status: 'registered',
+    qrNonce: 'participant-generated-nonce-0123456789',
+    createdAt: now,
+    updatedAt: now,
+    registeredCount: 1,
+    ...overrides,
+  };
+}
+
+async function seedUser(uid, role) {
+  await environment.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), 'users', uid), { role });
+  });
+}
+
+async function seedEvent(eventId, data = publicEvent(eventId)) {
+  await environment.withSecurityRulesDisabled(async (context) => {
+    await setDoc(eventRef(context.firestore(), eventId), data);
+  });
+}
+
+async function reserve(db, eventId, uid) {
+  const targetEvent = eventRef(db, eventId);
+  const targetRegistration = registrationRef(db, eventId, uid);
+  return runTransaction(db, async (transaction) => {
+    const eventSnapshot = await transaction.get(targetEvent);
+    const registrationSnapshot = await transaction.get(targetRegistration);
+    assert.ok(eventSnapshot.exists());
+    const event = eventSnapshot.data();
+    const existing = registrationSnapshot.data();
+    if (existing?.status === 'registered') return existing;
+    if (event.registeredCount >= event.capacity) throw new Error('full');
+    const nextCount = event.registeredCount + 1;
+    transaction.update(targetEvent, {
+      registeredCount: nextCount,
+      updatedAt: Timestamp.now(),
+    });
+    const priorCreatedAt = existing?.createdAt?.toMillis() ?? 0;
+    transaction.set(
+      targetRegistration,
+      registrationData(eventId, uid, {
+        registeredCount: nextCount,
+        createdAt: Timestamp.fromMillis(Math.max(Date.now(), priorCreatedAt + 1)),
+      }),
+    );
+    return { status: 'registered', registeredCount: nextCount };
+  });
+}
+
+async function cancel(db, eventId, uid) {
+  const targetEvent = eventRef(db, eventId);
+  const targetRegistration = registrationRef(db, eventId, uid);
+  return runTransaction(db, async (transaction) => {
+    const eventSnapshot = await transaction.get(targetEvent);
+    const registrationSnapshot = await transaction.get(targetRegistration);
+    assert.ok(eventSnapshot.exists());
+    assert.ok(registrationSnapshot.exists());
+    const event = eventSnapshot.data();
+    const registration = registrationSnapshot.data();
+    if (registration.status === 'cancelled') return event.registeredCount;
+    if (registration.status !== 'registered' || event.registeredCount < 1) {
+      throw new Error('invalid');
+    }
+    const nextCount = event.registeredCount - 1;
+    transaction.update(targetEvent, {
+      registeredCount: nextCount,
+      updatedAt: Timestamp.now(),
+    });
+    transaction.update(targetRegistration, {
+      status: 'cancelled',
+      qrNonce: deleteField(),
+      updatedAt: Timestamp.now(),
+      registeredCount: nextCount,
+    });
+    return nextCount;
+  });
+}
+
+test('allows only the owner to read and write a valid UID sync record', async () => {
   const ownerDb = environment.authenticatedContext('owner-a').firestore();
   const otherDb = environment.authenticatedContext('owner-b').firestore();
   const reference = recordRef(ownerDb, 'owner-a');
@@ -91,7 +213,7 @@ test('يسمح للمالك فقط بإنشاء وقراءة سجل مزامنة
   );
 });
 
-test('يرفض التلاعب بمالك السجل أو payload أو entity غير مسموح', async () => {
+test('rejects sync record owner, payload, and entity tampering', async () => {
   const db = environment.authenticatedContext('owner-a').firestore();
   await assertFails(
     setDoc(recordRef(db, 'owner-a'), validRecord('owner-a', { owner_uid: 'owner-b' })),
@@ -115,7 +237,7 @@ test('يرفض التلاعب بمالك السجل أو payload أو entity غ�
   );
 });
 
-test('يمنع الكتابة خارج مخطط السجل والحذف النهائي والتراجع عن updatedAt', async () => {
+test('prevents sync schema changes, hard delete, and updatedAt rollback', async () => {
   const db = environment.authenticatedContext('owner-a').firestore();
   const reference = recordRef(db, 'owner-a');
   await assertSucceeds(setDoc(reference, validRecord('owner-a')));
@@ -124,7 +246,7 @@ test('يمنع الكتابة خارج مخطط السجل والحذف النه
   await assertFails(deleteDoc(reference));
 });
 
-test('يحسم تعادل updatedAt بـsyncId ولا يقبل syncId أقدم', async () => {
+test('uses syncId as timestamp tie breaker and rejects older identifiers', async () => {
   const db = environment.authenticatedContext('owner-a').firestore();
   const reference = recordRef(db, 'owner-a');
   await assertSucceeds(setDoc(reference, validRecord('owner-a')));
@@ -132,93 +254,263 @@ test('يحسم تعادل updatedAt بـsyncId ولا يقبل syncId أقدم',
   await assertFails(updateDoc(reference, { syncId: 'sync-0' }));
 });
 
-test('ticket status cannot regress and a stronger status beats an older timestamp', async () => {
+test('ticket status is monotonic and used status cannot regress', async () => {
   const db = environment.authenticatedContext('owner-a').firestore();
   const reference = recordRef(db, 'owner-a');
-  const initial = validRecord('owner-a');
-  await assertSucceeds(setDoc(reference, initial));
+  await assertSucceeds(setDoc(reference, validRecord('owner-a')));
 
   const used = validRecord('owner-a', {
     payload: { id: 'ticket-1', owner_uid: 'owner-a', status: 'used' },
     payloadJson: JSON.stringify({
-      id: 'ticket-1',
-      owner_uid: 'owner-a',
-      status: 'used',
+      id: 'ticket-1', owner_uid: 'owner-a', status: 'used',
     }),
     updatedAt: Timestamp.fromMillis(1),
     syncId: 'sync-0',
   });
   await assertSucceeds(updateDoc(reference, used));
-
   const regression = validRecord('owner-a', {
     payload: { id: 'ticket-1', owner_uid: 'owner-a', status: 'issued' },
     payloadJson: JSON.stringify({
-      id: 'ticket-1',
-      owner_uid: 'owner-a',
-      status: 'issued',
+      id: 'ticket-1', owner_uid: 'owner-a', status: 'issued',
     }),
-    updatedAt: Timestamp.fromDate(new Date('2027-01-01T00:00:00.000Z')),
+    updatedAt: future(1000),
     syncId: 'sync-newer',
   });
   await assertFails(updateDoc(reference, regression));
-  await assertFails(
-    updateDoc(reference, {
-      ...used,
-      deleted: true,
-      updatedAt: Timestamp.fromDate(new Date('2027-02-01T00:00:00.000Z')),
-    }),
-  );
+  await assertFails(updateDoc(reference, { ...used, deleted: true }));
 });
 
-test('يرفض القراءة والكتابة دون مصادقة', async () => {
+test('rejects unauthenticated sync access', async () => {
   const db = environment.unauthenticatedContext().firestore();
   const reference = recordRef(db, 'owner-a');
   await assertFails(getDoc(reference));
   await assertFails(setDoc(reference, validRecord('owner-a')));
 });
 
-test('public catalog is authenticated-read only and attendee records are exact-owner get only', async () => {
-  const event = {
-    id: 'public-event-1',
-    title: 'Public event',
-    capacity: 5,
-    isPublished: true,
-    registeredCount: 0,
-  };
-  const unpublishedEvent = {
-    id: 'unpublished-event',
-    title: 'Unpublished event',
-    isPublished: false,
-  };
-  const registration = {
-    userUid: 'participant-a',
-    status: 'registered',
-    qrNonce: 'private-nonce',
-    createdAt: Timestamp.fromDate(new Date('2026-11-03T12:00:00.000Z')),
-  };
-  await environment.withSecurityRulesDisabled(async (context) => {
-    const db = context.firestore();
-    await setDoc(doc(db, 'public_events', event.id), event);
-    await setDoc(doc(db, 'public_events', unpublishedEvent.id), unpublishedEvent);
-    await setDoc(doc(db, 'public_event_registrations', 'registration-public-event-1-participant-a'), registration);
-  });
+test('organizer creates catalog and ownership control atomically; public read is published-only', async () => {
+  await seedUser('organizer-a', 'organizer');
+  const db = environment.authenticatedContext('organizer-a').firestore();
+  const eventId = 'published-event';
+  const event = publicEvent(eventId);
+  const control = doc(db, 'public_event_control', eventId);
 
+  await assertSucceeds(runTransaction(db, async (transaction) => {
+    transaction.set(eventRef(db, eventId), event);
+    transaction.set(control, {
+      eventId,
+      ownerUid: 'organizer-a',
+      createdAt: Timestamp.now(),
+      updatedAt: Timestamp.now(),
+    });
+  }));
+  assert.equal((await getDoc(eventRef(db, eventId))).data().registeredCount, 0);
+
+  const unpublishedId = 'draft-event';
+  await environment.withSecurityRulesDisabled(async (context) => {
+    await setDoc(
+      eventRef(context.firestore(), unpublishedId),
+      publicEvent(unpublishedId, { isPublished: false, status: 'draft' }),
+    );
+  });
   const participant = environment.authenticatedContext('participant-a').firestore();
-  const otherParticipant = environment.authenticatedContext('participant-b').firestore();
-  const unauthenticated = environment.unauthenticatedContext().firestore();
-  await assertSucceeds(getDoc(doc(participant, 'public_events', event.id)));
-  const missingEvent = await getDoc(doc(participant, 'public_events', 'missing-event'));
-  assert.equal(missingEvent.exists(), false);
+  await assertSucceeds(getDoc(eventRef(participant, eventId)));
   await assertSucceeds(
     getDocs(query(collection(participant, 'public_events'), where('isPublished', '==', true))),
   );
-  await assertFails(getDoc(doc(participant, 'public_events', unpublishedEvent.id)));
-  await assertFails(setDoc(doc(participant, 'public_events', 'client-write'), event));
-  await assertFails(getDoc(doc(unauthenticated, 'public_events', event.id)));
-  await assertSucceeds(getDoc(doc(participant, 'public_event_registrations', 'registration-public-event-1-participant-a')));
-  await assertFails(getDoc(doc(otherParticipant, 'public_event_registrations', 'registration-public-event-1-participant-a')));
-  await assertFails(getDocs(collection(participant, 'public_event_registrations')));
-  await assertFails(setDoc(doc(participant, 'public_event_registrations', 'registration-public-event-1-participant-a'), registration));
-  await assertFails(getDoc(doc(participant, 'public_event_control', event.id)));
-  await assertFails(getDoc(doc(participant, 'registration_idempotency', 'anything')));
+  await assertFails(getDoc(eventRef(participant, unpublishedId)));
+  await assertFails(getDocs(collection(participant, 'public_events')));
+  await assertFails(setDoc(eventRef(participant, 'client-event'), event));
+  const leakingId = 'public-event-with-owner-leak';
+  await assertFails(runTransaction(db, async (transaction) => {
+    transaction.set(eventRef(db, leakingId), {
+      ...publicEvent(leakingId),
+      organizerUid: 'organizer-a',
+    });
+    transaction.set(doc(db, 'public_event_control', leakingId), {
+      eventId: leakingId,
+      ownerUid: 'organizer-a',
+      createdAt: Timestamp.now(),
+      updatedAt: Timestamp.now(),
+    });
+  }));
+});
+
+test('participant counter cannot change without its own registration in the same transaction', async () => {
+  await seedUser('participant-a', 'participant');
+  await seedEvent('atomic-event');
+  const db = environment.authenticatedContext('participant-a').firestore();
+  await assertFails(updateDoc(eventRef(db, 'atomic-event'), {
+    registeredCount: 1,
+    updatedAt: Timestamp.now(),
+  }));
+  await assertFails(setDoc(
+    registrationRef(db, 'atomic-event', 'participant-a'),
+    registrationData('atomic-event', 'participant-a'),
+  ));
+  await assertFails(reserve(db, 'atomic-event', 'someone-else'));
+  await assertSucceeds(reserve(db, 'atomic-event', 'participant-a'));
+  assert.equal((await getDoc(eventRef(db, 'atomic-event'))).data().registeredCount, 1);
+  const own = await getDoc(registrationRef(db, 'atomic-event', 'participant-a'));
+  assert.equal(own.data().status, 'registered');
+});
+
+test('stale atomic batch cannot overwrite a newer count or claim a seat', async () => {
+  await seedUser('participant-a', 'participant');
+  await seedUser('participant-b', 'participant');
+  await seedEvent('stale-batch-event', publicEvent('stale-batch-event', { capacity: 3 }));
+  const first = environment.authenticatedContext('participant-a').firestore();
+  const second = environment.authenticatedContext('participant-b').firestore();
+  const staleSnapshot = await getDoc(eventRef(second, 'stale-batch-event'));
+  const staleCount = staleSnapshot.data().registeredCount;
+  await assertSucceeds(reserve(first, 'stale-batch-event', 'participant-a'));
+
+  const batch = writeBatch(second);
+  batch.update(eventRef(second, 'stale-batch-event'), {
+    registeredCount: staleCount + 1,
+    updatedAt: Timestamp.now(),
+  });
+  batch.set(
+    registrationRef(second, 'stale-batch-event', 'participant-b'),
+    registrationData('stale-batch-event', 'participant-b', {
+      registeredCount: staleCount + 1,
+    }),
+  );
+  await assertFails(batch.commit());
+  assert.equal((await getDoc(eventRef(first, 'stale-batch-event'))).data().registeredCount, 1);
+  await assertFails(getDoc(registrationRef(first, 'stale-batch-event', 'participant-b')));
+});
+
+test('transaction cannot pair a valid count increment with a mismatched registration snapshot', async () => {
+  await seedUser('participant-a', 'participant');
+  await seedEvent('mismatched-registration-event');
+  const db = environment.authenticatedContext('participant-a').firestore();
+  await assertFails(runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(eventRef(db, 'mismatched-registration-event'));
+    transaction.update(eventRef(db, 'mismatched-registration-event'), {
+      registeredCount: snapshot.data().registeredCount + 1,
+      updatedAt: Timestamp.now(),
+    });
+    transaction.set(
+      registrationRef(db, 'mismatched-registration-event', 'participant-a'),
+      registrationData('wrong-event-id', 'participant-a', { registeredCount: 99 }),
+    );
+  }));
+  assert.equal((await getDoc(eventRef(db, 'mismatched-registration-event'))).data().registeredCount, 0);
+  const registration = await getDoc(
+    registrationRef(db, 'mismatched-registration-event', 'participant-a'),
+  );
+  assert.equal(registration.exists(), false);
+});
+
+test('registration documents are exact-owner get only and never listable', async () => {
+  await seedUser('participant-a', 'participant');
+  await seedEvent('private-registration-event', publicEvent('private-registration-event', {
+    registeredCount: 1,
+  }));
+  await environment.withSecurityRulesDisabled(async (context) => {
+    await setDoc(
+      registrationRef(context.firestore(), 'private-registration-event', 'participant-a'),
+      registrationData('private-registration-event', 'participant-a'),
+    );
+  });
+  const owner = environment.authenticatedContext('participant-a').firestore();
+  const other = environment.authenticatedContext('participant-b').firestore();
+  await assertSucceeds(getDoc(registrationRef(owner, 'private-registration-event', 'participant-a')));
+  await assertFails(getDoc(registrationRef(other, 'private-registration-event', 'participant-a')));
+  await assertFails(getDocs(collection(owner, 'public_events', 'private-registration-event', 'registrations')));
+  await assertFails(getDoc(doc(owner, 'public_event_control', 'private-registration-event')));
+});
+
+test('concurrent bookings cannot exceed capacity and a participant cannot book as organizer', async () => {
+  await seedUser('participant-a', 'participant');
+  await seedUser('participant-b', 'participant');
+  await seedUser('organizer-a', 'organizer');
+  await seedEvent('one-seat-event', publicEvent('one-seat-event', { capacity: 1 }));
+  const participantA = environment.authenticatedContext('participant-a').firestore();
+  const participantB = environment.authenticatedContext('participant-b').firestore();
+  const organizer = environment.authenticatedContext('organizer-a').firestore();
+  const results = await Promise.allSettled([
+    reserve(participantA, 'one-seat-event', 'participant-a'),
+    reserve(participantB, 'one-seat-event', 'participant-b'),
+  ]);
+  assert.equal(results.filter((result) => result.status === 'fulfilled').length, 1);
+  assert.equal(results.filter((result) => result.status === 'rejected').length, 1);
+  assert.equal((await getDoc(eventRef(participantA, 'one-seat-event'))).data().registeredCount, 1);
+  await assertFails(reserve(organizer, 'one-seat-event', 'organizer-a'));
+});
+
+test('cancel decrements once atomically; repeated cancellation is idempotent', async () => {
+  await seedUser('participant-a', 'participant');
+  await seedEvent('cancel-event', publicEvent('cancel-event', { capacity: 2 }));
+  const db = environment.authenticatedContext('participant-a').firestore();
+  await assertSucceeds(reserve(db, 'cancel-event', 'participant-a'));
+  await assertSucceeds(cancel(db, 'cancel-event', 'participant-a'));
+  assert.equal((await getDoc(eventRef(db, 'cancel-event'))).data().registeredCount, 0);
+  const cancelled = await getDoc(registrationRef(db, 'cancel-event', 'participant-a'));
+  assert.equal(cancelled.data().status, 'cancelled');
+  await assertSucceeds(cancel(db, 'cancel-event', 'participant-a'));
+  assert.equal((await getDoc(eventRef(db, 'cancel-event'))).data().registeredCount, 0);
+});
+
+test('cancelled participant may reserve again and the count advances exactly once', async () => {
+  await seedUser('participant-a', 'participant');
+  await seedEvent('rebook-event', publicEvent('rebook-event', { capacity: 2 }));
+  const db = environment.authenticatedContext('participant-a').firestore();
+  await assertSucceeds(reserve(db, 'rebook-event', 'participant-a'));
+  await assertSucceeds(cancel(db, 'rebook-event', 'participant-a'));
+  await assertSucceeds(reserve(db, 'rebook-event', 'participant-a'));
+  assert.equal((await getDoc(eventRef(db, 'rebook-event'))).data().registeredCount, 1);
+  const registration = await getDoc(registrationRef(db, 'rebook-event', 'participant-a'));
+  assert.equal(registration.data().status, 'registered');
+});
+
+test('a participant may still cancel their own registration after the owner unpublishes', async () => {
+  await seedUser('participant-a', 'participant');
+  await seedUser('organizer-a', 'organizer');
+  await seedEvent('unpublished-cancel-event');
+  await environment.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), 'public_event_control', 'unpublished-cancel-event'), {
+      eventId: 'unpublished-cancel-event',
+      ownerUid: 'organizer-a',
+      createdAt: Timestamp.now(),
+      updatedAt: Timestamp.now(),
+    });
+  });
+  const participant = environment.authenticatedContext('participant-a').firestore();
+  const organizer = environment.authenticatedContext('organizer-a').firestore();
+  await assertSucceeds(reserve(participant, 'unpublished-cancel-event', 'participant-a'));
+  await assertSucceeds(updateDoc(eventRef(organizer, 'unpublished-cancel-event'), {
+    isPublished: false,
+    updatedAt: Timestamp.now(),
+  }));
+  await assertSucceeds(getDoc(eventRef(participant, 'unpublished-cancel-event')));
+  await assertSucceeds(cancel(participant, 'unpublished-cancel-event', 'participant-a'));
+  assert.equal((await getDoc(eventRef(organizer, 'unpublished-cancel-event'))).data().registeredCount, 0);
+});
+
+test('organizer can read only their ownership control, not participant registration lists', async () => {
+  await seedUser('organizer-a', 'organizer');
+  await seedUser('organizer-b', 'organizer');
+  await seedEvent('summary-event', publicEvent('summary-event', { registeredCount: 1 }));
+  await environment.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), 'public_event_control', 'summary-event'), {
+      eventId: 'summary-event',
+      ownerUid: 'organizer-a',
+      createdAt: Timestamp.now(),
+      updatedAt: Timestamp.now(),
+    });
+    await setDoc(
+      registrationRef(context.firestore(), 'summary-event', 'participant-a'),
+      registrationData('summary-event', 'participant-a'),
+    );
+  });
+  const owner = environment.authenticatedContext('organizer-a').firestore();
+  const otherOrganizer = environment.authenticatedContext('organizer-b').firestore();
+  const participant = environment.authenticatedContext('participant-a').firestore();
+  await assertSucceeds(getDoc(doc(owner, 'public_event_control', 'summary-event')));
+  await assertFails(getDoc(doc(otherOrganizer, 'public_event_control', 'summary-event')));
+  await assertFails(getDocs(collection(owner, 'public_event_control')));
+  await assertFails(getDocs(collection(owner, 'public_events', 'summary-event', 'registrations')));
+  await assertFails(getDoc(registrationRef(owner, 'summary-event', 'participant-a')));
+  await assertSucceeds(getDoc(eventRef(participant, 'summary-event')));
 });

@@ -31,13 +31,13 @@ class _CountingPublicEventGateway implements PublicEventGateway {
   @override
   Future<PublicRegistration> register(String eventId) async {
     registerCalls++;
-    throw StateError('Unexpected callable invocation.');
+    throw StateError('Unexpected Firestore transaction invocation.');
   }
 
   @override
   Future<int> cancel(String eventId) async {
     cancelCalls++;
-    throw StateError('Unexpected callable invocation.');
+    throw StateError('Unexpected Firestore transaction invocation.');
   }
 
   @override
@@ -94,62 +94,59 @@ void main() {
     },
   );
 
-  test(
-    'Spark mode blocks public booking and cancellation before callables',
-    () async {
-      final data = LocalAppData.testing(await openTestDatabase());
-      addTearDown(data.database.close);
-      await data.database.insert(
-        DatabaseConstants.users,
-        userValues(id: _participant.id),
-      );
-      final startsAt = DateTime.now().toUtc().add(const Duration(days: 3));
-      final bookingEvent = _publicEvent('public-booking', startsAt);
-      final cancellationEvent = _publicEvent('public-cancellation', startsAt);
-      await data.cachePublicEvents([bookingEvent, cancellationEvent]);
-      await data.restorePublicRegistration(
-        eventId: cancellationEvent.id,
-        userId: _participant.id,
-        qrNonce: 'server-issued-qr-nonce-0123456789abcdef',
-        createdAt: DateTime.now().toUtc(),
-      );
+  test('Spark mode blocks public booking and cancellation before Firestore transactions', () async {
+    final data = LocalAppData.testing(await openTestDatabase());
+    addTearDown(data.database.close);
+    await data.database.insert(
+      DatabaseConstants.users,
+      userValues(id: _participant.id),
+    );
+    final startsAt = DateTime.now().toUtc().add(const Duration(days: 3));
+    final bookingEvent = _publicEvent('public-booking', startsAt);
+    final cancellationEvent = _publicEvent('public-cancellation', startsAt);
+    await data.cachePublicEvents([bookingEvent, cancellationEvent]);
+    await data.restorePublicRegistration(
+      eventId: cancellationEvent.id,
+      userId: _participant.id,
+      qrNonce: 'client-generated-qr-nonce-0123456789abcdef',
+      createdAt: DateTime.now().toUtc(),
+    );
 
-      final gateway = _CountingPublicEventGateway();
-      final container = ProviderContainer(
-        overrides: [
-          currentUserProvider.overrideWith((ref) async => _participant),
-          localAppDataProvider.overrideWith((ref) async => data),
-          publicEventGatewayProvider.overrideWithValue(gateway),
-        ],
-      );
-      addTearDown(container.dispose);
+    final gateway = _CountingPublicEventGateway();
+    final container = ProviderContainer(
+      overrides: [
+        currentUserProvider.overrideWith((ref) async => _participant),
+        localAppDataProvider.overrideWith((ref) async => data),
+        publicEventGatewayProvider.overrideWithValue(gateway),
+      ],
+    );
+    addTearDown(container.dispose);
 
-      final bookingProvider = registrationControllerProvider(bookingEvent.id);
-      final bookingController = container.read(bookingProvider.notifier);
-      await container.read(bookingProvider.future);
-      await bookingController.register();
-      expect(container.read(bookingProvider).hasError, isTrue);
-      expect(
-        container.read(bookingProvider).error.toString(),
-        contains('لم يتم تأكيد أي مقعد'),
-      );
+    final bookingProvider = registrationControllerProvider(bookingEvent.id);
+    final bookingController = container.read(bookingProvider.notifier);
+    await container.read(bookingProvider.future);
+    await bookingController.register();
+    expect(container.read(bookingProvider).hasError, isTrue);
+    expect(
+      container.read(bookingProvider).error.toString(),
+      contains('لم يتم تأكيد أي مقعد'),
+    );
 
-      final cancellationProvider = registrationControllerProvider(
-        cancellationEvent.id,
-      );
-      final cancellationController = container.read(
-        cancellationProvider.notifier,
-      );
-      await container.read(cancellationProvider.future);
-      await cancellationController.cancel();
-      expect(container.read(cancellationProvider).hasError, isTrue);
-      expect(
-        container.read(cancellationProvider).error.toString(),
-        contains('لم يُرسل أي تغيير'),
-      );
+    final cancellationProvider = registrationControllerProvider(
+      cancellationEvent.id,
+    );
+    final cancellationController = container.read(
+      cancellationProvider.notifier,
+    );
+    await container.read(cancellationProvider.future);
+    await cancellationController.cancel();
+    expect(container.read(cancellationProvider).hasError, isTrue);
+    expect(
+      container.read(cancellationProvider).error.toString(),
+      contains('لم يُرسل أي تغيير'),
+    );
 
-      expect(gateway.registerCalls, 0);
-      expect(gateway.cancelCalls, 0);
-    },
-  );
+    expect(gateway.registerCalls, 0);
+    expect(gateway.cancelCalls, 0);
+  });
 }

@@ -63,14 +63,14 @@ void main() {
     },
   );
 
-  test('materializes only a server-confirmed public reservation in the participant scope', () async {
+  test('materializes only a Firestore-confirmed public reservation in the participant scope', () async {
     await data.database.insert(
       DatabaseConstants.users,
       userValues(id: 'participant-1'),
     );
     await data.cachePublicEvents([publicEvent(registeredCount: 1)]);
 
-    const nonce = 'server-issued-qr-nonce-0123456789abcdef';
+    const nonce = 'client-generated-qr-nonce-0123456789abcdef';
     final ticket = await data.restorePublicRegistration(
       eventId: 'public-event-1',
       userId: 'participant-1',
@@ -107,7 +107,7 @@ void main() {
         data.restorePublicRegistration(
           eventId: 'missing-public-event',
           userId: 'participant-2',
-          qrNonce: 'server-issued-qr-nonce-0123456789abcdef',
+          qrNonce: 'client-generated-qr-nonce-0123456789abcdef',
           createdAt: DateTime.now().toUtc(),
         ),
         throwsStateError,
@@ -116,7 +116,7 @@ void main() {
   );
 
   test(
-    'local capacity cache cannot reject a seat already confirmed by the server',
+    'local capacity cache cannot reject a seat already confirmed by Firestore',
     () async {
       await data.database.insert(
         DatabaseConstants.users,
@@ -124,7 +124,7 @@ void main() {
       );
       await data.database.insert(
         DatabaseConstants.users,
-        userValues(id: 'server-user'),
+        userValues(id: 'remote-user'),
       );
       await data.cachePublicEvents([publicEvent(capacity: 1)]);
       await data.registerForEvent(
@@ -134,13 +134,13 @@ void main() {
 
       final confirmed = await data.registerForEvent(
         eventId: 'public-event-1',
-        userId: 'server-user',
-        qrNonce: 'server-issued-qr-nonce-0123456789abcdef',
-        serverConfirmed: true,
+        userId: 'remote-user',
+        qrNonce: 'client-generated-qr-nonce-0123456789abcdef',
+        remoteConfirmed: true,
       );
 
       expect(confirmed.status, 'issued');
-      expect(confirmed.qrNonce, 'server-issued-qr-nonce-0123456789abcdef');
+      expect(confirmed.qrNonce, 'client-generated-qr-nonce-0123456789abcdef');
       expect(await data.activeRegistrationCount('public-event-1'), 2);
     },
   );

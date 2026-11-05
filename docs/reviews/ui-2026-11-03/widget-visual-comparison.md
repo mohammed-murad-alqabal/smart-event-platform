@@ -16,7 +16,7 @@
 
 | الشاشة/الحالة | Golden المقارن | pixel diff exact | diff مع سماحية 10 | MAE RGB | الحكم |
 |---|---|---:|---:|---:|---|
-| 14 إنشاء الفعالية — واجهة Spark | `screen_14_create_event.png` | 95.0252% | 44.0646% | 30.2825 (30.0425/29.7877/31.0173) | مفتاح النشر معطّل في build الافتراضي؛ اختلافات layout/typography/spacing مستمرة |
+| 14 إنشاء الفعالية — واجهة Spark | `screen_14_create_event.png` | 95.0529% | 44.2150% | 30.5653 (30.3065/30.0969/31.2926) | مفتاح النشر معطّل في build الافتراضي؛ اختلافات layout/typography/spacing مستمرة |
 | 17 الماسح الأولي | `screen_17_qr_scanner.png` | 99.9781% | 98.4433% | 70.5985 (84.619/64.439/62.738) | لا كاميرا حقيقية في Widget renderer؛ اختلاف كبير |
 | 17 نجاح QR | `screen_17_success.png` | 99.9760% | 98.5439% | 69.8986 (81.344/65.410/62.941) | handler/camera fixtures لا تمثل الصورة المرجعية الفعلية |
 | 17 رفض QR | `screen_17_rejected.png` | 99.9778% | 94.9839% | 58.3565 (68.170/54.685/52.215) | لقطة حالة واحدة مختلفة عن تكوين المرجع |
@@ -30,7 +30,7 @@
 
 ## نتائج بقية النماذج
 
-التقارير الفردية والصور الجانبية ومقاييس الـ23 شاشة في [visual-comparisons/final-report.md](visual-comparisons/final-report.md). نجحت اختبارات Widget المخصصة لها **23/23**، ومتوسط اختلاف pixels الدقيق عبر هذه المجموعة **97.6136%**؛ متوسط MAE **48.5879/255**. الشاشة 11 موسومة `partial`: أُدمج Tesseract العربي/الإنجليزي وأعيد توليد golden، لكن OCR native لم يُختبر على جهاز. أفاد المستخدم بأنه اختبر الكاميرا والأذونات على محاكي Android لديه؛ لم تُعد هذه البيئة اختبارهما.
+التقارير الفردية والصور الجانبية ومقاييس الـ23 شاشة في [visual-comparisons/final-report.md](visual-comparisons/final-report.md). نجحت اختبارات Widget المخصصة لها **23/23**، ومتوسط اختلاف pixels الدقيق عبر هذه المجموعة **97.6167%**؛ متوسط MAE **48.7849/255**. الشاشة 11 موسومة `partial`: أُدمج Tesseract العربي/الإنجليزي وأعيد توليد golden، لكن OCR native لم يُختبر على جهاز. أفاد المستخدم بأنه اختبر الكاميرا والأذونات على محاكي Android لديه؛ لم تُعد هذه البيئة اختبارهما.
 
 من هذه النتائج يتضح أن المقارنة اكتملت، لكن المطابقة لم تكتمل. النسب العالية تكشف فجوات واسعة في الرسم/التركيب/المحتوى، ويجب معالجة الفروقات لكل شاشة قبل إعلان تطابق بصري. كما أن اختبار 14/17 لا يعوض اختبار الأذونات أو الكاميرا على جهاز Android.
 
@@ -38,5 +38,5 @@
 
 - `flutter devices --machine` في بيئة العمل يعرض Linux ARM64 فقط؛ لا Android SDK/AVD، ولا `adb`/`emulator`/`sdkmanager`، ولا `/dev/kvm`. فشلت محاولة APK بسبب غياب SDK ولم نلتقط screenshot على Android emulator؛ الكاميرا والأذونات اختبرهما المستخدم كما أفاد.
 - آخر مجموعة Flutter كاملة **167/167** ناجحة، و`flutter analyze --no-pub` بلا أخطاء.
-- Firestore Rules Emulator **7/7** وCloud Functions Emulator **7/7** على المشروع التجريبي. `npm audit --audit-level=high` لا يعرض high/critical؛ تبقى moderate advisories في أدوات Node التطويرية.
+- Firestore Rules Emulator **16/16** وCloud Functions Emulator **7/7** على المشروع التجريبي. `npm audit --audit-level=high` لا يعرض high/critical؛ تبقى moderate advisories في أدوات Node التطويرية.
 - service tests تستخدم SQLite/fake remote؛ Widget QR يحقن كاميرا/handler اختبارياً؛ لا اختبار كاميرا أو Firebase production live.
