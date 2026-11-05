@@ -91,9 +91,16 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
           onRetry: () => ref.invalidate(eventsProvider),
         ),
         data: (events) {
-          final upcoming = events.where(_isUpcoming).where(_matches).toList()
-            ..sort((a, b) => a.startsAt.compareTo(b.startsAt));
-          final active = events.where(_isActive).firstOrNull;
+          final now = ref.watch(appNowProvider);
+          final upcoming =
+              events
+                  .where((event) => _isUpcoming(event, now))
+                  .where(_matches)
+                  .toList()
+                ..sort((a, b) => a.startsAt.compareTo(b.startsAt));
+          final active = events
+              .where((event) => _isActive(event, now))
+              .firstOrNull;
           return ListView(
             padding: EdgeInsets.zero,
             children: [
@@ -166,14 +173,15 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
         event.description.toLowerCase().contains(normalized);
   }
 
-  bool _isUpcoming(Event event) {
-    final now = DateTime.now().toUtc();
-    return event.status == 'active' && event.startsAt.isAfter(now);
+  bool _isUpcoming(Event event, DateTime now) {
+    return event.status == 'active' &&
+        (!event.isPublicCatalogEvent || event.isPublished) &&
+        event.startsAt.isAfter(now);
   }
 
-  bool _isActive(Event event) {
-    final now = DateTime.now().toUtc();
+  bool _isActive(Event event, DateTime now) {
     return event.status == 'active' &&
+        (!event.isPublicCatalogEvent || event.isPublished) &&
         event.startsAt.isBefore(now) &&
         event.endsAt.isAfter(now);
   }
@@ -533,6 +541,17 @@ class _ProfileContent extends ConsumerWidget {
                       trailing: const Icon(Icons.chevron_left),
                       onTap: () =>
                           Navigator.pushNamed(context, AppRoutes.myTicket),
+                    ),
+                    const Divider(height: 1),
+                    ListTile(
+                      leading: const Icon(Icons.bookmarks_outlined),
+                      title: const Text('الجلسات المحفوظة'),
+                      subtitle: const Text(
+                        'عرض جلساتك وفتح تفاصيلها أو إزالة حفظها',
+                      ),
+                      trailing: const Icon(Icons.chevron_left),
+                      onTap: () =>
+                          Navigator.pushNamed(context, AppRoutes.savedSessions),
                     ),
                     const Divider(height: 1),
                     ref

@@ -22,4 +22,4 @@
 3. الرأس والتنقل السفلي مختلفان: التنفيذ يستخدم `PageScaffold`/`DesignHeader` ولا يعرض شريط التنقل السفلي أو سهم الرجوع الظاهر في المرجع.
 4. بيانات fixture تعرض متوسطاً 4.6 وعدد 25 عبر مزود التقرير المحلي، مع الحفاظ على الصفحة الإنتاجية دون أي تعديل.
 
-![المرجع يساراً وFlutter يميناً](/home/ubuntu/smart-event-platform/docs/reviews/ui-2026-11-03/comparisons/screen_19_reference_vs_flutter.png)
+![المرجع يساراً وFlutter يميناً](../comparisons/screen_19_reference_vs_flutter.png)

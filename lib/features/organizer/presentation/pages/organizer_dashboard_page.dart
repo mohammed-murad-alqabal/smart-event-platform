@@ -117,6 +117,17 @@ class _DashboardContent extends ConsumerWidget {
                 ),
               ],
             ),
+            const SizedBox(height: 12),
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.fact_check_outlined),
+                title: const Text('سجل الحضور'),
+                subtitle: const Text('استعراض عمليات الدخول حسب الفعالية.'),
+                trailing: const Icon(Icons.chevron_left),
+                onTap: () =>
+                    Navigator.pushNamed(context, AppRoutes.attendanceLog),
+              ),
+            ),
             const SizedBox(height: 18),
             _CapacityOverview(summary: summary),
             const SizedBox(height: 18),

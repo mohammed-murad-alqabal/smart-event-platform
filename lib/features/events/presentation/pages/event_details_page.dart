@@ -11,6 +11,7 @@ import '../../../../shared/widgets/ui_components.dart';
 import '../../../program/domain/entities/session.dart';
 import '../../../tickets/data/models/ticket_model.dart';
 import '../../domain/entities/event.dart';
+import '../../domain/registration_policy.dart';
 
 class EventDetailsPage extends ConsumerWidget {
   const EventDetailsPage({super.key, required this.eventId});
@@ -29,7 +30,7 @@ class EventDetailsPage extends ConsumerWidget {
         child: eventState.when(
           loading: () => const LoadingView(message: 'جارٍ تحميل الفعالية...'),
           error: (_, __) => ErrorView(
-            message: 'تعذر قراءة الفعالية المحلية.',
+            message: 'تعذر قراءة الفعالية المحلية أو من الكتالوج السحابي.',
             onRetry: () => ref.invalidate(eventProvider(eventId)),
           ),
           data: (event) => event == null
@@ -96,6 +97,12 @@ class EventDetailsPage extends ConsumerWidget {
       final result = ref.read(registrationControllerProvider(eventId));
       final message = result.hasError
           ? 'تعذر إلغاء التسجيل: ${result.error.toString().replaceFirst('Bad state: ', '')}'
+          : ref
+                    .read(eventProvider(eventId))
+                    .valueOrNull
+                    ?.isPublicCatalogEvent ==
+                true
+          ? 'أُلغي المقعد في الكتالوج السحابي.'
           : 'تم إلغاء التسجيل محلياً.';
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(message)));
@@ -450,7 +457,11 @@ class _RegistrationAction extends StatelessWidget {
             ElevatedButton.icon(
               onPressed: null,
               icon: const Icon(Icons.check),
-              label: Text('تم التسجيل محلياً (${ticket.status})'),
+              label: Text(
+                event.isPublicCatalogEvent
+                    ? 'تم تأكيد المقعد (${ticket.status})'
+                    : 'تم التسجيل محلياً (${ticket.status})',
+              ),
             ),
             TextButton.icon(
               onPressed: onCancel,
@@ -536,10 +547,15 @@ class _InfoRow extends StatelessWidget {
 
 bool _canRegister(Event event, AsyncValue<int> registrationCount) {
   final now = DateTime.now().toUtc();
-  if (!event.publicRegistrationEnabled) return false;
-  if (event.status != 'active' || !event.startsAt.isAfter(now)) return false;
-  final closesAt = event.registrationClosesAt;
-  if (closesAt != null && !closesAt.isAfter(now)) return false;
+  if (!RegistrationPolicy.isOpen(
+    status: event.status,
+    publicRegistrationEnabled: event.publicRegistrationEnabled,
+    startsAt: event.startsAt,
+    closesAt: event.registrationClosesAt,
+    now: now,
+  )) {
+    return false;
+  }
   return registrationCount.maybeWhen(
     data: (count) => event.capacity > 0 && count < event.capacity,
     orElse: () => true,

@@ -121,6 +121,49 @@ final class OrganizerManagementService {
       );
     }
     await database.transaction((tx) async {
+      final sessions = await tx.query(
+        DatabaseConstants.sessions,
+        columns: const [
+          'id',
+          'starts_at',
+          'ends_at',
+          'max_attendees',
+          'room_id',
+        ],
+        where: 'event_id = ?',
+        whereArgs: [event.id],
+      );
+      for (final session in sessions) {
+        final startsAt = DateTime.parse(session['starts_at']! as String);
+        final endsAt = DateTime.parse(session['ends_at']! as String);
+        if (startsAt.isBefore(event.startsAt) || endsAt.isAfter(event.endsAt)) {
+          throw const OrganizerCrudFailure(
+            'تعديل فترة الفعالية سيُخرج جلسة قائمة عن وقتها؛ عدّل الجلسة أولاً.',
+          );
+        }
+        final sessionCapacity = session['max_attendees'] as int?;
+        if (sessionCapacity != null && sessionCapacity > event.capacity) {
+          throw const OrganizerCrudFailure(
+            'سعة الفعالية الجديدة أقل من سعة جلسة قائمة؛ عدّل الجلسة أولاً.',
+          );
+        }
+        final roomId = session['room_id'] as String?;
+        if (roomId != null && sessionCapacity != null) {
+          final rooms = await tx.query(
+            DatabaseConstants.rooms,
+            columns: const ['capacity'],
+            where: 'id = ? AND event_id = ?',
+            whereArgs: [roomId, event.id],
+            limit: 1,
+          );
+          if (rooms.isNotEmpty &&
+              sessionCapacity > (rooms.first['capacity']! as int)) {
+            throw const OrganizerCrudFailure(
+              'سعة إحدى الجلسات تتجاوز سعة قاعتها؛ صحّح الجلسة قبل تعديل الفعالية.',
+            );
+          }
+        }
+      }
       final changed = await tx.update(
         DatabaseConstants.events,
         EventModel.fromEntity(event).toMap(),
@@ -340,6 +383,20 @@ final class OrganizerManagementService {
     await _requireOwnedEvent(actor, room.eventId);
     _validateRoom(room);
     await database.transaction((tx) async {
+      final assignedSessions = await tx.query(
+        DatabaseConstants.sessions,
+        columns: const ['max_attendees'],
+        where: 'room_id = ? AND event_id = ?',
+        whereArgs: [room.id, room.eventId],
+      );
+      if (assignedSessions.any((session) {
+        final capacity = session['max_attendees'] as int?;
+        return capacity != null && capacity > room.capacity;
+      })) {
+        throw const OrganizerCrudFailure(
+          'لا يمكن خفض سعة القاعة عن سعة جلسة مرتبطة بها.',
+        );
+      }
       final changed = await tx.update(
         DatabaseConstants.rooms,
         RoomModel.fromEntity(room).toMap(),
@@ -369,6 +426,18 @@ final class OrganizerManagementService {
     if (row == null) throw const OrganizerCrudFailure('القاعة غير موجودة.');
     await _requireOwnedEvent(actor, row['event_id']! as String);
     await database.transaction((tx) async {
+      final assignedSessions = await tx.query(
+        DatabaseConstants.sessions,
+        columns: const ['id'],
+        where: 'room_id = ? AND event_id = ?',
+        whereArgs: [roomId, row['event_id']],
+        limit: 1,
+      );
+      if (assignedSessions.isNotEmpty) {
+        throw const OrganizerCrudFailure(
+          'لا يمكن حذف القاعة قبل نقل الجلسات المرتبطة بها.',
+        );
+      }
       await tx.delete(
         DatabaseConstants.rooms,
         where: 'id = ?',
@@ -467,6 +536,18 @@ final class OrganizerManagementService {
     if (row == null) throw const OrganizerCrudFailure('المتحدث غير موجود.');
     await _requireOwnedEvent(actor, row['event_id']! as String);
     await database.transaction((tx) async {
+      final assignedSessions = await tx.query(
+        DatabaseConstants.sessions,
+        columns: const ['id'],
+        where: 'speaker_id = ? AND event_id = ?',
+        whereArgs: [speakerId, row['event_id']],
+        limit: 1,
+      );
+      if (assignedSessions.isNotEmpty) {
+        throw const OrganizerCrudFailure(
+          'لا يمكن حذف المتحدث قبل إزالة ربطه بالجلسات.',
+        );
+      }
       await tx.delete(
         DatabaseConstants.speakers,
         where: 'id = ?',
@@ -499,6 +580,15 @@ final class OrganizerManagementService {
     }
     final attendees = <OrganizerAttendee>[];
     for (final event in selectedEvents) {
+      final sessions = await database.query(
+        DatabaseConstants.sessions,
+        columns: const ['id'],
+        where: 'event_id = ?',
+        whereArgs: [event.id],
+      );
+      final sessionIds = sessions
+          .map((session) => session['id']! as String)
+          .toSet();
       final registrations = await database.query(
         DatabaseConstants.registrations,
         where: 'event_id = ?',
@@ -519,11 +609,12 @@ final class OrganizerManagementService {
         );
         final ticket = tickets.isEmpty ? null : tickets.first;
         var attendedSessions = 0;
-        if (ticket != null) {
+        if (ticket != null && sessionIds.isNotEmpty) {
           final attendance = await database.query(
             DatabaseConstants.attendance,
-            where: 'ticket_id = ?',
-            whereArgs: [ticket['id']],
+            where:
+                'ticket_id = ? AND session_id IN (${List.filled(sessionIds.length, '?').join(', ')})',
+            whereArgs: [ticket['id'], ...sessionIds],
           );
           attendedSessions = attendance.length;
         }
@@ -693,12 +784,19 @@ final class OrganizerManagementService {
     if (session.roomId != null) {
       final rooms = await database.query(
         DatabaseConstants.rooms,
+        columns: const ['capacity'],
         where: 'id = ? AND event_id = ?',
         whereArgs: [session.roomId, event.id],
         limit: 1,
       );
       if (rooms.isEmpty)
         throw const OrganizerCrudFailure('القاعة لا تتبع هذه الفعالية.');
+      if (session.maxAttendees != null &&
+          session.maxAttendees! > (rooms.first['capacity']! as int)) {
+        throw const OrganizerCrudFailure(
+          'سعة الجلسة لا يمكن أن تتجاوز سعة القاعة.',
+        );
+      }
     }
     if (session.speakerId != null) {
       final speakers = await database.query(

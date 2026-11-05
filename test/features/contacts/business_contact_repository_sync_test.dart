@@ -55,4 +55,46 @@ void main() {
     });
     expect(await queue.pending(ownerUid: 'other-user'), isEmpty);
   });
+
+  test('لا يعدل جهة اتصال يملكها حساب آخر ولا ينشئ عملية مزامنة', () async {
+    final database = await openTestDatabase();
+    await database.insert('users', userValues(id: 'actual-owner'));
+    await database.insert('users', userValues(id: 'other-owner'));
+    final repository = BusinessContactRepositoryImpl(database);
+    final now = DateTime.utc(2026, 11, 3, 12);
+    final contact = BusinessContactModel(
+      id: 'foreign-contact',
+      ownerId: 'actual-owner',
+      name: 'الاسم الأصلي',
+      company: 'الجهة الأصلية',
+      email: 'original@example.test',
+      phone: '+967700000001',
+      source: 'manual',
+      consentedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    );
+    await repository.save(contact);
+
+    await repository.update(
+      BusinessContactModel(
+        id: contact.id,
+        ownerId: 'other-owner',
+        name: 'تعديل غير مصرح',
+        company: contact.company,
+        email: contact.email,
+        phone: contact.phone,
+        source: contact.source,
+        consentedAt: contact.consentedAt,
+        createdAt: contact.createdAt,
+        updatedAt: now.add(const Duration(minutes: 1)),
+      ),
+    );
+
+    final listed = await repository.listForOwner('actual-owner');
+    expect(listed.single.name, contact.name);
+    expect(listed.single.updatedAt, contact.updatedAt);
+    final queue = SyncQueueRepository(database);
+    expect(await queue.pending(ownerUid: 'other-owner'), isEmpty);
+  });
 }

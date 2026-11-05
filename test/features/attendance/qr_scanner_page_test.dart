@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -93,6 +95,30 @@ class _FakeCheckIn {
   }
 }
 
+/// Allows the single rasterization pixel observed on the QR goldens between
+/// local ARM64 and GitHub's x64 runner, while rejecting a two-pixel difference.
+class _SinglePixelToleranceComparator extends LocalFileComparator {
+  _SinglePixelToleranceComparator(super.testFile);
+
+  static const _precisionTolerance = 0.0000031;
+
+  @override
+  Future<bool> compare(Uint8List imageBytes, Uri golden) async {
+    final result = await GoldenFileComparator.compareLists(
+      imageBytes,
+      await getGoldenBytes(golden),
+    );
+    if (result.passed || result.diffPercent <= _precisionTolerance) {
+      result.dispose();
+      return true;
+    }
+
+    final error = await generateFailureOutput(result, golden, basedir);
+    result.dispose();
+    throw FlutterError(error);
+  }
+}
+
 Widget _page({required String? payload, required _FakeCheckIn checkIn}) =>
     ProviderScope(
       overrides: [currentUserProvider.overrideWith((ref) async => _organizer)],
@@ -131,7 +157,15 @@ void _useTallViewport(WidgetTester tester) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUpAll(loadAppFonts);
+  late GoldenFileComparator originalComparator;
+  setUpAll(() async {
+    originalComparator = goldenFileComparator;
+    final testFile = (originalComparator as LocalFileComparator).basedir
+        .resolve('qr_scanner_page_test.dart');
+    goldenFileComparator = _SinglePixelToleranceComparator(testFile);
+    await loadAppFonts();
+  });
+  tearDownAll(() => goldenFileComparator = originalComparator);
 
   testWidgets('يرفض payload غير صالح ويعرض رسالة الرفض دون كتابة حضور', (
     tester,

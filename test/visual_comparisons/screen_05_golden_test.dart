@@ -30,12 +30,13 @@ void main() {
       view.physicalSize = const Size(390, 844);
       view.devicePixelRatio = 1.0;
 
-      final now = DateTime.now().toUtc();
+      final now = DateTime.utc(2026, 11, 4, 12);
       final fixtures = _homeFixtures(now);
 
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            appNowProvider.overrideWith((ref) => now),
             eventsProvider.overrideWith((ref) async => fixtures),
             currentUserProvider.overrideWith(
               (ref) async => User(

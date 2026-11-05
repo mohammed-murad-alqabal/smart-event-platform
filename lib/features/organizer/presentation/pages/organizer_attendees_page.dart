@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import '../../../../app/app_providers.dart';
 import '../../../../app/app_theme.dart';
 import '../../../../app/router/app_routes.dart';
+import '../../../events/data/repositories/public_event_gateway.dart';
 import '../../../../shared/widgets/design_system.dart';
 import '../../../../shared/widgets/state_views.dart';
 import '../../../../shared/widgets/ui_components.dart';
@@ -110,6 +111,11 @@ class _OrganizerAttendeesPageState
           final attendeesAsync = ref.watch(
             organizerAttendeesProvider(validSelection),
           );
+          final cloudPublishedSelection =
+              validSelection != null &&
+              events.any(
+                (event) => event.id == validSelection && event.isPublished,
+              );
           return Column(
             children: [
               Padding(
@@ -144,77 +150,103 @@ class _OrganizerAttendeesPageState
                     ),
                     IconButton(
                       tooltip: 'تحديث المشاركين',
-                      onPressed: () => ref.invalidate(
-                        organizerAttendeesProvider(validSelection),
-                      ),
+                      onPressed: () {
+                        ref.invalidate(
+                          organizerAttendeesProvider(validSelection),
+                        );
+                        if (cloudPublishedSelection) {
+                          ref.invalidate(
+                            organizerPublicEventSummaryProvider(validSelection),
+                          );
+                        }
+                      },
                       icon: const Icon(Icons.refresh),
                     ),
                   ],
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 8,
-                ),
-                child: TextField(
-                  controller: searchController,
-                  textInputAction: TextInputAction.search,
-                  decoration: const InputDecoration(
-                    prefixIcon: Icon(Icons.search),
-                    hintText: 'ابحث عن مشارك...',
-                    suffixIcon: Icon(Icons.manage_search),
+              if (!cloudPublishedSelection)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
                   ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment(value: 'all', label: Text('الكل')),
-                    ButtonSegment(value: 'attended', label: Text('حضر')),
-                    ButtonSegment(value: 'pending', label: Text('لم يحضر')),
-                  ],
-                  selected: {filter},
-                  onSelectionChanged: (value) =>
-                      setState(() => filter = value.first),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Expanded(
-                child: attendeesAsync.when(
-                  loading: () => const LoadingView(
-                    message: 'جاري قراءة المشاركين من SQLite...',
-                  ),
-                  error: (error, _) => ErrorView(
-                    message: _message(error),
-                    onRetry: () => ref.invalidate(
-                      organizerAttendeesProvider(validSelection),
+                  child: TextField(
+                    controller: searchController,
+                    textInputAction: TextInputAction.search,
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.search),
+                      hintText: 'ابحث عن مشارك...',
+                      suffixIcon: Icon(Icons.manage_search),
                     ),
                   ),
-                  data: (attendees) {
-                    final filtered = _filtered(attendees);
-                    return Column(
-                      children: [
-                        _AttendeeSummary(attendees: filtered),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-                          child: Align(
-                            alignment: AlignmentDirectional.centerStart,
-                            child: OutlinedButton.icon(
-                              onPressed: filtered.isEmpty
-                                  ? null
-                                  : () => _exportCsv(filtered),
-                              icon: const Icon(Icons.download_outlined),
-                              label: const Text('تصدير CSV المحلي'),
-                            ),
+                ),
+              if (!cloudPublishedSelection)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: SegmentedButton<String>(
+                    segments: const [
+                      ButtonSegment(value: 'all', label: Text('الكل')),
+                      ButtonSegment(value: 'attended', label: Text('حضر')),
+                      ButtonSegment(value: 'pending', label: Text('لم يحضر')),
+                    ],
+                    selected: {filter},
+                    onSelectionChanged: (value) =>
+                        setState(() => filter = value.first),
+                  ),
+                ),
+              const SizedBox(height: 8),
+              Expanded(
+                child: cloudPublishedSelection
+                    ? _PublicAggregateOnly(
+                        eventId: validSelection,
+                        summary: ref.watch(
+                          organizerPublicEventSummaryProvider(validSelection),
+                        ),
+                        onRetry: () => ref.invalidate(
+                          organizerPublicEventSummaryProvider(validSelection),
+                        ),
+                      )
+                    : attendeesAsync.when(
+                        loading: () => const LoadingView(
+                          message: 'جاري قراءة المشاركين من SQLite...',
+                        ),
+                        error: (error, _) => ErrorView(
+                          message: _message(error),
+                          onRetry: () => ref.invalidate(
+                            organizerAttendeesProvider(validSelection),
                           ),
                         ),
-                        Expanded(child: _AttendeeList(attendees: filtered)),
-                      ],
-                    );
-                  },
-                ),
+                        data: (attendees) {
+                          final filtered = _filtered(attendees);
+                          return Column(
+                            children: [
+                              _AttendeeSummary(attendees: filtered),
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  8,
+                                  16,
+                                  4,
+                                ),
+                                child: Align(
+                                  alignment: AlignmentDirectional.centerStart,
+                                  child: OutlinedButton.icon(
+                                    onPressed: filtered.isEmpty
+                                        ? null
+                                        : () => _exportCsv(filtered),
+                                    icon: const Icon(Icons.download_outlined),
+                                    label: const Text('تصدير CSV المحلي'),
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                child: _AttendeeList(attendees: filtered),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
               ),
             ],
           );
@@ -300,6 +332,70 @@ class _OrganizerAttendeesPageState
       value.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
   static String _message(Object error) =>
       error.toString().replaceFirst('Bad state: ', '');
+}
+
+class _PublicAggregateOnly extends StatelessWidget {
+  const _PublicAggregateOnly({
+    required this.eventId,
+    required this.summary,
+    required this.onRetry,
+  });
+
+  final String eventId;
+  final AsyncValue<OrganizerEventSummary> summary;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => summary.when(
+    loading: () => const LoadingView(message: 'جاري جلب الإجمالي السحابي...'),
+    error: (error, _) => ErrorView(
+      message: error.toString().replaceFirst('Bad state: ', ''),
+      onRetry: onRetry,
+    ),
+    data: (value) => Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: Row(
+            children: [
+              _SummaryCard(
+                label: 'إجمالي المسجلين',
+                value: '${value.registeredCount}',
+                color: AppColors.brand,
+              ),
+              const SizedBox(width: 8),
+              _SummaryCard(
+                label: 'المقاعد المتبقية',
+                value: '${value.remainingCapacity}',
+                color: AppColors.success,
+              ),
+              const SizedBox(width: 8),
+              _SummaryCard(
+                label: 'السعة',
+                value: '${value.capacity}',
+                color: AppColors.accent,
+              ),
+            ],
+          ),
+        ),
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+          child: Text(
+            'تعرض هذه الصفحة العدد الإجمالي فقط وفق سياسة الخصوصية؛ لا تُتاح أسماء المشاركين أو معلوماتهم ولا تصدير roster للفعاليات المنشورة.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.5),
+          ),
+        ),
+        Expanded(
+          child: EmptyStateView(
+            title: 'قائمة الأفراد غير متاحة',
+            message: 'رقم الفعالية: $eventId',
+            icon: Icons.privacy_tip_outlined,
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class _AttendeeSummary extends StatelessWidget {

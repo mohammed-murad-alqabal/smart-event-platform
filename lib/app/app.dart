@@ -24,8 +24,10 @@ import '../features/organizer/presentation/pages/organizer_attendees_page.dart';
 import '../features/organizer/presentation/pages/organizer_reports_page.dart';
 import '../features/organizer/presentation/pages/organizer_event_editor_page.dart';
 import '../features/organizer/presentation/pages/organizer_sessions_page.dart';
+import '../features/organizer/presentation/pages/organizer_resources_page.dart';
 import '../features/program/presentation/pages/sessions_page.dart';
 import '../features/program/presentation/pages/session_details_page.dart';
+import '../features/program/presentation/pages/saved_sessions_page.dart';
 import '../features/reports/presentation/pages/local_reports_page.dart';
 import '../features/tickets/presentation/pages/my_tickets_page.dart';
 import '../features/recommendations/presentation/pages/recommendations_page.dart';
@@ -108,6 +110,10 @@ class SmartEventApp extends ConsumerWidget {
           return _guarded(const RecommendationsPage(), const {
             AppRole.participant,
           });
+        case AppRoutes.savedSessions:
+          return _guarded(const SavedSessionsPage(), const {
+            AppRole.participant,
+          });
         case AppRoutes.organizer:
           return _guarded(const OrganizerDashboardPage(), const {
             AppRole.organizer,
@@ -151,6 +157,15 @@ class SmartEventApp extends ConsumerWidget {
         case AppRoutes.manageSessions:
           return _guarded(
             OrganizerSessionsPage(
+              eventId: settings.arguments is String
+                  ? settings.arguments as String
+                  : '',
+            ),
+            const {AppRole.organizer},
+          );
+        case AppRoutes.manageResources:
+          return _guarded(
+            OrganizerResourcesPage(
               eventId: settings.arguments is String
                   ? settings.arguments as String
                   : '',

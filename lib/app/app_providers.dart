@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart' as firebase_auth;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -18,6 +19,7 @@ import '../features/auth/data/repositories/firebase_auth_repository.dart';
 import '../features/auth/domain/repositories/cloud_auth_repository.dart';
 import '../features/contacts/data/models/business_contact_model.dart';
 import '../features/events/domain/entities/event.dart';
+import '../features/events/data/repositories/public_event_gateway.dart';
 import '../features/program/domain/entities/room.dart';
 import '../features/program/domain/entities/session.dart';
 import '../features/program/domain/entities/speaker.dart';
@@ -32,6 +34,8 @@ final secureSessionProvider = Provider<SecureSession>(
   (ref) => const FlutterSecureSession(),
 );
 
+final appNowProvider = Provider<DateTime>((ref) => DateTime.now().toUtc());
+
 final firebaseAuthProvider = Provider<firebase_auth.FirebaseAuth>(
   (ref) => firebase_auth.FirebaseAuth.instance,
 );
@@ -39,6 +43,17 @@ final firebaseAuthProvider = Provider<firebase_auth.FirebaseAuth>(
 final firestoreProvider = Provider<FirebaseFirestore>(
   (ref) => FirebaseFirestore.instance,
 );
+
+final firebaseFunctionsProvider = Provider<FirebaseFunctions>(
+  (ref) => FirebaseFunctions.instanceFor(region: 'us-central1'),
+);
+
+final publicEventGatewayProvider = Provider<PublicEventGateway>((ref) {
+  return FirebasePublicEventGateway(
+    firestore: ref.watch(firestoreProvider),
+    functions: ref.watch(firebaseFunctionsProvider),
+  );
+});
 
 final cloudSyncPreferencesProvider = Provider<CloudSyncPreferences>(
   (ref) => const CloudSyncPreferences(),
@@ -364,7 +379,19 @@ Future<User> requireCurrentUser(Ref ref) async {
 }
 
 final eventsProvider = FutureProvider<List<Event>>((ref) async {
+  final user = await ref.watch(currentUserProvider.future);
   final data = await ref.watch(localAppDataProvider.future);
+  final cloudUser = ref.read(firebaseAuthProvider).currentUser;
+  if (user != null && cloudUser?.uid == user.id) {
+    try {
+      final published = await ref
+          .read(publicEventGatewayProvider)
+          .listPublishedEvents();
+      await data.cachePublicEvents(published);
+    } on Object {
+      // Keep the last SQLite catalog snapshot when the service is unavailable.
+    }
+  }
   return data.listEvents();
 });
 
@@ -438,6 +465,20 @@ final organizerEventReportProvider =
       );
     });
 
+final organizerPublicEventSummaryProvider =
+    FutureProvider.family<OrganizerEventSummary, String>((ref, eventId) async {
+      final user = await requireCurrentUser(ref);
+      final data = await ref.watch(localAppDataProvider.future);
+      final event = await data.events.findById(eventId);
+      if (event == null || !event.isPublished) {
+        throw StateError('لا يوجد نشر سحابي مؤكد لهذه الفعالية.');
+      }
+      if (ref.read(firebaseAuthProvider).currentUser?.uid != user.id) {
+        throw StateError('سجّل الدخول إلى حساب المنظم السحابي لعرض الإجمالي.');
+      }
+      return ref.read(publicEventGatewayProvider).organizerSummary(eventId);
+    });
+
 final organizerOperationalSummaryProvider =
     FutureProvider<OrganizerOperationalSummary>((ref) async {
       final user = await requireCurrentUser(ref);
@@ -475,12 +516,53 @@ class OrganizerEventController extends AsyncNotifier<void> {
     state = await AsyncValue.guard(() async {
       final user = await requireCurrentUser(ref);
       final data = await ref.read(localAppDataProvider.future);
+      if (event.isPublished && event.status != 'active') {
+        throw StateError('فعّل الفعالية قبل نشرها في كتالوج المشاركين.');
+      }
+      final previous = await data.events.findById(event.id);
+      final previousPublished = previous?.isPublished ?? false;
+      final localEvent = event.copyWith(
+        isPublished: previousPublished,
+        registeredCount: previous?.registeredCount ?? 0,
+      );
       if (update) {
-        await data.organizerManagement.updateEvent(actor: user, event: event);
+        await data.organizerManagement.updateEvent(
+          actor: user,
+          event: localEvent,
+        );
       } else {
-        await data.organizerManagement.createEvent(actor: user, event: event);
+        await data.organizerManagement.createEvent(
+          actor: user,
+          event: localEvent,
+        );
       }
       ref.invalidate(organizerEventsProvider);
+      ref.invalidate(eventsProvider);
+      ref.invalidate(eventProvider(event.id));
+      try {
+        if (event.isPublished || previousPublished) {
+          if (ref.read(firebaseAuthProvider).currentUser?.uid != user.id) {
+            throw StateError('سجّل الدخول إلى حساب Firebase لنشر الفعالية.');
+          }
+          await ref
+              .read(publicEventGatewayProvider)
+              .publish(event, published: event.isPublished);
+          await data.setEventPublished(
+            eventId: event.id,
+            ownerUid: user.id,
+            published: event.isPublished,
+          );
+        }
+      } catch (error) {
+        throw StateError(
+          'حُفظت التغييرات محلياً، لكن تعذر ${event.isPublished ? 'نشر' : 'إلغاء نشر'} الفعالية: $error',
+        );
+      }
+      ref.invalidate(organizerEventsProvider);
+      ref.invalidate(organizerOperationalSummaryProvider);
+      ref.invalidate(organizerEventReportProvider);
+      ref.invalidate(eventsProvider);
+      ref.invalidate(eventProvider(event.id));
     });
   }
 
@@ -489,8 +571,21 @@ class OrganizerEventController extends AsyncNotifier<void> {
     state = await AsyncValue.guard(() async {
       final user = await requireCurrentUser(ref);
       final data = await ref.read(localAppDataProvider.future);
+      final event = await data.events.findById(eventId);
+      if (event?.isPublished == true) {
+        if (ref.read(firebaseAuthProvider).currentUser?.uid != user.id) {
+          throw StateError('تعذر إلغاء نشر الفعالية دون جلسة Firebase للمنظم.');
+        }
+        await ref
+            .read(publicEventGatewayProvider)
+            .publish(event!, published: false);
+      }
       await data.organizerManagement.deleteEvent(actor: user, eventId: eventId);
       ref.invalidate(organizerEventsProvider);
+      ref.invalidate(organizerOperationalSummaryProvider);
+      ref.invalidate(organizerEventReportProvider);
+      ref.invalidate(eventProvider(eventId));
+      ref.invalidate(eventsProvider);
     });
   }
 }
@@ -521,6 +616,7 @@ class OrganizerSessionController extends AsyncNotifier<void> {
         );
       }
       ref.invalidate(organizerSessionsProvider(session.eventId));
+      ref.invalidate(organizerEventReportProvider);
     });
   }
 
@@ -537,6 +633,7 @@ class OrganizerSessionController extends AsyncNotifier<void> {
         sessionId: sessionId,
       );
       ref.invalidate(organizerSessionsProvider(eventId));
+      ref.invalidate(organizerEventReportProvider);
     });
   }
 }
@@ -550,7 +647,19 @@ final eventProvider = FutureProvider.family<Event?, String>((
   ref,
   eventId,
 ) async {
+  final user = await ref.watch(currentUserProvider.future);
   final data = await ref.watch(localAppDataProvider.future);
+  final local = await data.events.findById(eventId);
+  if (local != null) return local;
+  if (user == null ||
+      ref.read(firebaseAuthProvider).currentUser?.uid != user.id) {
+    return null;
+  }
+  final event = await ref
+      .read(publicEventGatewayProvider)
+      .findPublishedEvent(eventId);
+  if (event == null) return null;
+  await data.cachePublicEvents([event]);
   return data.events.findById(eventId);
 });
 
@@ -559,6 +668,21 @@ final eventRegistrationCountProvider = FutureProvider.family<int, String>((
   eventId,
 ) async {
   final data = await ref.watch(localAppDataProvider.future);
+  final event = await data.events.findById(eventId);
+  if (event?.isPublicCatalogEvent == true) {
+    try {
+      final count = await ref
+          .read(publicEventGatewayProvider)
+          .registeredCount(eventId);
+      await data.updateCachedPublicEventCount(
+        eventId: eventId,
+        registeredCount: count,
+      );
+      return count;
+    } on Object {
+      return event!.registeredCount;
+    }
+  }
   return data.activeRegistrationCount(eventId);
 });
 
@@ -581,6 +705,33 @@ final recommendationsProvider = FutureProvider<List<Session>>((ref) async {
   final user = await requireCurrentUser(ref);
   final data = await ref.watch(localAppDataProvider.future);
   return data.recommendationsForUser(user.id);
+});
+
+final class SavedSessionListItem {
+  const SavedSessionListItem({required this.session, required this.event});
+
+  final Session session;
+  final Event? event;
+}
+
+final savedSessionsProvider = FutureProvider<List<SavedSessionListItem>>((
+  ref,
+) async {
+  final user = await requireCurrentUser(ref);
+  final data = await ref.watch(localAppDataProvider.future);
+  final saved = await data.savedSessions.listForUser(user.id);
+  final items = <SavedSessionListItem>[];
+  for (final savedSession in saved) {
+    final session = await data.sessions.findById(savedSession.sessionId);
+    if (session == null) continue;
+    items.add(
+      SavedSessionListItem(
+        session: session,
+        event: await data.events.findById(session.eventId),
+      ),
+    );
+  }
+  return items;
 });
 
 final currentTicketProvider = FutureProvider<TicketModel?>((ref) async {
@@ -619,8 +770,32 @@ class RegistrationController extends FamilyAsyncNotifier<TicketModel?, String> {
     final user = await requireCurrentUser(ref);
     final data = await ref.watch(localAppDataProvider.future);
     final registration = await data.registrations.findForUser(eventId, user.id);
-    if (registration == null) return null;
-    return data.tickets.findByRegistration(registration.id);
+    final localTicket = registration == null
+        ? null
+        : await data.tickets.findByRegistration(registration.id);
+    if (localTicket != null && localTicket.status != 'cancelled') {
+      return localTicket;
+    }
+    final event = await data.events.findById(eventId);
+    if (event?.isPublicCatalogEvent != true ||
+        ref.read(firebaseAuthProvider).currentUser?.uid != user.id) {
+      return localTicket;
+    }
+    try {
+      final remote = await ref
+          .read(publicEventGatewayProvider)
+          .myRegistration(eventId: eventId, userId: user.id);
+      if (remote == null || !remote.isActive) return localTicket;
+      return await data.restorePublicRegistration(
+        eventId: eventId,
+        userId: user.id,
+        qrNonce: remote.qrNonce,
+        createdAt: remote.createdAt,
+      );
+    } on Object {
+      // Preserve the local ticket if the account is temporarily offline.
+      return localTicket;
+    }
   }
 
   Future<void> register() async {
@@ -628,10 +803,35 @@ class RegistrationController extends FamilyAsyncNotifier<TicketModel?, String> {
     state = await AsyncValue.guard(() async {
       final user = await requireCurrentUser(ref);
       final data = await ref.read(localAppDataProvider.future);
-      final ticket = await data.registerForEvent(
-        eventId: _eventId,
-        userId: user.id,
-      );
+      final event = await data.events.findById(_eventId);
+      if (event == null) throw StateError('الفعالية غير متوفرة محلياً.');
+      final TicketModel ticket;
+      if (event.isPublicCatalogEvent) {
+        if (ref.read(firebaseAuthProvider).currentUser?.uid != user.id) {
+          throw StateError('اتصل بالإنترنت وسجّل الدخول لتأكيد المقعد.');
+        }
+        final reservation = await ref
+            .read(publicEventGatewayProvider)
+            .register(_eventId);
+        if (!reservation.isActive) {
+          throw StateError('لم يؤكد الخادم حجز المقعد.');
+        }
+        ticket = await data.registerForEvent(
+          eventId: _eventId,
+          userId: user.id,
+          qrNonce: reservation.qrNonce,
+          serverConfirmed: true,
+        );
+        await data.updateCachedPublicEventCount(
+          eventId: _eventId,
+          registeredCount: reservation.registeredCount,
+        );
+      } else {
+        ticket = await data.registerForEvent(
+          eventId: _eventId,
+          userId: user.id,
+        );
+      }
       final notificationsEnabled = await ref.read(
         notificationsEnabledProvider.future,
       );
@@ -659,6 +859,23 @@ class RegistrationController extends FamilyAsyncNotifier<TicketModel?, String> {
     state = await AsyncValue.guard(() async {
       final user = await requireCurrentUser(ref);
       final data = await ref.read(localAppDataProvider.future);
+      final event = await data.events.findById(_eventId);
+      if (event?.isPublicCatalogEvent == true) {
+        if (ref.read(firebaseAuthProvider).currentUser?.uid != user.id) {
+          throw StateError('اتصل بالإنترنت لإلغاء المقعد في الكتالوج.');
+        }
+        await data.validateCanCancelRegistration(
+          eventId: _eventId,
+          userId: user.id,
+        );
+        final count = await ref
+            .read(publicEventGatewayProvider)
+            .cancel(_eventId);
+        await data.updateCachedPublicEventCount(
+          eventId: _eventId,
+          registeredCount: count,
+        );
+      }
       await data.cancelRegistration(eventId: _eventId, userId: user.id);
       final sessions = await data.sessions.listByEvent(_eventId);
       await ref
@@ -707,7 +924,23 @@ class SavedSessionController extends FamilyAsyncNotifier<bool, String> {
         await data.saveSessionForUser(userId: user.id, sessionId: _sessionId);
       }
       ref.invalidate(recommendationsProvider);
+      ref.invalidate(savedSessionsProvider);
       return !isSaved;
+    });
+  }
+
+  Future<void> remove() async {
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(() async {
+      final user = await requireCurrentUser(ref);
+      final data = await ref.read(localAppDataProvider.future);
+      await data.removeSavedSessionForUser(
+        userId: user.id,
+        sessionId: _sessionId,
+      );
+      ref.invalidate(recommendationsProvider);
+      ref.invalidate(savedSessionsProvider);
+      return false;
     });
   }
 }

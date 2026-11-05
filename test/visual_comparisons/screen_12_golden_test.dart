@@ -59,6 +59,7 @@ void main() {
     expect(find.text('جهات الاتصال'), findsOneWidget);
     expect(find.text('د. أحمد علي'), findsOneWidget);
     expect(find.text('إضافة من بطاقة عمل'), findsOneWidget);
+    expect(find.byTooltip('تعديل'), findsNWidgets(fixtureContacts.length));
     await expectLater(
       find.byType(ContactsPage),
       matchesGoldenFile('../../test/goldens/visual_screen_12.png'),

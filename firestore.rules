@@ -14,6 +14,8 @@ service cloud.firestore {
       allow get: if ownsUser(uid);
       allow list: if false;
 
+      // Client-created profiles are permanently participant-only; organizer
+      // provisioning must come from a trusted server/admin path.
       allow create: if ownsUser(uid)
         && request.resource.data.keys().hasAll([
           'uid', 'name', 'email', 'phone', 'role', 'createdAt', 'updatedAt'
@@ -148,6 +150,31 @@ service cloud.firestore {
               && request.resource.data.syncId >= resource.data.syncId));
         allow delete: if false;
       }
+    }
+
+    // Public catalog documents are server-created and contain no organizer UID.
+    match /public_events/{eventId} {
+      allow get: if signedIn()
+        && (!exists(/databases/$(database)/documents/public_events/$(eventId))
+          || resource.data.isPublished == true);
+      allow list: if signedIn() && resource.data.isPublished == true;
+      allow create, update, delete: if false;
+    }
+
+    // The attendee's private participant record is readable only as one exact get.
+    // It is never queryable and never writable by a client.
+    match /public_event_registrations/{registrationId} {
+      allow get: if signedIn() && resource.data.userUid == request.auth.uid;
+      allow list, create, update, delete: if false;
+    }
+
+    // Ownership and idempotency state are trusted-server-only.
+    match /public_event_control/{eventId} {
+      allow read, write: if false;
+    }
+
+    match /registration_idempotency/{idempotencyId} {
+      allow read, write: if false;
     }
 
     match /{document=**} {

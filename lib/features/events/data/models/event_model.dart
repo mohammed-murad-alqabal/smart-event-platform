@@ -17,6 +17,8 @@ final class EventModel extends Event {
     super.roomCount,
     super.qrEnabled,
     super.publicRegistrationEnabled,
+    super.registeredCount,
+    super.isPublished,
     required super.status,
     required super.createdAt,
   });
@@ -34,7 +36,7 @@ final class EventModel extends Event {
     location: map['location']! as String,
     latitude: map['latitude'] as double?,
     longitude: map['longitude'] as double?,
-    capacity: map['capacity']! as int,
+    capacity: (map['capacity']! as num).toInt(),
     eventType: map['event_type'] as String? ?? Event.defaultEventType,
     roomCount: (map['room_count'] as num?)?.toInt() ?? Event.defaultRoomCount,
     qrEnabled: _readBool(map['qr_enabled'], Event.defaultQrEnabled),
@@ -42,6 +44,8 @@ final class EventModel extends Event {
       map['public_registration_enabled'],
       Event.defaultPublicRegistrationEnabled,
     ),
+    registeredCount: (map['registered_count'] as num?)?.toInt() ?? 0,
+    isPublished: _readBool(map['is_published'], false),
     status: map['status']! as String,
     createdAt: DateTime.parse(map['created_at']! as String),
   );
@@ -62,6 +66,8 @@ final class EventModel extends Event {
     roomCount: value.roomCount,
     qrEnabled: value.qrEnabled,
     publicRegistrationEnabled: value.publicRegistrationEnabled,
+    registeredCount: value.registeredCount,
+    isPublished: value.isPublished,
     status: value.status,
     createdAt: value.createdAt,
   );
@@ -71,9 +77,9 @@ final class EventModel extends Event {
     'organizer_id': organizerId,
     'title': title,
     'description': description,
-    'starts_at': startsAt.toIso8601String(),
-    'ends_at': endsAt.toIso8601String(),
-    'registration_closes_at': registrationClosesAt?.toIso8601String(),
+    'starts_at': startsAt.toUtc().toIso8601String(),
+    'ends_at': endsAt.toUtc().toIso8601String(),
+    'registration_closes_at': registrationClosesAt?.toUtc().toIso8601String(),
     'location': location,
     'latitude': latitude,
     'longitude': longitude,
@@ -82,8 +88,10 @@ final class EventModel extends Event {
     'room_count': roomCount,
     'qr_enabled': qrEnabled ? 1 : 0,
     'public_registration_enabled': publicRegistrationEnabled ? 1 : 0,
+    'registered_count': registeredCount,
+    'is_published': isPublished ? 1 : 0,
     'status': status,
-    'created_at': createdAt.toIso8601String(),
+    'created_at': createdAt.toUtc().toIso8601String(),
   };
 
   static bool _readBool(Object? value, bool fallback) => switch (value) {

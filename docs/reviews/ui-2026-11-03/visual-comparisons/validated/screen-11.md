@@ -6,7 +6,7 @@
 - المقارنة الجانبية: [فتح الصورة](../../comparisons/screen_11_reference_vs_flutter.png).
 - الاختبار: [`screen_11_golden_test.dart`](../../../../../test/visual_comparisons/screen_11_golden_test.dart).
 - تدقيق الفجوات الوظيفية/البصرية السابق: [../../11-business-card-ocr-scanner.md](../../11-business-card-ocr-scanner.md).
-- ملاحظة الحالة: تغطية جزئية: golden لحالة OCR قبل التقاط صورة؛ لا كاميرا أو إذن جهاز أو نتيجة OCR حقيقية في Widget renderer.
+- ملاحظة الحالة: تغطية جزئية: golden لحالة OCR قبل التقاط صورة؛ Widget renderer لا يختبر كاميرا أو أذونات جهاز أو OCR native. أفاد المستخدم باختبار الكاميرا والأذونات على محاكيه.
 
 ## القياس
 

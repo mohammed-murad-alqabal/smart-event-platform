@@ -28,6 +28,7 @@ class _OrganizerEventEditorPageState
   late int roomCount;
   late bool qrEnabled;
   late bool publicRegistrationEnabled;
+  late bool publishToCatalog;
   DateTime? startsAt;
   DateTime? endsAt;
   DateTime? closesAt;
@@ -53,6 +54,7 @@ class _OrganizerEventEditorPageState
         publicRegistrationEnabled !=
             (event?.publicRegistrationEnabled ??
                 Event.defaultPublicRegistrationEnabled) ||
+        publishToCatalog != (event?.isPublished ?? false) ||
         !_sameDate(startsAt, event?.startsAt) ||
         !_sameDate(endsAt, event?.endsAt) ||
         !_sameDate(closesAt, event?.registrationClosesAt) ||
@@ -73,6 +75,7 @@ class _OrganizerEventEditorPageState
     publicRegistrationEnabled =
         event?.publicRegistrationEnabled ??
         Event.defaultPublicRegistrationEnabled;
+    publishToCatalog = event?.isPublished ?? false;
     startsAt = event?.startsAt.toUtc();
     endsAt = event?.endsAt.toUtc();
     closesAt = event?.registrationClosesAt?.toUtc();
@@ -137,6 +140,11 @@ class _OrganizerEventEditorPageState
       setState(() => formError = 'يجب أن تكون السعة أكبر من صفر.');
       return;
     }
+    final effectiveStatus = canChangeStatus ? targetStatus : status;
+    if (publishToCatalog && effectiveStatus != 'active') {
+      setState(() => formError = 'يجب تفعيل الفعالية قبل نشرها للمشاركين.');
+      return;
+    }
 
     setState(() {
       saving = true;
@@ -148,7 +156,6 @@ class _OrganizerEventEditorPageState
         throw StateError('يلزم تسجيل الدخول بحساب منظم لحفظ الفعالية.');
       }
       final old = widget.initial;
-      final effectiveStatus = canChangeStatus ? targetStatus : status;
       final event = Event(
         id: old?.id ?? 'event-${DateTime.now().microsecondsSinceEpoch}',
         organizerId: user.id,
@@ -163,6 +170,7 @@ class _OrganizerEventEditorPageState
         roomCount: roomCount,
         qrEnabled: qrEnabled,
         publicRegistrationEnabled: publicRegistrationEnabled,
+        isPublished: publishToCatalog,
         status: effectiveStatus,
         createdAt: old?.createdAt ?? DateTime.now().toUtc(),
       );
@@ -178,9 +186,11 @@ class _OrganizerEventEditorPageState
       final messenger = ScaffoldMessenger.of(context);
       Navigator.of(context).pop(true);
       messenger.showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
-            'تم حفظ الفعالية على هذا الجهاز. الرفع إلى Firebase اختياري لاحقاً.',
+            publishToCatalog
+                ? 'حُفظت الفعالية ونُشرت في كتالوج المشاركين.'
+                : 'تم حفظ الفعالية على هذا الجهاز.',
           ),
         ),
       );
@@ -466,6 +476,29 @@ class _OrganizerEventEditorPageState
                                 enabled: !busy,
                                 onChanged: (value) => setState(
                                   () => publicRegistrationEnabled = value,
+                                ),
+                              ),
+                              _EditorSwitch(
+                                title: 'نشر في كتالوج المشاركين',
+                                value: publishToCatalog,
+                                enabled: !busy,
+                                onChanged: (value) =>
+                                    setState(() => publishToCatalog = value),
+                              ),
+                              const Padding(
+                                padding: EdgeInsetsDirectional.only(
+                                  start: 12,
+                                  end: 8,
+                                  bottom: 6,
+                                ),
+                                child: Text(
+                                  'يتطلب اتصالاً وحساب منظم معتمداً. تظهر بيانات الفعالية والعدد الإجمالي فقط؛ لا تظهر هويات المشاركين للمنظم.',
+                                  textAlign: TextAlign.right,
+                                  style: TextStyle(
+                                    color: AppColors.muted,
+                                    fontSize: 11,
+                                    height: 1.4,
+                                  ),
                                 ),
                               ),
                               const SizedBox(height: 14),
@@ -791,7 +824,7 @@ class _LocalSaveNotice extends StatelessWidget {
         SizedBox(width: 6),
         Expanded(
           child: Text(
-            'تُحفظ التغييرات على هذا الجهاز أولاً. الرفع إلى Firebase يتم لاحقاً من شاشة المزامنة.',
+            'تُحفظ التغييرات محلياً أولاً. النشر العام يتطلب اتصالاً وموافقة النشر أعلاه؛ وهو منفصل عن مزامنة بيانات الحساب الخاصة.',
             textAlign: TextAlign.center,
             style: TextStyle(color: AppColors.brand, fontSize: 11),
           ),

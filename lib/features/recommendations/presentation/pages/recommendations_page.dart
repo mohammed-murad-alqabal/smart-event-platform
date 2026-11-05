@@ -137,8 +137,8 @@ class _RecommendationCard extends ConsumerWidget {
       child: InkWell(
         onTap: () => Navigator.pushNamed(
           context,
-          AppRoutes.eventDetails,
-          arguments: session.eventId,
+          AppRoutes.sessionDetails,
+          arguments: session,
         ),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 15),
@@ -260,14 +260,28 @@ class _RecommendationCard extends ConsumerWidget {
               const SizedBox(height: 10),
               Align(
                 alignment: AlignmentDirectional.centerStart,
-                child: TextButton.icon(
-                  onPressed: () => Navigator.pushNamed(
-                    context,
-                    AppRoutes.eventDetails,
-                    arguments: session.eventId,
-                  ),
-                  icon: const Icon(Icons.arrow_back, size: 18),
-                  label: const Text('فتح تفاصيل الفعالية'),
+                child: Wrap(
+                  spacing: 4,
+                  children: [
+                    TextButton.icon(
+                      onPressed: () => Navigator.pushNamed(
+                        context,
+                        AppRoutes.sessionDetails,
+                        arguments: session,
+                      ),
+                      icon: const Icon(Icons.open_in_new, size: 18),
+                      label: const Text('تفاصيل الجلسة'),
+                    ),
+                    TextButton.icon(
+                      onPressed: () => Navigator.pushNamed(
+                        context,
+                        AppRoutes.eventDetails,
+                        arguments: session.eventId,
+                      ),
+                      icon: const Icon(Icons.event_outlined, size: 18),
+                      label: const Text('تفاصيل الفعالية'),
+                    ),
+                  ],
                 ),
               ),
             ],

@@ -7,7 +7,7 @@ import '../../../lib/core/database/database_constants.dart';
 import '../../../lib/core/database/sqflite_local_database.dart';
 
 void main() {
-  test('يرحّل v2 إلى v4 دون فقد سجلات المستخدم والفعالية القديمة', () async {
+  test('يرحّل v2 إلى v5 دون فقد سجلات المستخدم والفعالية القديمة', () async {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
     final path =
@@ -97,6 +97,8 @@ void main() {
       expect(event?['room_count'], 1);
       expect(event?['qr_enabled'], 1);
       expect(event?['public_registration_enabled'], 1);
+      expect(event?['registered_count'], 0);
+      expect(event?['is_published'], 0);
       expect(credentialTable, hasLength(1));
       expect(credentials, isEmpty);
     } finally {

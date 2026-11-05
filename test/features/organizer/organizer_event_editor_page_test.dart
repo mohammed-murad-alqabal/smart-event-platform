@@ -140,7 +140,7 @@ void main() {
     expect(find.text('تعذر الحفظ التجريبي.'), findsOneWidget);
     expect(find.text('تعديل الفعالية'), findsOneWidget);
     expect(
-      find.textContaining('تُحفظ التغييرات على هذا الجهاز أولاً.'),
+      find.textContaining('تُحفظ التغييرات محلياً أولاً.'),
       findsOneWidget,
     );
   });

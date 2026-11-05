@@ -180,6 +180,14 @@ abstract final class DatabaseMigrations {
             'ALTER TABLE ${DatabaseConstants.events} ADD COLUMN public_registration_enabled INTEGER NOT NULL DEFAULT 1 CHECK (public_registration_enabled IN (0, 1))',
           );
           break;
+        case 5:
+          await db.execute(
+            'ALTER TABLE ${DatabaseConstants.events} ADD COLUMN registered_count INTEGER NOT NULL DEFAULT 0 CHECK (registered_count >= 0)',
+          );
+          await db.execute(
+            'ALTER TABLE ${DatabaseConstants.events} ADD COLUMN is_published INTEGER NOT NULL DEFAULT 0 CHECK (is_published IN (0, 1))',
+          );
+          break;
       }
     }
   }

@@ -190,6 +190,65 @@ void main() {
   });
 
   test(
+    'quarantines sessions linked to a room or speaker from another event',
+    () async {
+      final database = await openTestDatabase();
+      await addUser(database, role: 'organizer');
+      await database.insert(
+        DatabaseConstants.events,
+        eventValues(id: 'event-one'),
+      );
+      await database.insert(
+        DatabaseConstants.events,
+        eventValues(id: 'event-two'),
+      );
+      await database.insert(DatabaseConstants.rooms, {
+        'id': 'room-two',
+        'event_id': 'event-two',
+        'name': 'قاعة الفعالية الثانية',
+        'capacity': 50,
+      });
+      await database.insert(DatabaseConstants.speakers, {
+        'id': 'speaker-two',
+        'event_id': 'event-two',
+        'name': 'متحدث الفعالية الثانية',
+        'bio': '',
+      });
+
+      final service = SyncApplyService(database);
+      final result = await service.apply(
+        ownerUid: 'user-1',
+        records: [
+          remote('session', 'session-wrong-room', {
+            ...session('event-one', id: 'session-wrong-room'),
+            'room_id': 'room-two',
+          }),
+          remote('session', 'session-wrong-speaker', {
+            ...session('event-one', id: 'session-wrong-speaker'),
+            'speaker_id': 'speaker-two',
+          }),
+        ],
+      );
+
+      expect(result.quarantined, 2);
+      expect(
+        await database.findById(
+          DatabaseConstants.sessions,
+          'session-wrong-room',
+        ),
+        isNull,
+      );
+      expect(
+        await database.findById(
+          DatabaseConstants.sessions,
+          'session-wrong-speaker',
+        ),
+        isNull,
+      );
+    },
+  );
+
+  test(
     'backs up a different local row when a newer remote LWW revision wins',
     () async {
       final database = await openTestDatabase();

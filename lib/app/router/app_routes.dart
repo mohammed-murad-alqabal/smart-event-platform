@@ -17,6 +17,7 @@ abstract final class AppRoutes {
   static const contacts = '/contacts';
   static const createEvent = '/organizer/events/create';
   static const manageSessions = '/organizer/sessions';
+  static const manageResources = '/organizer/resources';
   static const attendees = '/organizer/attendees';
   static const qrScanner = '/organizer/scan';
   static const attendanceLog = '/organizer/attendance';
@@ -27,4 +28,5 @@ abstract final class AppRoutes {
   static const search = '/search';
   static const notifications = '/notifications';
   static const recommendations = '/recommendations';
+  static const savedSessions = '/saved-sessions';
 }
