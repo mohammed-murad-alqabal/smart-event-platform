@@ -10,8 +10,8 @@ permissions:
   contents: read
 
 jobs:
-  build-apks:
-    name: Build Android debug and release APKs
+  build-debug-apk:
+    name: Build Android debug APK
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -36,9 +36,6 @@ jobs:
       - name: Build debug APK
         run: flutter build apk --debug --dart-define=use_arabic=true
 
-      - name: Build release APK
-        run: flutter build apk --release --dart-define=use_arabic=true
-
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
         # Artifact storage is quota-limited; a successful compile remains a
@@ -49,3 +46,29 @@ jobs:
           path: build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
           retention-days: 7
+
+  build-release-apk:
+    name: Build Android release APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.0'
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build release APK
+        run: flutter build apk --release --dart-define=use_arabic=true
