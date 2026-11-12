@@ -45,7 +45,7 @@ class SyncUnavailableException implements Exception {
 }
 
 final class SyncManager {
-  const SyncManager(
+  SyncManager(
     this.queue, {
     this.remote = const DisabledRemoteSyncAdapter(),
     this.restoreService,
@@ -59,6 +59,9 @@ final class SyncManager {
   final SyncApplyService? restoreService;
   final int pageSize;
   final int maxRemoteRecords;
+
+  Future<SyncSnapshot>? _activeSync;
+  String? _activeOwnerUid;
 
   bool get isRemoteEnabled => remote is! DisabledRemoteSyncAdapter;
   bool get isBidirectionalEnabled =>
@@ -78,13 +81,36 @@ final class SyncManager {
   /// cannot miss an existing document whose earlier ID is updated later. It is
   /// appropriate for the current bounded offline-first dataset; a future large
   /// dataset should introduce a server change-log rather than a fragile cursor.
-  Future<SyncSnapshot> synchronize({required String ownerUid}) async {
+  Future<SyncSnapshot> synchronize({required String ownerUid}) {
     if (ownerUid.trim().isEmpty || ownerUid.startsWith('guest-')) {
-      throw StateError(
-        'تحتاج إلى حساب Firebase مسجل لتفعيل المزامنة السحابية.',
+      return Future<SyncSnapshot>.error(
+        StateError('تحتاج إلى حساب Firebase مسجل لتفعيل المزامنة السحابية.'),
       );
     }
 
+    final active = _activeSync;
+    if (active != null) {
+      if (_activeOwnerUid != ownerUid) {
+        return Future<SyncSnapshot>.error(
+          StateError('هناك مزامنة نشطة لنطاق حساب آخر.'),
+        );
+      }
+      return active;
+    }
+
+    late final Future<SyncSnapshot> tracked;
+    tracked = _synchronize(ownerUid: ownerUid).whenComplete(() {
+      if (identical(_activeSync, tracked)) {
+        _activeSync = null;
+        _activeOwnerUid = null;
+      }
+    });
+    _activeOwnerUid = ownerUid;
+    _activeSync = tracked;
+    return tracked;
+  }
+
+  Future<SyncSnapshot> _synchronize({required String ownerUid}) async {
     final attemptedAt = DateTime.now().toUtc();
     var restoredCount = 0;
     var conflictCount = 0;

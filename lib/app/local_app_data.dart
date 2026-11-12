@@ -96,7 +96,8 @@ final class LocalAppData {
   LocalAppData.testing(
     LocalDatabase database, {
     String scopeUid = 'local-test-owner',
-  }) : this._(database, scopeUid: scopeUid);
+    RemoteSyncAdapter? remoteAdapter,
+  }) : this._(database, scopeUid: scopeUid, remoteAdapter: remoteAdapter);
 
   final LocalDatabase database;
   final AuthRepositoryImpl auth;
