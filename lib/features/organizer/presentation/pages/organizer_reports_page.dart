@@ -1,11 +1,7 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:pdf/pdf.dart';
-import 'package:pdf/widgets.dart' as pw;
 
 import '../../../../app/app_providers.dart';
 import '../../../../app/app_theme.dart';
@@ -13,6 +9,7 @@ import '../../../../app/router/app_routes.dart';
 import '../../../../shared/widgets/design_system.dart';
 import '../../../../shared/widgets/state_views.dart';
 import '../../../../shared/widgets/ui_components.dart';
+import '../../data/services/organizer_report_export_service.dart';
 import '../../domain/organizer_report_service.dart';
 
 class OrganizerReportsPage extends ConsumerStatefulWidget {
@@ -608,206 +605,16 @@ String _starDistributionLabel(Map<int, int> distribution) => [
 ].join('  •  ');
 
 class _OrganizerReportFileExporter {
-  Future<Directory> _reportsDirectory() async {
-    final base = await getApplicationDocumentsDirectory();
-    final directory = Directory('${base.path}/reports');
-    await directory.create(recursive: true);
-    return directory;
-  }
+  final _service = OrganizerReportExportService();
 
-  Future<File> exportCsv(OrganizerEventReport report) async {
-    final directory = await _reportsDirectory();
-    final file = File('${directory.path}/${_stem(report)}.csv');
-    await file.writeAsString(report.attendeesCsv(), encoding: utf8);
-    return file;
-  }
+  Future<File> exportCsv(OrganizerEventReport report) =>
+      _service.exportCsv(report);
 
-  Future<File> exportJson(OrganizerEventReport report) async {
-    final directory = await _reportsDirectory();
-    final file = File('${directory.path}/${_stem(report)}.json');
-    final payload = <String, Object?>{
-      'report': 'organizer_event_report',
-      'event_id': report.eventId,
-      'event_title': report.eventTitle,
-      'sessions': report.sessionCount,
-      'registrations': report.registrationCount,
-      'attended_participants': report.attendedParticipantCount,
-      'attendance_check_ins': report.attendanceCheckInCount,
-      'attendance_rate': report.attendanceRate,
-      'rating_count': report.ratingCount,
-      'average_rating': report.ratingCount == 0 ? null : report.averageRating,
-      'rating_distribution': {
-        for (final entry in report.ratingDistribution.entries)
-          '${entry.key}': entry.value,
-      },
-      'ticket_status_counts': report.ticketStatusCounts,
-      'local_scope': 'SQLite for the current organizer account/device',
-      'speaker_rating_basis':
-          'Derived from ratings of sessions assigned to the speaker',
-      'session_metrics': report.sessionMetrics
-          .map(
-            (metrics) => {
-              'session_id': metrics.sessionId,
-              'session_title': metrics.sessionTitle,
-              'speaker_id': metrics.speakerId,
-              'speaker_name': metrics.speakerName,
-              'unique_attendees': metrics.uniqueAttendees,
-              'check_ins': metrics.checkInCount,
-              'rating_count': metrics.ratingCount,
-              'average_rating': metrics.ratingCount == 0
-                  ? null
-                  : metrics.averageRating,
-              'rating_distribution': {
-                for (final entry in metrics.ratingDistribution.entries)
-                  '${entry.key}': entry.value,
-              },
-            },
-          )
-          .toList(),
-      'speaker_metrics': report.speakerMetrics
-          .map(
-            (metrics) => {
-              'speaker_id': metrics.speakerId,
-              'speaker_name': metrics.speakerName,
-              'session_count': metrics.sessionCount,
-              'rating_count': metrics.ratingCount,
-              'average_rating': metrics.ratingCount == 0
-                  ? null
-                  : metrics.averageRating,
-              'rating_distribution': {
-                for (final entry in metrics.ratingDistribution.entries)
-                  '${entry.key}': entry.value,
-              },
-            },
-          )
-          .toList(),
-      'attendees': report.attendees
-          .map(
-            (attendee) => {
-              'name': attendee.name,
-              'email': attendee.email,
-              'event': attendee.eventTitle,
-              'registered_at': attendee.registeredAt.toIso8601String(),
-              'ticket_status': attendee.ticketStatus ?? 'missing',
-              'attended_sessions': attendee.attendedSessions,
-            },
-          )
-          .toList(),
-    };
-    await file.writeAsString(
-      const JsonEncoder.withIndent('  ').convert(payload),
-      encoding: utf8,
-    );
-    return file;
-  }
+  Future<File> exportJson(OrganizerEventReport report) =>
+      _service.exportJson(report);
 
-  Future<File> exportPdf(OrganizerEventReport report) async {
-    final directory = await _reportsDirectory();
-    final file = File('${directory.path}/${_stem(report)}.pdf');
-    final document = pw.Document();
-    document.addPage(
-      pw.MultiPage(
-        pageFormat: PdfPageFormat.a4,
-        build: (_) => [
-          pw.Header(level: 0, text: 'Smart Event Platform - Organizer Report'),
-          pw.Text('Event: ${report.eventTitle}'),
-          pw.SizedBox(height: 12),
-          pw.TableHelper.fromTextArray(
-            headers: const ['Metric', 'Value'],
-            data: [
-              ['Sessions', '${report.sessionCount}'],
-              ['Registrations', '${report.registrationCount}'],
-              ['Attended participants', '${report.attendedParticipantCount}'],
-              ['Check-ins', '${report.attendanceCheckInCount}'],
-              [
-                'Attendance rate',
-                '${(report.attendanceRate * 100).toStringAsFixed(1)}%',
-              ],
-              ['Ratings', '${report.ratingCount}'],
-              [
-                'Average rating',
-                report.ratingCount == 0
-                    ? 'N/A'
-                    : report.averageRating.toStringAsFixed(2),
-              ],
-            ],
-          ),
-          pw.SizedBox(height: 18),
-          pw.Header(level: 1, text: 'Stored ticket statuses (local data)'),
-          pw.TableHelper.fromTextArray(
-            headers: const ['Issued', 'Used', 'Expired', 'Cancelled'],
-            data: [
-              [
-                '${report.ticketStatusCounts['issued'] ?? 0}',
-                '${report.ticketStatusCounts['used'] ?? 0}',
-                '${report.ticketStatusCounts['expired'] ?? 0}',
-                '${report.ticketStatusCounts['cancelled'] ?? 0}',
-              ],
-            ],
-          ),
-          pw.SizedBox(height: 18),
-          pw.Header(level: 1, text: 'Session attendance and ratings'),
-          if (report.sessionMetrics.isEmpty)
-            pw.Text('No session metrics are available for this event.')
-          else
-            pw.TableHelper.fromTextArray(
-              headers: const [
-                'Session',
-                'Speaker',
-                'Unique attendees',
-                'Check-ins',
-                'Ratings',
-                'Average',
-              ],
-              data: report.sessionMetrics
-                  .map(
-                    (metrics) => [
-                      metrics.sessionTitle,
-                      metrics.speakerName ?? 'N/A',
-                      '${metrics.uniqueAttendees}',
-                      '${metrics.checkInCount}',
-                      '${metrics.ratingCount}',
-                      metrics.ratingCount == 0
-                          ? 'N/A'
-                          : metrics.averageRating.toStringAsFixed(2),
-                    ],
-                  )
-                  .toList(),
-            ),
-          pw.SizedBox(height: 8),
-          pw.Text(
-            'Speaker averages are derived from linked session ratings. Expired counts reflect stored status only. Data is local to this account/device.',
-          ),
-          pw.SizedBox(height: 18),
-          pw.Header(level: 1, text: 'Attendees'),
-          if (report.attendees.isEmpty)
-            pw.Text('No attendees match the selected filters.')
-          else
-            pw.TableHelper.fromTextArray(
-              headers: const ['Name', 'Email', 'Ticket', 'Sessions'],
-              data: report.attendees
-                  .map(
-                    (item) => [
-                      item.name,
-                      item.email,
-                      item.ticketStatus ?? 'missing',
-                      '${item.attendedSessions}',
-                    ],
-                  )
-                  .toList(),
-            ),
-        ],
-      ),
-    );
-    await file.writeAsBytes(await document.save());
-    return file;
-  }
-
-  String _stem(OrganizerEventReport report) {
-    final safe = report.eventId.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
-    final timestamp = DateTime.now().toUtc().millisecondsSinceEpoch;
-    return 'organizer_report_${safe}_$timestamp';
-  }
+  Future<File> exportPdf(OrganizerEventReport report) =>
+      _service.exportPdf(report);
 }
 
 class _ReportPreviewCard extends StatelessWidget {
