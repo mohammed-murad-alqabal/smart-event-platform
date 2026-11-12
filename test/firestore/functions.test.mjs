@@ -75,6 +75,15 @@ function eventInput(id, capacity = 10) {
       endsAt: '2030-01-01T12:00:00.000Z',
       registrationClosesAt: null,
       location: 'Emulator Hall',
+      latitude: null,
+      longitude: null,
+      organizingEntity: 'Example Foundation',
+      purpose: 'Connect researchers and practitioners.',
+      objectives: ['Share knowledge', 'Build partnerships'],
+      targetAudience: 'Students and researchers',
+      tracks: ['AI', 'Security'],
+      country: 'Saudi Arabia',
+      city: 'Riyadh',
       capacity,
       eventType: 'conference',
       roomCount: 1,
@@ -120,18 +129,34 @@ test('participant cannot publish; organizer publication is whitelisted and has n
   const publicData = snapshot.data();
   assert.equal(publicData.organizerUid, undefined);
   assert.equal(publicData.ownerUid, undefined);
+  assert.deepEqual(publicData.objectives, ['Share knowledge', 'Build partnerships']);
   assert.deepEqual(Object.keys(publicData).sort(), [
-    'capacity', 'createdAt', 'description', 'endsAt', 'eventType', 'id',
-    'isPublished', 'location', 'publicRegistrationEnabled', 'qrEnabled',
+    'capacity', 'city', 'country', 'createdAt', 'description', 'endsAt',
+    'eventType', 'id', 'isPublished', 'latitude', 'location', 'longitude', 'objectives',
+    'organizingEntity', 'publicRegistrationEnabled', 'purpose', 'qrEnabled',
     'registrationClosesAt', 'registeredCount', 'roomCount', 'startsAt',
-    'updatedAt',
-    'status', 'title',
+    'status', 'targetAudience', 'title', 'tracks', 'updatedAt',
   ].sort());
 
   const unsupportedEvent = eventInput(unique('unsupported-type'));
   unsupportedEvent.event.eventType = 'untrusted-type';
   await assert.rejects(
     call('publishPublicEvent', organizer.idToken, unsupportedEvent),
+    (error) => error.code === 'INVALID_ARGUMENT',
+  );
+
+  const invalidObjective = eventInput(unique('invalid-objective'));
+  invalidObjective.event.objectives = ['Valid objective', 12];
+  await assert.rejects(
+    call('publishPublicEvent', organizer.idToken, invalidObjective),
+    (error) => error.code === 'INVALID_ARGUMENT',
+  );
+
+  const invalidCoordinates = eventInput(unique('invalid-gps'));
+  invalidCoordinates.event.latitude = 91;
+  invalidCoordinates.event.longitude = 46;
+  await assert.rejects(
+    call('publishPublicEvent', organizer.idToken, invalidCoordinates),
     (error) => error.code === 'INVALID_ARGUMENT',
   );
 });

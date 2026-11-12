@@ -69,8 +69,29 @@ class _FakeCameraState extends State<_FakeCamera> {
 }
 
 class _FakeCheckIn {
+  int previewCalls = 0;
   int calls = 0;
   int attendanceWrites = 0;
+  bool failOnCheckIn = false;
+
+  Future<QrCheckInPreview> preview({
+    required String rawValue,
+    required String sessionId,
+    required User actor,
+  }) async {
+    previewCalls++;
+    final payload = TicketQrPayload.parse(rawValue);
+    if (payload == null) {
+      throw const QrAttendanceFailure('رمز QR غير صالح.');
+    }
+    return const QrCheckInPreview(
+      userName: 'مستخدم اختبار',
+      eventId: 'event-qr-widget',
+      eventTitle: 'فعالية اختبارية',
+      sessionTitle: 'جلسة QR الاختبارية',
+      ticketId: 'ticket-qr-widget',
+    );
+  }
 
   Future<QrCheckInResult> call({
     required String rawValue,
@@ -81,6 +102,11 @@ class _FakeCheckIn {
     final payload = TicketQrPayload.parse(rawValue);
     if (payload == null) {
       throw const QrAttendanceFailure('رمز QR غير صالح.');
+    }
+    if (failOnCheckIn) {
+      throw const QrAttendanceFailure(
+        'تغيرت صلاحية التذكرة؛ أعد مسحها قبل التسجيل.',
+      );
     }
 
     attendanceWrites++;
@@ -134,6 +160,7 @@ Widget _page({required String? payload, required _FakeCheckIn checkIn}) =>
             sessionId: 'session-qr-widget',
             cameraBuilder: (context, onDetect) =>
                 _FakeCamera(onDetect: onDetect, payload: payload),
+            previewHandler: checkIn.preview,
             checkInHandler: checkIn.call,
           ),
         ),
@@ -179,13 +206,12 @@ void main() {
     await _pumpFrames(tester);
 
     expect(find.text('رمز QR غير صالح.'), findsOneWidget);
-    expect(checkIn.calls, 1);
+    expect(checkIn.previewCalls, 1);
+    expect(checkIn.calls, 0);
     expect(checkIn.attendanceWrites, 0);
   });
 
-  testWidgets('يعرض نتيجة payload صالح عبر معالج التحقق المحقون', (
-    tester,
-  ) async {
+  testWidgets('لا يسجل حضوراً حتى يؤكد المنظم المعاينة', (tester) async {
     _useTallViewport(tester);
     final checkIn = _FakeCheckIn();
     await tester.pumpWidget(
@@ -199,12 +225,74 @@ void main() {
     await tester.tap(find.text('إرسال payload'));
     await _pumpFrames(tester);
 
+    expect(find.text('تأكيد تسجيل الحضور'), findsOneWidget);
+    expect(find.text('مستخدم اختبار'), findsOneWidget);
+    expect(find.text('فعالية اختبارية'), findsOneWidget);
+    expect(find.text('جلسة QR الاختبارية'), findsOneWidget);
+    expect(checkIn.previewCalls, 1);
+    expect(checkIn.calls, 0);
+    expect(checkIn.attendanceWrites, 0);
+
+    await tester.tap(find.byKey(const Key('confirm-attendance')));
+    await _pumpFrames(tester);
+
     expect(find.text('تم التحقق بنجاح'), findsOneWidget);
     expect(find.text('مستخدم اختبار'), findsOneWidget);
     expect(find.text('فعالية اختبارية'), findsOneWidget);
     expect(find.text('جلسة QR الاختبارية'), findsOneWidget);
+    expect(checkIn.previewCalls, 1);
     expect(checkIn.calls, 1);
     expect(checkIn.attendanceWrites, 1);
+  });
+
+  testWidgets('إلغاء المعاينة لا يكتب الحضور ويتيح مسحاً جديداً', (
+    tester,
+  ) async {
+    _useTallViewport(tester);
+    final checkIn = _FakeCheckIn();
+    await tester.pumpWidget(
+      _page(
+        payload: 'smart-event://ticket?nonce=nonce-qr-widget-valid',
+        checkIn: checkIn,
+      ),
+    );
+    await _pumpFrames(tester);
+    await tester.tap(find.text('إرسال payload'));
+    await _pumpFrames(tester);
+
+    await tester.tap(find.byKey(const Key('cancel-attendance')));
+    await _pumpFrames(tester);
+
+    expect(find.text('أُلغي التسجيل؛ لم يُحفظ أي حضور.'), findsOneWidget);
+    expect(find.text('مسح الرمز التالي'), findsOneWidget);
+    expect(checkIn.calls, 0);
+    expect(checkIn.attendanceWrites, 0);
+  });
+
+  testWidgets('يعيد التحقق بعد التأكيد ويرفض ticket تغيرت حالته', (
+    tester,
+  ) async {
+    _useTallViewport(tester);
+    final checkIn = _FakeCheckIn()..failOnCheckIn = true;
+    await tester.pumpWidget(
+      _page(
+        payload: 'smart-event://ticket?nonce=nonce-qr-widget-valid',
+        checkIn: checkIn,
+      ),
+    );
+    await _pumpFrames(tester);
+    await tester.tap(find.text('إرسال payload'));
+    await _pumpFrames(tester);
+    await tester.tap(find.byKey(const Key('confirm-attendance')));
+    await _pumpFrames(tester);
+
+    expect(
+      find.text('تغيرت صلاحية التذكرة؛ أعد مسحها قبل التسجيل.'),
+      findsOneWidget,
+    );
+    expect(find.text('تم التحقق بنجاح'), findsNothing);
+    expect(checkIn.calls, 1);
+    expect(checkIn.attendanceWrites, 0);
   });
 
   testWidgets('screen 17 success golden captures a validated check-in', (
@@ -227,11 +315,43 @@ void main() {
     await _pumpFrames(tester);
     await tester.tap(find.text('إرسال payload'));
     await _pumpFrames(tester);
+    await tester.tap(find.byKey(const Key('confirm-attendance')));
+    await _pumpFrames(tester);
 
     expect(find.text('تم التحقق بنجاح'), findsOneWidget);
     await expectLater(
       find.byType(QrScannerPage),
       matchesGoldenFile('../../goldens/screen_17_success.png'),
+    );
+  });
+
+  testWidgets('screen 17 confirmation golden shows data before check-in', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final checkIn = _FakeCheckIn();
+    await tester.pumpWidget(
+      _page(
+        payload: 'smart-event://ticket?nonce=nonce-qr-widget-valid',
+        checkIn: checkIn,
+      ),
+    );
+    await _pumpFrames(tester);
+    await tester.tap(find.text('إرسال payload'));
+    await _pumpFrames(tester);
+
+    expect(find.text('تأكيد تسجيل الحضور'), findsOneWidget);
+    expect(checkIn.calls, 0);
+    expect(checkIn.attendanceWrites, 0);
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../../goldens/screen_17_confirmation.png'),
     );
   });
 

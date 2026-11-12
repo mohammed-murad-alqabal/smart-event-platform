@@ -173,9 +173,17 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
   bool _matches(Event event) {
     final normalized = query.trim().toLowerCase();
     if (normalized.isEmpty) return true;
-    return event.title.toLowerCase().contains(normalized) ||
-        event.location.toLowerCase().contains(normalized) ||
-        event.description.toLowerCase().contains(normalized);
+    final searchable = [
+      event.title,
+      event.description,
+      event.displayLocation,
+      event.organizingEntity,
+      event.purpose,
+      event.targetAudience,
+      ...event.objectives,
+      ...event.tracks,
+    ].join(' ').toLowerCase();
+    return searchable.contains(normalized);
   }
 
   bool _isUpcoming(Event event, DateTime now) {
@@ -359,7 +367,7 @@ class _HomeEventCard extends StatelessWidget {
                     const SizedBox(height: 5),
                     _EventCardMeta(
                       icon: Icons.location_on_outlined,
-                      text: event.location,
+                      text: event.displayLocation,
                     ),
                     const SizedBox(height: 8),
                     FilledButton(
@@ -440,7 +448,7 @@ class _ActiveEventCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    event.location,
+                    event.displayLocation,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.right,

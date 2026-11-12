@@ -83,6 +83,50 @@ void main() {
     });
   });
 
+  test('يحفظ metadata للفعالية ويرفض إحداثيات GPS غير الصحيحة', () async {
+    final service = await openService();
+    final detailedEvent = event().copyWith(
+      organizingEntity: 'جامعة التقنية',
+      purpose: 'تعزيز الابتكار',
+      objectives: const ['تبادل المعرفة', 'بناء الشراكات'],
+      targetAudience: 'الطلاب والباحثون',
+      tracks: const ['الذكاء الاصطناعي'],
+      country: 'السعودية',
+      city: 'الرياض',
+      latitude: 24.7136,
+      longitude: 46.6753,
+    );
+    await service.createEvent(actor: organizer, event: detailedEvent);
+
+    final saved = (await service.listEvents(organizer)).single;
+    expect(saved.organizingEntity, 'جامعة التقنية');
+    expect(saved.purpose, 'تعزيز الابتكار');
+    expect(saved.objectives, ['تبادل المعرفة', 'بناء الشراكات']);
+    expect(saved.targetAudience, 'الطلاب والباحثون');
+    expect(saved.tracks, ['الذكاء الاصطناعي']);
+    expect(saved.country, 'السعودية');
+    expect(saved.city, 'الرياض');
+    expect(saved.latitude, 24.7136);
+    expect(saved.longitude, 46.6753);
+
+    await expectLater(
+      service.updateEvent(
+        actor: organizer,
+        event: detailedEvent.copyWith(latitude: 91),
+      ),
+      throwsA(isA<OrganizerCrudFailure>()),
+    );
+    await expectLater(
+      service.updateEvent(
+        actor: organizer,
+        event: detailedEvent
+            .copyWith(clearCoordinates: true)
+            .copyWith(latitude: 24),
+      ),
+      throwsA(isA<OrganizerCrudFailure>()),
+    );
+  });
+
   test('يرفض المشارك ومالك آخر الوصول إلى فعالية المنظم', () async {
     final service = await openService();
     await service.createEvent(actor: organizer, event: event());
@@ -337,6 +381,7 @@ void main() {
       userValues(id: organizer.id, role: organizer.role),
     );
     await database.insert('users', userValues(id: participant.id));
+    await database.insert('users', userValues(id: 'participant-used'));
     await database.insert(
       'events',
       eventValues(id: 'event-owned', organizerId: organizer.id),
@@ -361,6 +406,19 @@ void main() {
       'qr_nonce': 'nonce-attendee',
       'issued_at': '2026-04-01T09:00:00.000Z',
       'status': 'issued',
+    });
+    await database.insert('registrations', {
+      'id': 'registration-used',
+      'event_id': 'event-owned',
+      'user_id': 'participant-used',
+      'created_at': '2026-04-02T09:00:00.000Z',
+    });
+    await database.insert('tickets', {
+      'id': 'ticket-used',
+      'registration_id': 'registration-used',
+      'qr_nonce': 'nonce-used-ticket',
+      'issued_at': '2026-04-02T09:00:00.000Z',
+      'status': 'used',
     });
     await database.insert('attendance', {
       'id': 'attendance-attendee',
@@ -390,11 +448,39 @@ void main() {
 
     final service = OrganizerManagementService(database);
     final attendees = await service.listAttendees(actor: organizer);
-    expect(attendees, hasLength(1));
-    expect(attendees.single.name, 'مستخدم اختبار');
-    expect(attendees.single.ticketStatus, 'issued');
-    expect(attendees.single.hasAttended, isTrue);
-    expect(attendees.single.attendedSessions, 1);
+    expect(attendees, hasLength(2));
+    final attended = attendees.firstWhere((attendee) => attendee.hasAttended);
+    expect(attended.name, 'مستخدم اختبار');
+    expect(attended.ticketStatus, 'issued');
+    expect(attended.attendedSessions, 1);
+    final badges = await service.listIssuedBadgeRecords(
+      actor: organizer,
+      eventId: 'event-owned',
+    );
+    expect(badges, hasLength(1));
+    expect(badges.single.participantName, 'مستخدم اختبار');
+    expect(badges.single.ticketId, 'ticket-attendee');
+    expect(badges.single.qrNonce, 'nonce-attendee');
+    expect(
+      await service.listIssuedBadgeRecords(
+        actor: organizer,
+        eventId: 'event-other',
+      ),
+      isEmpty,
+    );
+    await expectLater(
+      service.listIssuedBadgeRecords(
+        actor: User(
+          id: 'organizer-other',
+          name: 'منظم آخر',
+          email: 'other@example.test',
+          role: 'organizer',
+          createdAt: DateTime.utc(2026, 1, 1),
+        ),
+        eventId: 'event-owned',
+      ),
+      throwsA(isA<OrganizerCrudFailure>()),
+    );
     final log = await service.listAttendanceLog(
       actor: organizer,
       eventId: 'event-owned',

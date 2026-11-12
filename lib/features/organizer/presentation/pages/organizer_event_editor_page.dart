@@ -24,6 +24,15 @@ class _OrganizerEventEditorPageState
   late final TextEditingController description;
   late final TextEditingController location;
   late final TextEditingController capacity;
+  late final TextEditingController organizingEntity;
+  late final TextEditingController purpose;
+  late final TextEditingController objectives;
+  late final TextEditingController targetAudience;
+  late final TextEditingController tracks;
+  late final TextEditingController country;
+  late final TextEditingController city;
+  late final TextEditingController latitude;
+  late final TextEditingController longitude;
   late String eventType;
   late int roomCount;
   late bool qrEnabled;
@@ -47,6 +56,15 @@ class _OrganizerEventEditorPageState
     return title.text != (event?.title ?? '') ||
         description.text != (event?.description ?? '') ||
         location.text != (event?.location ?? '') ||
+        organizingEntity.text != (event?.organizingEntity ?? '') ||
+        purpose.text != (event?.purpose ?? '') ||
+        objectives.text != _joinLines(event?.objectives ?? const []) ||
+        targetAudience.text != (event?.targetAudience ?? '') ||
+        tracks.text != _joinLines(event?.tracks ?? const []) ||
+        country.text != (event?.country ?? '') ||
+        city.text != (event?.city ?? '') ||
+        latitude.text != (event?.latitude?.toString() ?? '') ||
+        longitude.text != (event?.longitude?.toString() ?? '') ||
         capacity.text != '${event?.capacity ?? 100}' ||
         eventType != (event?.eventType ?? Event.defaultEventType) ||
         roomCount != (event?.roomCount ?? Event.defaultRoomCount) ||
@@ -69,6 +87,19 @@ class _OrganizerEventEditorPageState
     description = TextEditingController(text: event?.description ?? '');
     location = TextEditingController(text: event?.location ?? '');
     capacity = TextEditingController(text: '${event?.capacity ?? 100}');
+    organizingEntity = TextEditingController(
+      text: event?.organizingEntity ?? '',
+    );
+    purpose = TextEditingController(text: event?.purpose ?? '');
+    objectives = TextEditingController(
+      text: _joinLines(event?.objectives ?? const []),
+    );
+    targetAudience = TextEditingController(text: event?.targetAudience ?? '');
+    tracks = TextEditingController(text: _joinLines(event?.tracks ?? const []));
+    country = TextEditingController(text: event?.country ?? '');
+    city = TextEditingController(text: event?.city ?? '');
+    latitude = TextEditingController(text: event?.latitude?.toString() ?? '');
+    longitude = TextEditingController(text: event?.longitude?.toString() ?? '');
     eventType = event?.eventType ?? Event.defaultEventType;
     roomCount = event?.roomCount ?? Event.defaultRoomCount;
     qrEnabled = event?.qrEnabled ?? Event.defaultQrEnabled;
@@ -89,6 +120,15 @@ class _OrganizerEventEditorPageState
     description.dispose();
     location.dispose();
     capacity.dispose();
+    organizingEntity.dispose();
+    purpose.dispose();
+    objectives.dispose();
+    targetAudience.dispose();
+    tracks.dispose();
+    country.dispose();
+    city.dispose();
+    latitude.dispose();
+    longitude.dispose();
     super.dispose();
   }
 
@@ -140,6 +180,26 @@ class _OrganizerEventEditorPageState
       setState(() => formError = 'يجب أن تكون السعة أكبر من صفر.');
       return;
     }
+    final hasLatitude = latitude.text.trim().isNotEmpty;
+    final hasLongitude = longitude.text.trim().isNotEmpty;
+    final parsedLatitude = _parseCoordinate(latitude.text);
+    final parsedLongitude = _parseCoordinate(longitude.text);
+    if (hasLatitude != hasLongitude) {
+      setState(
+        () => formError = 'أدخل خط العرض وخط الطول معاً أو اتركهما فارغين.',
+      );
+      return;
+    }
+    if (hasLatitude &&
+        (parsedLatitude == null ||
+            parsedLongitude == null ||
+            parsedLatitude < -90 ||
+            parsedLatitude > 90 ||
+            parsedLongitude < -180 ||
+            parsedLongitude > 180)) {
+      setState(() => formError = 'إحداثيات GPS غير صحيحة.');
+      return;
+    }
     final effectiveStatus = canChangeStatus ? targetStatus : status;
     if (publishToCatalog && effectiveStatus != 'active') {
       setState(() => formError = 'يجب تفعيل الفعالية قبل نشرها للمشاركين.');
@@ -165,6 +225,15 @@ class _OrganizerEventEditorPageState
         endsAt: end.toUtc(),
         registrationClosesAt: close?.toUtc(),
         location: location.text.trim(),
+        latitude: parsedLatitude,
+        longitude: parsedLongitude,
+        organizingEntity: organizingEntity.text.trim(),
+        purpose: purpose.text.trim(),
+        objectives: _splitLines(objectives.text),
+        targetAudience: targetAudience.text.trim(),
+        tracks: _splitLines(tracks.text),
+        country: country.text.trim(),
+        city: city.text.trim(),
         capacity: parsedCapacity,
         eventType: eventType,
         roomCount: roomCount,
@@ -287,6 +356,23 @@ class _OrganizerEventEditorPageState
                                     : null,
                               ),
                               const SizedBox(height: 8),
+                              TextFormField(
+                                key: const ValueKey('event-organizing-entity'),
+                                controller: organizingEntity,
+                                textDirection: TextDirection.rtl,
+                                maxLength: 200,
+                                decoration: const InputDecoration(
+                                  isDense: true,
+                                  contentPadding: EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 10,
+                                  ),
+                                  labelText: 'الجهة المنظمة',
+                                  hintText: 'اسم المؤسسة أو الجهة',
+                                  prefixIcon: Icon(Icons.business_outlined),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
                               DropdownButtonFormField<String>(
                                 initialValue: eventType,
                                 decoration: const InputDecoration(
@@ -359,23 +445,120 @@ class _OrganizerEventEditorPageState
                                 ],
                               ),
                               const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextFormField(
+                                      key: const ValueKey('event-country'),
+                                      controller: country,
+                                      textDirection: TextDirection.rtl,
+                                      maxLength: 100,
+                                      decoration: const InputDecoration(
+                                        isDense: true,
+                                        counterText: '',
+                                        labelText: 'الدولة',
+                                        prefixIcon: Icon(Icons.flag_outlined),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: TextFormField(
+                                      key: const ValueKey('event-city'),
+                                      controller: city,
+                                      textDirection: TextDirection.rtl,
+                                      maxLength: 100,
+                                      decoration: const InputDecoration(
+                                        isDense: true,
+                                        counterText: '',
+                                        labelText: 'المدينة',
+                                        prefixIcon: Icon(
+                                          Icons.location_city_outlined,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
                               TextFormField(
+                                key: const ValueKey('event-address'),
                                 controller: location,
                                 textDirection: TextDirection.rtl,
+                                maxLength: 500,
                                 decoration: const InputDecoration(
                                   isDense: true,
                                   contentPadding: EdgeInsets.symmetric(
                                     horizontal: 12,
                                     vertical: 10,
                                   ),
-                                  labelText: 'الموقع',
-                                  hintText: 'المدينة أو مكان الانعقاد',
+                                  labelText: 'العنوان التفصيلي',
+                                  hintText: 'المبنى، الشارع، رقم القاعة',
                                   prefixIcon: Icon(Icons.location_on_outlined),
                                 ),
                                 validator: (value) =>
                                     value == null || value.trim().isEmpty
                                     ? 'الموقع مطلوب.'
                                     : null,
+                              ),
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextFormField(
+                                      key: const ValueKey('event-latitude'),
+                                      controller: latitude,
+                                      textDirection: TextDirection.ltr,
+                                      keyboardType:
+                                          const TextInputType.numberWithOptions(
+                                            decimal: true,
+                                            signed: true,
+                                          ),
+                                      decoration: const InputDecoration(
+                                        isDense: true,
+                                        labelText: 'خط العرض',
+                                        hintText: '24.7136',
+                                        prefixIcon: Icon(
+                                          Icons.my_location_outlined,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: TextFormField(
+                                      key: const ValueKey('event-longitude'),
+                                      controller: longitude,
+                                      textDirection: TextDirection.ltr,
+                                      keyboardType:
+                                          const TextInputType.numberWithOptions(
+                                            decimal: true,
+                                            signed: true,
+                                          ),
+                                      decoration: const InputDecoration(
+                                        isDense: true,
+                                        labelText: 'خط الطول',
+                                        hintText: '46.6753',
+                                        prefixIcon: Icon(
+                                          Icons.explore_outlined,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const Padding(
+                                padding: EdgeInsetsDirectional.only(
+                                  start: 12,
+                                  top: 3,
+                                ),
+                                child: Text(
+                                  'إحداثيات GPS: أدخل الإحداثيين معاً أو اتركهما فارغين.',
+                                  style: TextStyle(
+                                    color: AppColors.muted,
+                                    fontSize: 11,
+                                  ),
+                                ),
                               ),
                               const SizedBox(height: 8),
                               Row(
@@ -431,6 +614,65 @@ class _OrganizerEventEditorPageState
                                   hintText: 'أضف نبذة عن الفعالية',
                                   prefixIcon: Icon(Icons.notes_outlined),
                                   alignLabelWithHint: true,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              TextFormField(
+                                key: const ValueKey('event-purpose'),
+                                controller: purpose,
+                                textDirection: TextDirection.rtl,
+                                maxLength: 2000,
+                                maxLines: 3,
+                                decoration: const InputDecoration(
+                                  isDense: true,
+                                  labelText: 'الغرض من الفعالية',
+                                  alignLabelWithHint: true,
+                                  prefixIcon: Icon(Icons.flag_circle_outlined),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              TextFormField(
+                                key: const ValueKey('event-objectives'),
+                                controller: objectives,
+                                textDirection: TextDirection.rtl,
+                                maxLines: 3,
+                                decoration: const InputDecoration(
+                                  isDense: true,
+                                  labelText:
+                                      'الأهداف التفصيلية (هدف في كل سطر)',
+                                  hintText: 'أضف كل هدف في سطر مستقل',
+                                  alignLabelWithHint: true,
+                                  prefixIcon: Icon(Icons.checklist_outlined),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              TextFormField(
+                                key: const ValueKey('event-target-audience'),
+                                controller: targetAudience,
+                                textDirection: TextDirection.rtl,
+                                maxLength: 300,
+                                maxLines: 2,
+                                decoration: const InputDecoration(
+                                  isDense: true,
+                                  labelText: 'الفئة المستهدفة',
+                                  hintText: 'مثال: الطلاب والباحثون',
+                                  alignLabelWithHint: true,
+                                  prefixIcon: Icon(Icons.groups_outlined),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              TextFormField(
+                                key: const ValueKey('event-tracks'),
+                                controller: tracks,
+                                textDirection: TextDirection.rtl,
+                                maxLines: 2,
+                                decoration: const InputDecoration(
+                                  isDense: true,
+                                  labelText:
+                                      'المحاور الرئيسية (محور في كل سطر)',
+                                  hintText: 'أضف كل محور في سطر مستقل',
+                                  alignLabelWithHint: true,
+                                  prefixIcon: Icon(Icons.topic_outlined),
                                 ),
                               ),
                               const SizedBox(height: 4),
@@ -983,6 +1225,39 @@ class _InlineError extends StatelessWidget {
 bool _sameDate(DateTime? first, DateTime? second) {
   if (first == null || second == null) return first == second;
   return first.toUtc().isAtSameMomentAs(second.toUtc());
+}
+
+String _joinLines(Iterable<String> values) => values.join('\n');
+
+List<String> _splitLines(String value) => value
+    .split(RegExp(r'\r?\n'))
+    .map((line) => line.trim())
+    .where((line) => line.isNotEmpty)
+    .toSet()
+    .toList(growable: false);
+
+double? _parseCoordinate(String value) {
+  final trimmed = value.trim();
+  if (trimmed.isEmpty) return null;
+  return double.tryParse(_normalizeArabicDigits(trimmed));
+}
+
+String _normalizeArabicDigits(String value) {
+  final result = StringBuffer();
+  for (final rune in value.runes) {
+    if (rune >= 0x0660 && rune <= 0x0669) {
+      result.writeCharCode(0x30 + rune - 0x0660);
+    } else if (rune >= 0x06F0 && rune <= 0x06F9) {
+      result.writeCharCode(0x30 + rune - 0x06F0);
+    } else if (rune == 0x066B) {
+      result.write('.');
+    } else if (rune == 0x2212) {
+      result.write('-');
+    } else {
+      result.writeCharCode(rune);
+    }
+  }
+  return result.toString();
 }
 
 String _formatCompactDate(DateTime value) {

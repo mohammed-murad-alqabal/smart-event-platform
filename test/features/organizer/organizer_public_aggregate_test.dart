@@ -74,5 +74,6 @@ void main() {
     expect(find.text('اسم خاص لا يجب أن يظهر'), findsNothing);
     expect(find.text('private@example.test'), findsNothing);
     expect(find.text('تصدير CSV المحلي'), findsNothing);
+    expect(find.text('PDF بطاقات التذاكر'), findsNothing);
   });
 }

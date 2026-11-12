@@ -38,6 +38,9 @@ jobs:
 
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
+        # Artifact storage is quota-limited; a successful compile remains a
+        # valid build check even when GitHub cannot retain the APK artifact.
+        continue-on-error: true
         with:
           name: smart-event-platform-debug-apk
           path: build/app/outputs/flutter-apk/app-debug.apk

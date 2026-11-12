@@ -37,11 +37,66 @@ void main() {
         DatabaseConstants.sessions,
         DatabaseConstants.savedSessions,
         DatabaseConstants.sessionRatings,
+        DatabaseConstants.sessionAttachments,
         DatabaseConstants.businessContacts,
         DatabaseConstants.syncOperations,
         DatabaseConstants.syncMetadata,
       ]),
     );
+  });
+
+  test('تربط المرفقات بالجلسة وتفرض النوع والحجم وتحذفها مع الجلسة', () async {
+    await database.insert(DatabaseConstants.users, userValues());
+    await database.insert(DatabaseConstants.events, eventValues());
+    await database.insert(DatabaseConstants.sessions, {
+      'id': 'session-attachment-test',
+      'event_id': 'event-1',
+      'title': 'جلسة المواد',
+      'description': '',
+      'starts_at': '2026-05-01T10:00:00.000Z',
+      'ends_at': '2026-05-01T11:00:00.000Z',
+    });
+    final attachment = {
+      'id': 'attachment-1',
+      'session_id': 'session-attachment-test',
+      'file_name': 'agenda.pdf',
+      'extension': 'pdf',
+      'mime_type': 'application/pdf',
+      'size_bytes': 2048,
+      'sha256': List.filled(64, 'a').join(),
+      'relative_path': 'session_materials/session-attachment-test/a.pdf',
+      'status': 'active',
+      'created_at': '2026-05-01T09:00:00.000Z',
+    };
+    await database.insert(DatabaseConstants.sessionAttachments, attachment);
+
+    await expectLater(
+      database.insert(DatabaseConstants.sessionAttachments, {
+        ...attachment,
+        'id': 'attachment-bad-extension',
+        'extension': 'exe',
+        'sha256': List.filled(64, 'b').join(),
+        'relative_path': 'session_materials/session-attachment-test/b.exe',
+      }),
+      throwsA(isA<DatabaseException>()),
+    );
+    await expectLater(
+      database.insert(DatabaseConstants.sessionAttachments, {
+        ...attachment,
+        'id': 'attachment-too-large',
+        'size_bytes': 25 * 1024 * 1024 + 1,
+        'sha256': List.filled(64, 'c').join(),
+        'relative_path': 'session_materials/session-attachment-test/c.pdf',
+      }),
+      throwsA(isA<DatabaseException>()),
+    );
+
+    await database.delete(
+      DatabaseConstants.sessions,
+      where: 'id = ?',
+      whereArgs: ['session-attachment-test'],
+    );
+    expect(await database.query(DatabaseConstants.sessionAttachments), isEmpty);
   });
 
   test('تمنع التسجيل المكرر للمستخدم في الفعالية', () async {
@@ -78,13 +133,20 @@ void main() {
     expect(event['room_count'], 1);
     expect(event['qr_enabled'], 1);
     expect(event['public_registration_enabled'], 1);
+    expect(event['organizing_entity'], '');
+    expect(event['purpose'], '');
+    expect(event['objectives_json'], '[]');
+    expect(event['target_audience'], '');
+    expect(event['tracks_json'], '[]');
+    expect(event['country'], '');
+    expect(event['city'], '');
   });
 
-  test('ترقية الإصدار 4 غير هدامة وتحتفظ ببيانات الفعالية القديمة', () async {
+  test('ترقية قاعدة v3 إلى المخطط الحالي غير هدامة', () async {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
     final path =
-        '${Directory.systemTemp.path}/smart-event-v4-${DateTime.now().microsecondsSinceEpoch}.db';
+        '${Directory.systemTemp.path}/smart-event-v3-${DateTime.now().microsecondsSinceEpoch}.db';
     final legacy = await databaseFactoryFfi.openDatabase(
       path,
       options: OpenDatabaseOptions(
@@ -152,12 +214,21 @@ void main() {
     expect(schema, contains('room_count'));
     expect(schema, contains('qr_enabled'));
     expect(schema, contains('public_registration_enabled'));
+    expect(schema, contains('organizing_entity'));
+    expect(schema, contains('objectives_json'));
+    expect(schema, contains('target_audience'));
+    expect(schema, contains('tracks_json'));
     final event = (await upgraded.query('events', limit: 1)).single;
     expect(event['id'], 'legacy-event');
     expect(event['event_type'], 'conference');
     expect(event['room_count'], 1);
     expect(event['qr_enabled'], 1);
     expect(event['public_registration_enabled'], 1);
+    expect(event['organizing_entity'], '');
+    expect(event['objectives_json'], '[]');
+    expect(event['country'], '');
+    expect(event['city'], '');
+    expect(event['location'], 'قاعة قديمة');
   });
 
   test('تمنع التقييم المكرر والحضور المكرر بقيود SQLite', () async {

@@ -30,6 +30,15 @@ void main() {
     endsAt: startsAt.add(const Duration(hours: 2)),
     registrationClosesAt: startsAt.subtract(const Duration(hours: 1)),
     location: 'قاعة الاختبار',
+    latitude: 24.7136,
+    longitude: 46.6753,
+    organizingEntity: 'جامعة الاختبار',
+    purpose: 'تبادل المعرفة',
+    objectives: const ['بناء شراكات'],
+    targetAudience: 'الطلاب والباحثون',
+    tracks: const ['الذكاء الاصطناعي'],
+    country: 'السعودية',
+    city: 'الرياض',
     capacity: capacity,
     registeredCount: registeredCount,
     isPublished: isPublished,
@@ -47,6 +56,10 @@ void main() {
       expect(cached!.isPublicCatalogEvent, isTrue);
       expect(cached.isPublished, isTrue);
       expect(cached.registeredCount, 2);
+      expect(cached.organizingEntity, 'جامعة الاختبار');
+      expect(cached.objectives, ['بناء شراكات']);
+      expect(cached.city, 'الرياض');
+      expect(cached.latitude, 24.7136);
       expect(await data.syncQueue.pendingCount(), 0);
 
       await data.updateCachedPublicEventCount(
@@ -92,6 +105,9 @@ void main() {
     for (final payload in payloads) {
       final snapshot = payload['public_event_snapshot'] as Map<String, dynamic>;
       expect(snapshot['organizer_id'], Event.publicCatalogOrganizerId);
+      expect(snapshot['objectives_json'], '["بناء شراكات"]');
+      expect(snapshot['city'], 'الرياض');
+      expect(snapshot['latitude'], 24.7136);
       expect(jsonEncode(payload), isNot(contains('real-organizer-uid')));
     }
   });

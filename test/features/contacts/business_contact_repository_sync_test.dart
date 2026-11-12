@@ -10,7 +10,10 @@ void main() {
   test('يسجل حفظ وتعديل وحذف جهة الاتصال في outbox المملوك نفسه', () async {
     final database = await openTestDatabase();
     await database.insert('users', userValues(id: 'contact-owner'));
-    final repository = BusinessContactRepositoryImpl(database);
+    final repository = BusinessContactRepositoryImpl(
+      database,
+      localOwnerId: 'contact-owner',
+    );
     final now = DateTime.utc(2026, 11, 3, 12);
     final contact = BusinessContactModel(
       id: 'contact-1',
@@ -60,7 +63,10 @@ void main() {
     final database = await openTestDatabase();
     await database.insert('users', userValues(id: 'actual-owner'));
     await database.insert('users', userValues(id: 'other-owner'));
-    final repository = BusinessContactRepositoryImpl(database);
+    final repository = BusinessContactRepositoryImpl(
+      database,
+      localOwnerId: 'actual-owner',
+    );
     final now = DateTime.utc(2026, 11, 3, 12);
     final contact = BusinessContactModel(
       id: 'foreign-contact',
@@ -96,5 +102,98 @@ void main() {
     expect(listed.single.updatedAt, contact.updatedAt);
     final queue = SyncQueueRepository(database);
     expect(await queue.pending(ownerUid: 'other-owner'), isEmpty);
+  });
+
+  test('يحفظ بطاقة QR محلياً بلا outbox ويرفض رقم الهاتف المكرر', () async {
+    final database = await openTestDatabase();
+    await database.insert('users', userValues(id: 'qr-contact-owner'));
+    final repository = BusinessContactRepositoryImpl(
+      database,
+      localOwnerId: 'qr-contact-owner',
+    );
+    final now = DateTime.utc(2026, 11, 10, 12);
+
+    BusinessContactModel contact({required String id, required String phone}) =>
+        BusinessContactModel(
+          id: id,
+          ownerId: 'qr-contact-owner',
+          name: 'مشارك المؤتمر',
+          company: 'مبادرات',
+          email: '',
+          phone: phone,
+          source: 'qr',
+          consentedAt: now,
+          createdAt: now,
+          updatedAt: now,
+        );
+
+    await repository.saveImportedLocally(
+      contact(id: 'qr-contact-1', phone: '+967777000001'),
+    );
+    await expectLater(
+      repository.saveImportedLocally(
+        contact(id: 'qr-contact-2', phone: '+٩٦٧ ٧٧٧ ٠٠٠ ٠٠١'),
+      ),
+      throwsA(isA<DuplicateBusinessContactException>()),
+    );
+
+    await repository.update(
+      BusinessContactModel(
+        id: 'qr-contact-1',
+        ownerId: 'qr-contact-owner',
+        name: 'مشارك المؤتمر المعدل',
+        company: 'مبادرات',
+        email: '',
+        phone: '+967777000001',
+        source: 'manual',
+        consentedAt: now,
+        createdAt: now,
+        updatedAt: now.add(const Duration(minutes: 1)),
+      ),
+    );
+
+    final updated = (await repository.listForOwner('qr-contact-owner')).single;
+    expect(updated.id, 'qr-contact-1');
+    expect(updated.name, 'مشارك المؤتمر المعدل');
+    expect(updated.source, 'qr');
+    await repository.delete(updated.id, updated.ownerId);
+    expect(await repository.listForOwner('qr-contact-owner'), isEmpty);
+    expect(
+      await SyncQueueRepository(database).pending(ownerUid: 'qr-contact-owner'),
+      isEmpty,
+    );
+  });
+
+  test('يرفض حفظ QR في مالك خارج نطاق قاعدة SQLite', () async {
+    final database = await openTestDatabase();
+    await database.insert('users', userValues(id: 'local-owner'));
+    await database.insert('users', userValues(id: 'foreign-owner'));
+    final repository = BusinessContactRepositoryImpl(
+      database,
+      localOwnerId: 'local-owner',
+    );
+    final now = DateTime.utc(2026, 11, 10, 12);
+    final foreignContact = BusinessContactModel(
+      id: 'foreign-qr-contact',
+      ownerId: 'foreign-owner',
+      name: 'اسم خارجي',
+      company: '',
+      email: '',
+      phone: '',
+      source: 'qr',
+      consentedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    );
+
+    await expectLater(
+      repository.saveImportedLocally(foreignContact),
+      throwsA(isA<StateError>()),
+    );
+    expect(await repository.listForOwner('local-owner'), isEmpty);
+    expect(
+      await SyncQueueRepository(database).pending(ownerUid: 'foreign-owner'),
+      isEmpty,
+    );
   });
 }

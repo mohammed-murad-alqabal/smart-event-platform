@@ -104,7 +104,7 @@ class _RecommendationsHeader extends StatelessWidget {
               ),
               SizedBox(height: 6),
               Text(
-                'اقتراحات محلية مبنية على الجلسات المحفوظة والتقييمات.',
+                'محلياً: Pearson عند وجود تقييمات أقران لثلاث جلسات مشتركة؛ وإلا نعتمد محاورك وسجلك. حساب التوصية لا يرفع بياناتك. مزامنة التقييم منفصلة وتتطلب موافقتك.',
                 style: TextStyle(color: Colors.white70, height: 1.45),
               ),
             ],

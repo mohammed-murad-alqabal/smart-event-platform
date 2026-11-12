@@ -33,6 +33,11 @@ dependencies:
   flutter_tesseract_ocr:
     path: packages/flutter_tesseract_ocr
   image: ^4.11.0
+  # 11.x assumes AGP built-in Kotlin is enabled; the Flutter template here opts
+  # out, so use the compatible 10.x plugin that explicitly applies KGP.
+  file_picker: 10.3.10
+  open_filex: ^5.0.0
+  crypto: ^3.0.8
 
 dev_dependencies:
   flutter_test:

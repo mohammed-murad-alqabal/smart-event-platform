@@ -45,6 +45,13 @@ void main() {
     'location': 'Hall',
     'latitude': null,
     'longitude': null,
+    'organizing_entity': 'Example Foundation',
+    'purpose': 'Share research and knowledge.',
+    'objectives_json': '["Share knowledge"]',
+    'target_audience': 'Students',
+    'tracks_json': '["AI"]',
+    'country': 'Saudi Arabia',
+    'city': 'Riyadh',
     'capacity': 100,
     'event_type': 'conference',
     'room_count': 1,
@@ -116,6 +123,13 @@ void main() {
         await database.findById(DatabaseConstants.events, 'event-1'),
         isNotNull,
       );
+      final restoredEvent = await database.findById(
+        DatabaseConstants.events,
+        'event-1',
+      );
+      expect(restoredEvent?['organizing_entity'], 'Example Foundation');
+      expect(restoredEvent?['objectives_json'], '["Share knowledge"]');
+      expect(restoredEvent?['tracks_json'], '["AI"]');
       expect(
         await database.findById(DatabaseConstants.sessions, 'session-1'),
         isNotNull,
@@ -141,6 +155,25 @@ void main() {
       expect(await database.query(DatabaseConstants.syncOperations), isEmpty);
     },
   );
+
+  test('quarantines an event with an out-of-range GPS coordinate', () async {
+    final database = await openTestDatabase();
+    await addUser(database);
+    final invalidEvent = event('invalid-event')
+      ..['latitude'] = 91.0
+      ..['longitude'] = 46.0;
+
+    final result = await SyncApplyService(database).apply(
+      ownerUid: 'user-1',
+      records: [remote('event', 'invalid-event', invalidEvent)],
+    );
+
+    expect(result.quarantined, 1);
+    expect(
+      await database.findById(DatabaseConstants.events, 'invalid-event'),
+      isNull,
+    );
+  });
 
   test('rejects a foreign owner before changing the transaction', () async {
     final database = await openTestDatabase();
@@ -541,8 +574,15 @@ void main() {
               'ends_at': '2026-12-01T17:00:00.000Z',
               'registration_closes_at': '2026-11-30T23:00:00.000Z',
               'location': 'Public hall',
-              'latitude': null,
-              'longitude': null,
+              'latitude': 24.7136,
+              'longitude': 46.6753,
+              'organizing_entity': 'Public Foundation',
+              'purpose': 'Share knowledge',
+              'objectives_json': '["Build partnerships"]',
+              'target_audience': 'Researchers',
+              'tracks_json': '["AI"]',
+              'country': 'Saudi Arabia',
+              'city': 'Riyadh',
               'capacity': 10,
               'event_type': 'conference',
               'room_count': 1,
@@ -563,6 +603,14 @@ void main() {
         ))?['organizer_id'],
         'public-organizer-redacted',
       );
+      final restored = await database.findById(
+        DatabaseConstants.events,
+        'event-public',
+      );
+      expect(restored?['objectives_json'], '["Build partnerships"]');
+      expect(restored?['city'], 'Riyadh');
+      expect(restored?['latitude'], 24.7136);
+      expect(restored?['longitude'], 46.6753);
       expect(
         await database.findById(
           DatabaseConstants.users,

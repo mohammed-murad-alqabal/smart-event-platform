@@ -305,7 +305,7 @@ class _EventTile extends ConsumerWidget {
                 ?.copyWith(fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 6),
-          Text('${event.location} • ${event.capacity} مقعد'),
+          Text('${event.displayLocation} • ${event.capacity} مقعد'),
           const SizedBox(height: 8),
           Row(
             children: [

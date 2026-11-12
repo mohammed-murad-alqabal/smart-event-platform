@@ -87,6 +87,15 @@ function publicEvent(eventId, overrides = {}) {
     endsAt: future(26),
     registrationClosesAt: null,
     location: 'Room A',
+    latitude: null,
+    longitude: null,
+    organizingEntity: 'Example Foundation',
+    purpose: 'Provide a venue for learning.',
+    objectives: ['Share knowledge'],
+    targetAudience: 'Students',
+    tracks: ['AI'],
+    country: 'Saudi Arabia',
+    city: 'Riyadh',
     capacity: 5,
     eventType: 'conference',
     roomCount: 1,
@@ -289,7 +298,7 @@ test('organizer creates catalog and ownership control atomically; public read is
   await seedUser('organizer-a', 'organizer');
   const db = environment.authenticatedContext('organizer-a').firestore();
   const eventId = 'published-event';
-  const event = publicEvent(eventId);
+  const event = publicEvent(eventId, { latitude: 24.7136, longitude: 46.6753 });
   const control = doc(db, 'public_event_control', eventId);
 
   await assertSucceeds(runTransaction(db, async (transaction) => {
@@ -306,6 +315,14 @@ test('organizer creates catalog and ownership control atomically; public read is
     });
   }));
   assert.equal((await getDoc(eventRef(db, eventId))).data().registeredCount, 0);
+  await assertFails(updateDoc(eventRef(db, eventId), {
+    objectives: ['Valid objective', 12],
+    updatedAt: serverTimestamp(),
+  }));
+  await assertFails(updateDoc(eventRef(db, eventId), {
+    latitude: 91,
+    updatedAt: serverTimestamp(),
+  }));
 
   const unpublishedId = 'draft-event';
   await environment.withSecurityRulesDisabled(async (context) => {
