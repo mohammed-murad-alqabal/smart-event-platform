@@ -3,99 +3,26 @@ import 'package:sqflite/sqflite.dart';
 
 import '../../../lib/core/database/database_constants.dart';
 import '../../../lib/core/database/local_database.dart';
-import '../../../lib/features/auth/domain/entities/user.dart';
 import '../../../lib/features/organizer/domain/organizer_management_service.dart';
 import '../../../lib/features/organizer/domain/organizer_report_service.dart';
 import '../../../lib/features/reports/domain/local_reports_service.dart';
 import '../../helpers/database_test_support.dart';
+import '../../helpers/organizer_scale_fixture.dart';
 
 void main() {
   test('يعالج 500 مشاركاً و50 جلسة باستدعاءات قاعدة بيانات محدودة', () async {
     final rawDatabase = await openTestDatabase();
-    const organizerId = 'scale-organizer';
-    const eventId = 'scale-event';
-    const participantCount = 500;
-    const sessionCount = 50;
-    const sessionsPerParticipant = 10;
-    final organizer = User(
-      id: organizerId,
-      name: 'منظم القياس',
-      email: '$organizerId@example.test',
-      role: 'organizer',
-      createdAt: DateTime.utc(2026, 1, 1),
+    final fixture = await OrganizerScaleFixture.seed(rawDatabase);
+    final participantCount = fixture.participantCount;
+    final sessionCount = fixture.sessionCount;
+    final sessionsPerParticipant = fixture.sessionsPerParticipant;
+    final organizer = fixture.organizer;
+    final eventId = fixture.eventId;
+    final seededEvent = await rawDatabase.findById(
+      DatabaseConstants.events,
+      eventId,
     );
-
-    await rawDatabase.transaction((tx) async {
-      await tx.insert(
-        DatabaseConstants.users,
-        userValues(id: organizerId, role: 'organizer'),
-      );
-      final scaleEvent = eventValues(id: eventId, organizerId: organizerId);
-      scaleEvent['capacity'] = participantCount + 50;
-      await tx.insert(DatabaseConstants.events, scaleEvent);
-      for (var sessionIndex = 0; sessionIndex < sessionCount; sessionIndex++) {
-        await tx.insert(DatabaseConstants.sessions, {
-          'id': 'session-$sessionIndex',
-          'event_id': eventId,
-          'room_id': null,
-          'speaker_id': null,
-          'title': 'جلسة $sessionIndex',
-          'description': '',
-          'starts_at':
-              '2026-05-01T${(9 + sessionIndex ~/ 60).toString().padLeft(2, '0')}:00:00.000Z',
-          'ends_at':
-              '2026-05-01T${(10 + sessionIndex ~/ 60).toString().padLeft(2, '0')}:00:00.000Z',
-          'max_attendees': null,
-        });
-      }
-
-      for (
-        var participantIndex = 0;
-        participantIndex < participantCount;
-        participantIndex++
-      ) {
-        final userId = 'scale-user-$participantIndex';
-        final registrationId = 'scale-registration-$participantIndex';
-        final ticketId = 'scale-ticket-$participantIndex';
-        final registeredAt = DateTime.utc(
-          2026,
-          4,
-          1,
-        ).add(Duration(seconds: participantIndex));
-        await tx.insert(DatabaseConstants.users, userValues(id: userId));
-        await tx.insert(DatabaseConstants.registrations, {
-          'id': registrationId,
-          'event_id': eventId,
-          'user_id': userId,
-          'created_at': registeredAt.toIso8601String(),
-        });
-        await tx.insert(DatabaseConstants.tickets, {
-          'id': ticketId,
-          'registration_id': registrationId,
-          'qr_nonce': 'scale-nonce-$participantIndex',
-          'issued_at': '2026-04-01T00:00:00.000Z',
-          'status': 'used',
-        });
-
-        final firstSessionIndex = participantIndex % sessionCount;
-        for (var offset = 0; offset < sessionsPerParticipant; offset++) {
-          final sessionIndex = (firstSessionIndex + offset) % sessionCount;
-          await tx.insert(DatabaseConstants.attendance, {
-            'id': 'scale-attendance-$participantIndex-$offset',
-            'ticket_id': ticketId,
-            'session_id': 'session-$sessionIndex',
-            'checked_in_at': '2026-05-01T10:00:00.000Z',
-          });
-        }
-        await tx.insert(DatabaseConstants.sessionRatings, {
-          'id': 'scale-rating-$participantIndex',
-          'user_id': userId,
-          'session_id': 'session-$firstSessionIndex',
-          'stars': participantIndex % 5 + 1,
-          'rated_at': '2026-05-01T12:00:00.000Z',
-        });
-      }
-    });
+    expect(seededEvent?['registered_count'], participantCount);
 
     final registrationPlan = await rawDatabase.transaction(
       (tx) => tx.rawQuery(
@@ -107,7 +34,7 @@ void main() {
     final ratingPlan = await rawDatabase.transaction(
       (tx) => tx.rawQuery(
         'EXPLAIN QUERY PLAN SELECT id FROM session_ratings WHERE session_id = ?',
-        ['session-0'],
+        ['scale-session-0'],
       ),
     );
     expect(
