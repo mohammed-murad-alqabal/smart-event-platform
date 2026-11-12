@@ -25,53 +25,99 @@ final class LocalReportsService {
     _requireReportsRole(actor);
     final event = await _findScopedEvent(actor, eventId);
     if (event == null) {
-      throw const LocalReportsFailure('لا تملك صلاحية إنشاء تقرير لهذه الفعالية.');
+      throw const LocalReportsFailure(
+        'لا تملك صلاحية إنشاء تقرير لهذه الفعالية.',
+      );
     }
     final sessions = await database.query(
       DatabaseConstants.sessions,
+      columns: const ['id'],
       where: 'event_id = ?',
       whereArgs: [event.id],
     );
     final sessionIds = sessions.map((row) => row['id']! as String).toSet();
     final ratings = await _ratingsForSessions(sessionIds);
-    final attendees = <ReportAttendee>[];
     final registrations = await database.query(
       DatabaseConstants.registrations,
+      columns: const ['id', 'user_id', 'created_at'],
       where: 'event_id = ?',
       whereArgs: [event.id],
-      orderBy: 'created_at ASC',
+      orderBy: 'created_at ASC, id ASC',
     );
+    final tickets = await _queryForIds(
+      DatabaseConstants.tickets,
+      'registration_id',
+      registrations.map((row) => row['id']! as String),
+      columns: const ['id', 'registration_id', 'status'],
+    );
+    final ticketByRegistrationId = {
+      for (final ticket in tickets)
+        ticket['registration_id']! as String: ticket,
+    };
+    final selectedRegistrations = <Map<String, Object?>>[];
     for (final registration in registrations) {
-      final registeredAt = DateTime.parse(registration['created_at']! as String);
+      final registeredAt = DateTime.parse(
+        registration['created_at']! as String,
+      );
       if (filter.from != null && registeredAt.isBefore(filter.from!)) continue;
       if (filter.to != null && !registeredAt.isBefore(filter.to!)) continue;
-      final ticketRows = await database.query(
-        DatabaseConstants.tickets,
-        where: 'registration_id = ?',
-        whereArgs: [registration['id']],
-        limit: 1,
-      );
-      final ticketStatus = ticketRows.isEmpty ? 'missing' : ticketRows.first['status']! as String;
+      final ticket = ticketByRegistrationId[registration['id']! as String];
+      final ticketStatus = ticket == null
+          ? 'missing'
+          : ticket['status']! as String;
       if (filter.status != 'all' && ticketStatus != filter.status) continue;
-      final user = await database.findById(DatabaseConstants.users, registration['user_id']! as String);
+      selectedRegistrations.add(registration);
+    }
+
+    final users = await _queryForIds(
+      DatabaseConstants.users,
+      'id',
+      selectedRegistrations.map((row) => row['user_id']! as String),
+      columns: const ['id', 'name', 'email'],
+    );
+    final usersById = {for (final user in users) user['id']! as String: user};
+    final selectedTickets = selectedRegistrations
+        .map((row) => ticketByRegistrationId[row['id']! as String])
+        .whereType<Map<String, Object?>>();
+    final attendanceRows = sessionIds.isEmpty
+        ? const <Map<String, Object?>>[]
+        : await _queryForIds(
+            DatabaseConstants.attendance,
+            'ticket_id',
+            selectedTickets.map((ticket) => ticket['id']! as String),
+            columns: const ['ticket_id', 'session_id'],
+          );
+    final attendanceByTicketId = <String, int>{};
+    for (final attendance in attendanceRows) {
+      if (!sessionIds.contains(attendance['session_id']! as String)) continue;
+      final ticketId = attendance['ticket_id']! as String;
+      attendanceByTicketId[ticketId] =
+          (attendanceByTicketId[ticketId] ?? 0) + 1;
+    }
+
+    final attendees = <ReportAttendee>[];
+    for (final registration in selectedRegistrations) {
+      final user = usersById[registration['user_id']! as String];
       if (user == null) continue;
-      var attendedSessions = 0;
-      if (ticketRows.isNotEmpty) {
-        final attendance = await database.query(
-          DatabaseConstants.attendance,
-          where: 'ticket_id = ?',
-          whereArgs: [ticketRows.first['id']],
-        );
-        attendedSessions = attendance.where((row) => sessionIds.contains(row['session_id'])).length;
-      }
-      attendees.add(ReportAttendee(
-        name: user['name']! as String,
-        email: user['email']! as String,
-        eventTitle: event.title,
-        registeredAt: registeredAt,
-        ticketStatus: ticketStatus,
-        attendedSessions: attendedSessions,
-      ));
+      final ticket = ticketByRegistrationId[registration['id']! as String];
+      final ticketId = ticket?['id'] as String?;
+      final registeredAt = DateTime.parse(
+        registration['created_at']! as String,
+      );
+      attendees.add(
+        ReportAttendee(
+          name: user['name']! as String,
+          email: user['email']! as String,
+          eventTitle: event.title,
+          registeredAt: registeredAt,
+          ticketStatus: ticket == null
+              ? 'missing'
+              : ticket['status']! as String,
+          attendedSessions: ticketId == null
+              ? 0
+              : attendanceByTicketId[ticketId] ?? 0,
+        ),
+      );
     }
     final ratingValues = ratings.values.toList();
     return LocalEventReport(
@@ -83,8 +129,13 @@ final class LocalReportsService {
       sessionCount: sessions.length,
       registrationCount: attendees.length,
       attendedParticipantCount: attendees.where((item) => item.attended).length,
-      attendanceCheckInCount: attendees.fold(0, (sum, item) => sum + item.attendedSessions),
-      averageRating: ratingValues.isEmpty ? 0 : ratingValues.reduce((a, b) => a + b) / ratingValues.length,
+      attendanceCheckInCount: attendees.fold(
+        0,
+        (sum, item) => sum + item.attendedSessions,
+      ),
+      averageRating: ratingValues.isEmpty
+          ? 0
+          : ratingValues.reduce((a, b) => a + b) / ratingValues.length,
       ratingCount: ratingValues.length,
       attendees: attendees,
     );
@@ -111,40 +162,74 @@ final class LocalReportsService {
         : events.where((event) => event.id == filter.eventId).toList();
     final rows = <ReportEventRow>[];
     for (final event in selected) {
-      final report = await eventReport(actor: actor, eventId: event.id, filter: filter);
-      rows.add(ReportEventRow(
+      final report = await eventReport(
+        actor: actor,
         eventId: event.id,
-        title: event.title,
-        status: event.status,
-        startsAt: event.startsAt,
-        capacity: event.capacity,
-        registrations: report.registrationCount,
-        attendedParticipants: report.attendedParticipantCount,
-        checkIns: report.attendanceCheckInCount,
-      ));
+        filter: filter,
+      );
+      rows.add(
+        ReportEventRow(
+          eventId: event.id,
+          title: event.title,
+          status: event.status,
+          startsAt: event.startsAt,
+          capacity: event.capacity,
+          registrations: report.registrationCount,
+          attendedParticipants: report.attendedParticipantCount,
+          checkIns: report.attendanceCheckInCount,
+        ),
+      );
     }
-    return LocalReportsSummary(events: rows, generatedAt: DateTime.now().toUtc());
+    return LocalReportsSummary(
+      events: rows,
+      generatedAt: DateTime.now().toUtc(),
+    );
   }
 
-  Future<Map<String, double>> _ratingsForSessions(Set<String> sessionIds) async {
+  Future<Map<String, double>> _ratingsForSessions(
+    Set<String> sessionIds,
+  ) async {
     final values = <String, double>{};
-    for (final sessionId in sessionIds) {
-      final rows = await database.query(
-        DatabaseConstants.sessionRatings,
-        where: 'session_id = ?',
-        whereArgs: [sessionId],
-      );
-      for (final row in rows) {
-        values['${sessionId}-${row['id']}'] = (row['stars']! as int).toDouble();
-      }
+    final rows = await _queryForIds(
+      DatabaseConstants.sessionRatings,
+      'session_id',
+      sessionIds,
+      columns: const ['id', 'session_id', 'stars'],
+    );
+    for (final row in rows) {
+      values['${row['session_id']}-${row['id']}'] = (row['stars']! as int)
+          .toDouble();
     }
     return values;
+  }
+
+  Future<List<Map<String, Object?>>> _queryForIds(
+    String table,
+    String column,
+    Iterable<String> ids, {
+    List<String>? columns,
+  }) async {
+    final orderedIds = ids.toSet().toList(growable: false);
+    final rows = <Map<String, Object?>>[];
+    for (var offset = 0; offset < orderedIds.length; offset += 900) {
+      final batch = orderedIds.skip(offset).take(900).toList(growable: false);
+      rows.addAll(
+        await database.query(
+          table,
+          columns: columns,
+          where: '$column IN (${List.filled(batch.length, '?').join(', ')})',
+          whereArgs: batch,
+        ),
+      );
+    }
+    return rows;
   }
 
   Future<Event?> _findScopedEvent(User actor, String eventId) async {
     final row = await database.findById(DatabaseConstants.events, eventId);
     if (row == null) return null;
-    if (actor.role == 'organizer' && row['organizer_id'] != actor.id) return null;
+    if (actor.role == 'organizer' && row['organizer_id'] != actor.id)
+      return null;
     return EventModel.fromMap(row);
   }
 

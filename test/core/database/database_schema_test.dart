@@ -178,6 +178,25 @@ void main() {
             created_at TEXT NOT NULL
           )
         ''');
+          await db.execute('''
+          CREATE TABLE registrations (
+            id TEXT PRIMARY KEY,
+            event_id TEXT NOT NULL,
+            user_id TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            UNIQUE (event_id, user_id)
+          )
+        ''');
+          await db.execute('''
+          CREATE TABLE session_ratings (
+            id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL,
+            session_id TEXT NOT NULL,
+            stars INTEGER NOT NULL,
+            rated_at TEXT NOT NULL,
+            UNIQUE (user_id, session_id)
+          )
+        ''');
           await db.insert('events', {
             'id': 'legacy-event',
             'organizer_id': 'legacy-user',

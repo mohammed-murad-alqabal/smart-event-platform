@@ -214,6 +214,9 @@ abstract final class DatabaseMigrations {
         case 7:
           await DatabaseSchema.createSessionAttachments(db);
           break;
+        case 8:
+          await DatabaseSchema.createScaleIndexes(db);
+          break;
       }
     }
   }
