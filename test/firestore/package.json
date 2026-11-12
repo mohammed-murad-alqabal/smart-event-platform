@@ -5,6 +5,7 @@
   "scripts": {
     "test": "npm run test:rules",
     "test:rules": "firebase emulators:exec --config ../../firebase.json --project demo-smart-event-platform --only firestore \"node --test rules.test.mjs\"",
+    "test:storage-rules": "firebase emulators:exec --config ../../firebase.json --project demo-smart-event-platform --only firestore,storage \"node --test storage.rules.test.mjs\"",
     "test:functions": "firebase emulators:exec --config ../../firebase.json --project demo-smart-event-platform --only auth,firestore,functions \"node --test functions.test.mjs\""
   },
   "devDependencies": {
