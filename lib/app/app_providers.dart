@@ -1033,18 +1033,24 @@ class SyncController extends AsyncNotifier<SyncSnapshot> {
     return data.syncManager.snapshot(ownerUid: user?.id);
   }
 
-  Future<void> synchronize() async {
+  Future<void> synchronize({bool initiatedByUser = true}) async {
     state = const AsyncLoading();
     state = await AsyncValue.guard(() async {
       final user = await requireCurrentUser(ref);
       if (user.id.startsWith('guest-')) {
         throw StateError('المزامنة السحابية تتطلب حساب Firebase مسجلاً.');
       }
-      final enabled = await ref
-          .read(cloudSyncPreferencesProvider)
-          .readEnabled(user.id);
+      final preferences = ref.read(cloudSyncPreferencesProvider);
+      final enabled = await preferences.readEnabled(user.id);
       if (!enabled) {
         throw StateError('فعّل موافقة المزامنة السحابية من الإعدادات أولاً.');
+      }
+      if (initiatedByUser) {
+        await preferences.markManualSyncStarted(user.id);
+      } else if (!await preferences.readAutomaticRecoveryEnabled(user.id)) {
+        throw StateError(
+          'ابدأ المزامنة يدوياً مرة واحدة لتفعيل الاسترداد التلقائي.',
+        );
       }
       final data = await ref.read(localAppDataProvider.future);
       final snapshot = await data.syncManager.synchronize(ownerUid: user.id);

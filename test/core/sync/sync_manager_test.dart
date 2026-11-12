@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../lib/core/database/database_constants.dart';
@@ -16,6 +18,19 @@ final class _FakeRemote implements RemoteSyncAdapter {
   Future<void> push(SyncOperation operation) async {
     if (fail) throw StateError('network unavailable');
     pushed.add(operation);
+  }
+}
+
+final class _BlockingRemote implements RemoteSyncAdapter {
+  final pushStarted = Completer<void>();
+  final allowPushToFinish = Completer<void>();
+  int pushCount = 0;
+
+  @override
+  Future<void> push(SyncOperation operation) async {
+    pushCount++;
+    if (!pushStarted.isCompleted) pushStarted.complete();
+    await allowPushToFinish.future;
   }
 }
 
@@ -179,5 +194,30 @@ void main() {
       isTrue,
     );
     expect(remote.calls.last, 'push:contact-a');
+  });
+
+  test('يجمع طلبات المزامنة المتزامنة للحساب نفسه في عملية واحدة', () async {
+    final database = await openTestDatabase();
+    final queue = SyncQueueRepository(database);
+    await queue.enqueue(
+      ownerUid: 'firebase-a',
+      entityType: 'event',
+      entityId: 'event-a',
+      operation: SyncOperationType.create,
+      payload: {'id': 'event-a', 'organizer_id': 'firebase-a'},
+    );
+    final remote = _BlockingRemote();
+    final manager = SyncManager(queue, remote: remote);
+
+    final first = manager.synchronize(ownerUid: 'firebase-a');
+    await remote.pushStarted.future;
+    final second = manager.synchronize(ownerUid: 'firebase-a');
+
+    expect(identical(first, second), isTrue);
+    remote.allowPushToFinish.complete();
+    final results = await Future.wait([first, second]);
+
+    expect(remote.pushCount, 1);
+    expect(results.every((result) => result.pendingCount == 0), isTrue);
   });
 }
