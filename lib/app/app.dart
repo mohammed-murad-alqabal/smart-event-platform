@@ -15,6 +15,8 @@ import '../features/auth/domain/entities/user.dart';
 import '../features/auth/presentation/pages/login_page.dart';
 import '../features/contacts/presentation/pages/business_card_ocr_page.dart'
     as contacts_pages;
+import '../features/contacts/presentation/pages/contact_card_qr_pages.dart'
+    as contact_card_pages;
 import '../features/design/presentation/pages/live_design_pages.dart';
 import '../features/events/domain/entities/event.dart';
 import '../features/events/presentation/pages/event_details_page.dart';
@@ -145,6 +147,15 @@ class SmartEventApp extends ConsumerWidget {
           });
         case AppRoutes.contacts:
           return _guarded(const ContactsPage(), const {AppRole.participant});
+        case AppRoutes.myContactCard:
+          return _guarded(const contact_card_pages.MyContactCardPage(), const {
+            AppRole.participant,
+          });
+        case AppRoutes.scanContactCard:
+          return _guarded(
+            const contact_card_pages.ContactCardScannerPage(),
+            const {AppRole.participant},
+          );
         case AppRoutes.createEvent:
           return _guarded(
             OrganizerEventEditorPage(

@@ -9,6 +9,8 @@ import '../../../../app/app_providers.dart';
 import '../../../../app/app_theme.dart';
 import '../../../../app/router/app_routes.dart';
 import '../../../events/data/repositories/public_event_gateway.dart';
+import '../../../events/domain/entities/event.dart';
+import '../../../tickets/data/services/ticket_pdf_service.dart';
 import '../../../../shared/widgets/design_system.dart';
 import '../../../../shared/widgets/state_views.dart';
 import '../../../../shared/widgets/ui_components.dart';
@@ -34,6 +36,7 @@ class _OrganizerAttendeesPageState
   final searchController = TextEditingController();
   String? selectedEventId;
   String filter = 'all';
+  bool _exportingBadges = false;
 
   @override
   void initState() {
@@ -219,6 +222,11 @@ class _OrganizerAttendeesPageState
                         ),
                         data: (attendees) {
                           final filtered = _filtered(attendees);
+                          final selectedEvent = validSelection == null
+                              ? null
+                              : events.firstWhere(
+                                  (event) => event.id == validSelection,
+                                );
                           return Column(
                             children: [
                               _AttendeeSummary(attendees: filtered),
@@ -229,15 +237,61 @@ class _OrganizerAttendeesPageState
                                   16,
                                   4,
                                 ),
-                                child: Align(
-                                  alignment: AlignmentDirectional.centerStart,
-                                  child: OutlinedButton.icon(
-                                    onPressed: filtered.isEmpty
-                                        ? null
-                                        : () => _exportCsv(filtered),
-                                    icon: const Icon(Icons.download_outlined),
-                                    label: const Text('تصدير CSV المحلي'),
-                                  ),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 8,
+                                      children: [
+                                        if (selectedEvent != null)
+                                          OutlinedButton.icon(
+                                            onPressed: _exportingBadges
+                                                ? null
+                                                : () => _exportBadges(
+                                                    selectedEvent,
+                                                  ),
+                                            icon: _exportingBadges
+                                                ? const SizedBox.square(
+                                                    dimension: 18,
+                                                    child:
+                                                        CircularProgressIndicator(
+                                                          strokeWidth: 2,
+                                                        ),
+                                                  )
+                                                : const Icon(
+                                                    Icons.qr_code_2_outlined,
+                                                  ),
+                                            label: Text(
+                                              _exportingBadges
+                                                  ? 'جارٍ إنشاء PDF…'
+                                                  : 'PDF بطاقات التذاكر',
+                                            ),
+                                          ),
+                                        OutlinedButton.icon(
+                                          onPressed: filtered.isEmpty
+                                              ? null
+                                              : () => _exportCsv(filtered),
+                                          icon: const Icon(
+                                            Icons.download_outlined,
+                                          ),
+                                          label: const Text('تصدير CSV المحلي'),
+                                        ),
+                                      ],
+                                    ),
+                                    if (selectedEvent != null)
+                                      const Padding(
+                                        padding: EdgeInsets.only(top: 6),
+                                        child: Text(
+                                          'يشمل التذاكر الصادرة الموجودة محلياً لهذا الحساب فقط؛ لا تتاح قائمة المشاركين السحابية هنا.',
+                                          style: TextStyle(
+                                            color: AppColors.muted,
+                                            fontSize: 11,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
                                 ),
                               ),
                               Expanded(
@@ -313,6 +367,71 @@ class _OrganizerAttendeesPageState
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('تعذر تصدير المشاركين: ${_message(error)}')),
       );
+    }
+  }
+
+  Future<void> _exportBadges(Event event) async {
+    if (_exportingBadges) return;
+    setState(() => _exportingBadges = true);
+    try {
+      final actor = await ref.read(currentUserProvider.future);
+      if (actor == null) throw StateError('يجب تسجيل الدخول أولاً.');
+      final data = await ref.read(localAppDataProvider.future);
+      final records = await data.organizerManagement.listIssuedBadgeRecords(
+        actor: actor,
+        eventId: event.id,
+      );
+      if (!mounted) return;
+      if (records.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('لا توجد تذاكر صادرة محفوظة محلياً لهذه الفعالية.'),
+          ),
+        );
+        return;
+      }
+
+      final service = ref.read(ticketPdfServiceProvider);
+      final file = await service.exportBatch(
+        event: event,
+        badges: records
+            .map(
+              (record) => TicketBadgePdfEntry(
+                participantName: record.participantName,
+                ticketId: record.ticketId,
+                qrNonce: record.qrNonce,
+              ),
+            )
+            .toList(growable: false),
+      );
+      if (!mounted) return;
+      try {
+        await service.open(file);
+      } on Object catch (error) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'تم حفظ ${records.length} بطاقة PDF، لكن تعذر فتحها: ${file.path} — ${_message(error)}',
+            ),
+          ),
+        );
+        return;
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('تم إنشاء وفتح PDF يضم ${records.length} بطاقة.'),
+          ),
+        );
+      }
+    } on Object catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('تعذر إنشاء PDF للبطاقات: ${_message(error)}')),
+      );
+    } finally {
+      if (mounted) setState(() => _exportingBadges = false);
     }
   }
 

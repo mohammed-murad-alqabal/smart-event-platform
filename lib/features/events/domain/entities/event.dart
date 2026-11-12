@@ -16,6 +16,13 @@ class Event {
     required this.location,
     this.latitude,
     this.longitude,
+    this.organizingEntity = '',
+    this.purpose = '',
+    this.objectives = const [],
+    this.targetAudience = '',
+    this.tracks = const [],
+    this.country = '',
+    this.city = '',
     required this.capacity,
     this.eventType = defaultEventType,
     this.roomCount = defaultRoomCount,
@@ -34,9 +41,18 @@ class Event {
   final DateTime startsAt;
   final DateTime endsAt;
   final DateTime? registrationClosesAt;
+
+  /// العنوان التفصيلي للمكان، مع بقاء الاسم السابق متوافقاً مع السجلات القديمة.
   final String location;
   final double? latitude;
   final double? longitude;
+  final String organizingEntity;
+  final String purpose;
+  final List<String> objectives;
+  final String targetAudience;
+  final List<String> tracks;
+  final String country;
+  final String city;
   final int capacity;
   final String eventType;
   final int roomCount;
@@ -49,6 +65,12 @@ class Event {
 
   bool get isPublicCatalogEvent => organizerId == publicCatalogOrganizerId;
 
+  String get displayLocation => [location, city, country]
+      .map((part) => part.trim())
+      .where((part) => part.isNotEmpty)
+      .toSet()
+      .join('، ');
+
   Event copyWith({
     String? organizerId,
     String? title,
@@ -59,6 +81,14 @@ class Event {
     String? location,
     double? latitude,
     double? longitude,
+    bool clearCoordinates = false,
+    String? organizingEntity,
+    String? purpose,
+    List<String>? objectives,
+    String? targetAudience,
+    List<String>? tracks,
+    String? country,
+    String? city,
     int? capacity,
     String? eventType,
     int? roomCount,
@@ -76,8 +106,15 @@ class Event {
     endsAt: endsAt ?? this.endsAt,
     registrationClosesAt: registrationClosesAt ?? this.registrationClosesAt,
     location: location ?? this.location,
-    latitude: latitude ?? this.latitude,
-    longitude: longitude ?? this.longitude,
+    latitude: clearCoordinates ? null : latitude ?? this.latitude,
+    longitude: clearCoordinates ? null : longitude ?? this.longitude,
+    organizingEntity: organizingEntity ?? this.organizingEntity,
+    purpose: purpose ?? this.purpose,
+    objectives: objectives ?? this.objectives,
+    targetAudience: targetAudience ?? this.targetAudience,
+    tracks: tracks ?? this.tracks,
+    country: country ?? this.country,
+    city: city ?? this.city,
     capacity: capacity ?? this.capacity,
     eventType: eventType ?? this.eventType,
     roomCount: roomCount ?? this.roomCount,

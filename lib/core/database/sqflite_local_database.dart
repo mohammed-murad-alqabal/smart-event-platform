@@ -188,6 +188,32 @@ abstract final class DatabaseMigrations {
             'ALTER TABLE ${DatabaseConstants.events} ADD COLUMN is_published INTEGER NOT NULL DEFAULT 0 CHECK (is_published IN (0, 1))',
           );
           break;
+        case 6:
+          await db.execute(
+            "ALTER TABLE ${DatabaseConstants.events} ADD COLUMN organizing_entity TEXT NOT NULL DEFAULT ''",
+          );
+          await db.execute(
+            "ALTER TABLE ${DatabaseConstants.events} ADD COLUMN purpose TEXT NOT NULL DEFAULT ''",
+          );
+          await db.execute(
+            "ALTER TABLE ${DatabaseConstants.events} ADD COLUMN objectives_json TEXT NOT NULL DEFAULT '[]'",
+          );
+          await db.execute(
+            "ALTER TABLE ${DatabaseConstants.events} ADD COLUMN target_audience TEXT NOT NULL DEFAULT ''",
+          );
+          await db.execute(
+            "ALTER TABLE ${DatabaseConstants.events} ADD COLUMN tracks_json TEXT NOT NULL DEFAULT '[]'",
+          );
+          await db.execute(
+            "ALTER TABLE ${DatabaseConstants.events} ADD COLUMN country TEXT NOT NULL DEFAULT ''",
+          );
+          await db.execute(
+            "ALTER TABLE ${DatabaseConstants.events} ADD COLUMN city TEXT NOT NULL DEFAULT ''",
+          );
+          break;
+        case 7:
+          await DatabaseSchema.createSessionAttachments(db);
+          break;
       }
     }
   }

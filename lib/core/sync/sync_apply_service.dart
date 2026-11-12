@@ -67,6 +67,13 @@ final class SyncApplyService {
       'location',
       'latitude',
       'longitude',
+      'organizing_entity',
+      'purpose',
+      'objectives_json',
+      'target_audience',
+      'tracks_json',
+      'country',
+      'city',
       'capacity',
       'event_type',
       'room_count',
@@ -120,6 +127,13 @@ final class SyncApplyService {
     'location',
     'latitude',
     'longitude',
+    'organizing_entity',
+    'purpose',
+    'objectives_json',
+    'target_audience',
+    'tracks_json',
+    'country',
+    'city',
     'capacity',
     'event_type',
     'room_count',
@@ -376,6 +390,15 @@ final class SyncApplyService {
       if (columns.contains(entry.key)) values[entry.key] = entry.value;
     }
     values['id'] = record.entityId;
+    if (entityType == 'event' && !_validEventMetadata(values)) {
+      await _quarantine(
+        db,
+        record,
+        reason: 'invalid-event-metadata',
+        detail: 'event metadata or GPS coordinates are invalid',
+      );
+      return const _ApplyOutcome(quarantined: true);
+    }
     if (!await _parentsExist(db, entityType, values)) {
       await _quarantine(
         db,
@@ -829,6 +852,55 @@ final class SyncApplyService {
     return true;
   }
 
+  static bool _validEventMetadata(Map<String, Object?> values) {
+    for (final entry in const <String, int>{
+      'organizing_entity': 200,
+      'purpose': 2000,
+      'target_audience': 300,
+      'country': 100,
+      'city': 100,
+    }.entries) {
+      final value = values[entry.key];
+      if (value != null &&
+          (value is! String || value.trim().length > entry.value)) {
+        return false;
+      }
+    }
+    if (!_validJsonTextList(values['objectives_json'], 10, 500) ||
+        !_validJsonTextList(values['tracks_json'], 20, 120)) {
+      return false;
+    }
+
+    final latitude = values['latitude'];
+    final longitude = values['longitude'];
+    if ((latitude == null) != (longitude == null)) return false;
+    if (latitude == null) return true;
+    return latitude is num &&
+        longitude is num &&
+        latitude >= -90 &&
+        latitude <= 90 &&
+        longitude >= -180 &&
+        longitude <= 180;
+  }
+
+  static bool _validJsonTextList(Object? raw, int maxItems, int maxLength) {
+    if (raw == null) return true;
+    if (raw is! String) return false;
+    try {
+      final decoded = jsonDecode(raw);
+      return decoded is List &&
+          decoded.length <= maxItems &&
+          decoded.every(
+            (item) =>
+                item is String &&
+                item.trim().isNotEmpty &&
+                item.trim().length <= maxLength,
+          );
+    } on FormatException {
+      return false;
+    }
+  }
+
   static String? _redactedId(Object? value) {
     if (value is! String || value.length < 3 || value.length > 256) return null;
     if (value.contains('@') ||
@@ -872,6 +944,13 @@ final class SyncApplyService {
       'location': snapshot['location'] ?? '',
       'latitude': snapshot['latitude'],
       'longitude': snapshot['longitude'],
+      'organizing_entity': snapshot['organizing_entity'] ?? '',
+      'purpose': snapshot['purpose'] ?? '',
+      'objectives_json': snapshot['objectives_json'] ?? '[]',
+      'target_audience': snapshot['target_audience'] ?? '',
+      'tracks_json': snapshot['tracks_json'] ?? '[]',
+      'country': snapshot['country'] ?? '',
+      'city': snapshot['city'] ?? '',
       'capacity': snapshot['capacity'] ?? 1,
       'event_type': snapshot['event_type'] ?? 'conference',
       'room_count': snapshot['room_count'] ?? 1,
@@ -884,7 +963,8 @@ final class SyncApplyService {
       'created_at':
           snapshot['created_at'] ?? source.createdAt.toUtc().toIso8601String(),
     };
-    if (values['starts_at'] is! String ||
+    if (!_validEventMetadata(values) ||
+        values['starts_at'] is! String ||
         values['ends_at'] is! String ||
         values['capacity'] is! num ||
         (values['capacity']! as num).toInt() < 1) {

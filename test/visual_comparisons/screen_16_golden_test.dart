@@ -91,6 +91,7 @@ void main() {
     expect(find.byType(OrganizerAttendeesPage), findsOneWidget);
     expect(find.text('ليان أحمد'), findsOneWidget);
     expect(find.text('عمر خالد'), findsOneWidget);
+    expect(find.text('PDF بطاقات التذاكر'), findsOneWidget);
 
     await expectLater(
       find.byType(OrganizerAttendeesPage),

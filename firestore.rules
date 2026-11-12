@@ -34,16 +34,54 @@ service cloud.firestore {
         && get(eventControlPath(eventId)).data.ownerUid == request.auth.uid;
     }
 
+    function validTextItem(values, index, maxLength) {
+      return values.size() <= index
+        || (values[index] is string
+          && values[index].size() > 0
+          && values[index].size() <= maxLength);
+    }
+
+    function validTextList(values, maxItems, maxLength) {
+      return values is list
+        && values.size() <= maxItems
+        && validTextItem(values, 0, maxLength)
+        && validTextItem(values, 1, maxLength)
+        && validTextItem(values, 2, maxLength)
+        && validTextItem(values, 3, maxLength)
+        && validTextItem(values, 4, maxLength)
+        && validTextItem(values, 5, maxLength)
+        && validTextItem(values, 6, maxLength)
+        && validTextItem(values, 7, maxLength)
+        && validTextItem(values, 8, maxLength)
+        && validTextItem(values, 9, maxLength)
+        && validTextItem(values, 10, maxLength)
+        && validTextItem(values, 11, maxLength)
+        && validTextItem(values, 12, maxLength)
+        && validTextItem(values, 13, maxLength)
+        && validTextItem(values, 14, maxLength)
+        && validTextItem(values, 15, maxLength)
+        && validTextItem(values, 16, maxLength)
+        && validTextItem(values, 17, maxLength)
+        && validTextItem(values, 18, maxLength)
+        && validTextItem(values, 19, maxLength);
+    }
+
     function validPublicEvent(eventId, data) {
       return data.keys().hasAll([
           'id', 'title', 'description', 'startsAt', 'endsAt',
-          'registrationClosesAt', 'location', 'capacity', 'eventType',
+          'registrationClosesAt', 'location', 'latitude', 'longitude',
+          'organizingEntity', 'purpose',
+          'objectives', 'targetAudience', 'tracks', 'country', 'city',
+          'capacity', 'eventType',
           'roomCount', 'qrEnabled', 'publicRegistrationEnabled', 'status',
           'isPublished', 'registeredCount', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
           'id', 'title', 'description', 'startsAt', 'endsAt',
-          'registrationClosesAt', 'location', 'capacity', 'eventType',
+          'registrationClosesAt', 'location', 'latitude', 'longitude',
+          'organizingEntity', 'purpose',
+          'objectives', 'targetAudience', 'tracks', 'country', 'city',
+          'capacity', 'eventType',
           'roomCount', 'qrEnabled', 'publicRegistrationEnabled', 'status',
           'isPublished', 'registeredCount', 'createdAt', 'updatedAt'
         ])
@@ -55,6 +93,22 @@ service cloud.firestore {
         && data.description.size() <= 5000
         && data.location is string
         && data.location.size() <= 500
+        && ((data.latitude == null && data.longitude == null)
+          || (data.latitude is number && data.longitude is number
+            && data.latitude >= -90 && data.latitude <= 90
+            && data.longitude >= -180 && data.longitude <= 180))
+        && data.organizingEntity is string
+        && data.organizingEntity.size() <= 200
+        && data.purpose is string
+        && data.purpose.size() <= 2000
+        && validTextList(data.objectives, 10, 500)
+        && data.targetAudience is string
+        && data.targetAudience.size() <= 300
+        && validTextList(data.tracks, 20, 120)
+        && data.country is string
+        && data.country.size() <= 100
+        && data.city is string
+        && data.city.size() <= 100
         && data.startsAt is timestamp
         && data.endsAt is timestamp
         && data.endsAt > data.startsAt
@@ -296,7 +350,10 @@ service cloud.firestore {
           && request.resource.data.updatedAt == request.time
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'title', 'description', 'startsAt', 'endsAt',
-            'registrationClosesAt', 'location', 'capacity', 'eventType',
+            'registrationClosesAt', 'location', 'latitude', 'longitude',
+            'organizingEntity', 'purpose',
+            'objectives', 'targetAudience', 'tracks', 'country', 'city',
+            'capacity', 'eventType',
             'roomCount', 'qrEnabled', 'publicRegistrationEnabled', 'status',
             'isPublished', 'updatedAt'
           ]);

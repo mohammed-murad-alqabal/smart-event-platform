@@ -10,6 +10,7 @@ import '../../../../shared/widgets/state_views.dart';
 import '../../../events/domain/entities/event.dart';
 import '../../../ratings/presentation/pages/rate_session_dialog.dart';
 import '../../domain/entities/session.dart';
+import '../widgets/session_attachments_section.dart';
 
 class SessionDetailsPage extends ConsumerWidget {
   const SessionDetailsPage({super.key, required this.session});
@@ -35,6 +36,7 @@ class SessionDetailsPage extends ConsumerWidget {
                     onRetryEvent: () =>
                         ref.invalidate(eventProvider(session.eventId)),
                   ),
+                  SessionAttachmentsSection(sessionId: session.id),
                   const SizedBox(height: 14),
                   _RatingCard(
                     state: ratingState,

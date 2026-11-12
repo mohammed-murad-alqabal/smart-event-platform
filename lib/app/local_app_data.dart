@@ -62,32 +62,41 @@ final class SessionRatingStatus {
 }
 
 final class LocalAppData {
-  LocalAppData._(this.database, {RemoteSyncAdapter? remoteAdapter})
-    : auth = AuthRepositoryImpl(database),
-      events = EventRepositoryImpl(database),
-      registrations = RegistrationRepositoryImpl(database),
-      tickets = TicketRepositoryImpl(database),
-      ticketPdf = TicketPdfService(),
-      sessions = SessionRepositoryImpl(database),
-      savedSessions = SavedSessionRepositoryImpl(database),
-      contacts = BusinessContactRepositoryImpl(database),
-      attendance = AttendanceRepositoryImpl(database),
-      ratings = SessionRatingRepositoryImpl(database),
-      syncQueue = SyncQueueRepository(database),
-      syncManager = SyncManager(
-        SyncQueueRepository(database),
-        remote: remoteAdapter ?? const DisabledRemoteSyncAdapter(),
-        restoreService: SyncApplyService(database),
-      ),
-      adminManagement = AdminManagementService(database),
-      organizerManagement = OrganizerManagementService(database),
-      localReports = LocalReportsService(database),
-      reportExport = ReportExportService(),
-      organizerReports = OrganizerReportService(
-        OrganizerManagementService(database),
-      );
+  LocalAppData._(
+    this.database, {
+    required String scopeUid,
+    RemoteSyncAdapter? remoteAdapter,
+  }) : auth = AuthRepositoryImpl(database),
+       events = EventRepositoryImpl(database),
+       registrations = RegistrationRepositoryImpl(database),
+       tickets = TicketRepositoryImpl(database),
+       ticketPdf = TicketPdfService(),
+       sessions = SessionRepositoryImpl(database),
+       savedSessions = SavedSessionRepositoryImpl(database),
+       contacts = BusinessContactRepositoryImpl(
+         database,
+         localOwnerId: scopeUid,
+       ),
+       attendance = AttendanceRepositoryImpl(database),
+       ratings = SessionRatingRepositoryImpl(database),
+       syncQueue = SyncQueueRepository(database),
+       syncManager = SyncManager(
+         SyncQueueRepository(database),
+         remote: remoteAdapter ?? const DisabledRemoteSyncAdapter(),
+         restoreService: SyncApplyService(database),
+       ),
+       adminManagement = AdminManagementService(database),
+       organizerManagement = OrganizerManagementService(database),
+       localReports = LocalReportsService(database),
+       reportExport = ReportExportService(),
+       organizerReports = OrganizerReportService(
+         OrganizerManagementService(database),
+       );
 
-  LocalAppData.testing(LocalDatabase database) : this._(database);
+  LocalAppData.testing(
+    LocalDatabase database, {
+    String scopeUid = 'local-test-owner',
+  }) : this._(database, scopeUid: scopeUid);
 
   final LocalDatabase database;
   final AuthRepositoryImpl auth;
@@ -128,6 +137,7 @@ final class LocalAppData {
       SqfliteLocalDatabase(
         databaseName: SqfliteLocalDatabase.databaseNameForScope(scopeUid),
       ),
+      scopeUid: scopeUid ?? '',
       remoteAdapter: remoteAdapter,
     );
     await data.database.open();
@@ -789,30 +799,48 @@ final class LocalAppData {
       orderBy: 'starts_at ASC',
     )).map(SessionModel.fromMap).toList();
     final savedRows = await savedSessions.listForUser(userId);
-    final ratedRows = await database.query(
-      DatabaseConstants.sessionRatings,
-      where: 'user_id = ?',
-      whereArgs: [userId],
+    // Ratings are read only from this already-open, user-scoped SQLite file.
+    // The recommender does not make a remote request or enqueue these profiles.
+    final participantRows = await database.query(
+      DatabaseConstants.users,
+      columns: ['id'],
+      where: 'role = ?',
+      whereArgs: ['participant'],
     );
-    final allRatings = await database.query(DatabaseConstants.sessionRatings);
-    final sums = <String, double>{};
-    final counts = <String, int>{};
-    for (final row in allRatings) {
-      final id = row['session_id']! as String;
-      sums[id] = (sums[id] ?? 0) + (row['stars']! as int);
-      counts[id] = (counts[id] ?? 0) + 1;
+    final participantIds =
+        participantRows.map((row) => row['id']! as String).toSet()..add(userId);
+    final ratingsByUser = <String, Map<String, double>>{};
+    for (final row in await database.query(DatabaseConstants.sessionRatings)) {
+      final ratingUserId = row['user_id']! as String;
+      if (!participantIds.contains(ratingUserId)) continue;
+      ratingsByUser.putIfAbsent(ratingUserId, () => {})[row['session_id']!
+          as String] = (row['stars']! as num)
+          .toDouble();
     }
-    final averages = <String, double>{
-      for (final entry in sums.entries)
-        entry.key: entry.value / counts[entry.key]!,
-    };
+    final localEvents = await events.list();
+    final eventsById = {for (final event in localEvents) event.id: event};
+    final topicsBySession = <String, Set<String>>{};
+    for (final session in sessions) {
+      final event = eventsById[session.eventId];
+      topicsBySession[session.id] = {
+        session.title,
+        session.description,
+        if (event != null) ...[
+          event.title,
+          event.description,
+          event.purpose,
+          event.targetAudience,
+          ...event.objectives,
+          ...event.tracks,
+        ],
+      }.where((topic) => topic.trim().isNotEmpty).toSet();
+    }
     return RecommendationEngine.rank(
       sessions: sessions,
-      ratedSessionIds: ratedRows
-          .map((row) => row['session_id']! as String)
-          .toSet(),
+      userId: userId,
+      ratingsByUser: ratingsByUser,
       savedSessionIds: savedRows.map((saved) => saved.sessionId).toSet(),
-      averageRatings: averages,
+      topicsBySession: topicsBySession,
       now: DateTime.now().toUtc(),
     );
   }
@@ -912,6 +940,13 @@ final class LocalAppData {
     'location': row['location'],
     'latitude': row['latitude'],
     'longitude': row['longitude'],
+    'organizing_entity': row['organizing_entity'] ?? '',
+    'purpose': row['purpose'] ?? '',
+    'objectives_json': row['objectives_json'] ?? '[]',
+    'target_audience': row['target_audience'] ?? '',
+    'tracks_json': row['tracks_json'] ?? '[]',
+    'country': row['country'] ?? '',
+    'city': row['city'] ?? '',
     'capacity': row['capacity'],
     'event_type': row['event_type'],
     'room_count': row['room_count'],

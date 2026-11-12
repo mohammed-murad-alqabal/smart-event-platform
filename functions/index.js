@@ -15,7 +15,8 @@ const REGISTRATION_IDEMPOTENCY = 'registration_idempotency';
 const EVENT_TYPES = new Set(['conference', 'workshop', 'exhibition', 'meetup', 'training']);
 const EVENT_FIELDS = new Set([
   'id', 'title', 'description', 'startsAt', 'endsAt', 'registrationClosesAt',
-  'location', 'capacity', 'eventType', 'roomCount', 'qrEnabled',
+  'location', 'latitude', 'longitude', 'organizingEntity', 'purpose', 'objectives', 'targetAudience',
+  'tracks', 'country', 'city', 'capacity', 'eventType', 'roomCount', 'qrEnabled',
   'publicRegistrationEnabled', 'status', 'createdAt',
 ]);
 
@@ -42,6 +43,18 @@ function requireString(value, field, { maxLength = 256, allowEmpty = false } = {
     throw new HttpsError('invalid-argument', `${field} has an invalid length.`);
   }
   return normalized;
+}
+
+function requireStringList(value, field, { maxItems, maxItemLength }) {
+  if (!Array.isArray(value) || value.length > maxItems) {
+    throw new HttpsError('invalid-argument', `${field} must be a list of at most ${maxItems} strings.`);
+  }
+  const normalized = value.map((item, index) => requireString(
+    item,
+    `${field}[${index}]`,
+    { maxLength: maxItemLength },
+  ));
+  return [...new Set(normalized)];
 }
 
 function parseTimestamp(value, field, { nullable = false } = {}) {
@@ -143,6 +156,43 @@ exports.publishPublicEvent = onCall(async (request) => {
     maxLength: 500,
     allowEmpty: true,
   });
+  const latitude = eventInput.latitude ?? null;
+  const longitude = eventInput.longitude ?? null;
+  if ((latitude === null) !== (longitude === null) ||
+      (latitude !== null && (!Number.isFinite(latitude) || latitude < -90 || latitude > 90)) ||
+      (longitude !== null && (!Number.isFinite(longitude) || longitude < -180 || longitude > 180))) {
+    throw new HttpsError('invalid-argument', 'event GPS coordinates must be a valid pair.');
+  }
+  const organizingEntity = requireString(
+    eventInput.organizingEntity ?? '',
+    'event.organizingEntity',
+    { maxLength: 200, allowEmpty: true },
+  );
+  const purpose = requireString(eventInput.purpose ?? '', 'event.purpose', {
+    maxLength: 2000,
+    allowEmpty: true,
+  });
+  const objectives = requireStringList(eventInput.objectives ?? [], 'event.objectives', {
+    maxItems: 10,
+    maxItemLength: 500,
+  });
+  const targetAudience = requireString(
+    eventInput.targetAudience ?? '',
+    'event.targetAudience',
+    { maxLength: 300, allowEmpty: true },
+  );
+  const tracks = requireStringList(eventInput.tracks ?? [], 'event.tracks', {
+    maxItems: 20,
+    maxItemLength: 120,
+  });
+  const country = requireString(eventInput.country ?? '', 'event.country', {
+    maxLength: 100,
+    allowEmpty: true,
+  });
+  const city = requireString(eventInput.city ?? '', 'event.city', {
+    maxLength: 100,
+    allowEmpty: true,
+  });
   const startsAt = parseTimestamp(eventInput.startsAt, 'event.startsAt');
   const endsAt = parseTimestamp(eventInput.endsAt, 'event.endsAt');
   const registrationClosesAt = parseTimestamp(
@@ -189,6 +239,15 @@ exports.publishPublicEvent = onCall(async (request) => {
     endsAt,
     registrationClosesAt,
     location,
+    latitude,
+    longitude,
+    organizingEntity,
+    purpose,
+    objectives,
+    targetAudience,
+    tracks,
+    country,
+    city,
     capacity: eventInput.capacity,
     eventType,
     roomCount: eventInput.roomCount,

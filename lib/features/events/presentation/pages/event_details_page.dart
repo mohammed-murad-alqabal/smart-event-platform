@@ -188,6 +188,14 @@ class _EventDetailsBody extends StatelessWidget {
                       ?.copyWith(height: 1.7, color: AppColors.muted),
                 ),
               ),
+              if (event.organizingEntity.trim().isNotEmpty ||
+                  event.purpose.trim().isNotEmpty ||
+                  event.targetAudience.trim().isNotEmpty ||
+                  event.objectives.isNotEmpty ||
+                  event.tracks.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                _EventMetadataCard(event: event),
+              ],
               const SizedBox(height: 18),
               _TagRow(event: event),
               if (event.isPublicCatalogEvent && !catalogBackendEnabled) ...[
@@ -257,7 +265,7 @@ class _EventSummaryCard extends StatelessWidget {
           _InfoRow(
             icon: Icons.location_on_outlined,
             title: 'الموقع',
-            value: event.location,
+            value: event.displayLocation,
           ),
           _InfoRow(
             icon: Icons.schedule_outlined,
@@ -266,6 +274,96 @@ class _EventSummaryCard extends StatelessWidget {
           ),
         ],
       ),
+    ),
+  );
+}
+
+class _EventMetadataCard extends StatelessWidget {
+  const _EventMetadataCard({required this.event});
+
+  final Event event;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'عن الفعالية',
+            style: Theme.of(context).textTheme.titleMedium
+                ?.copyWith(color: AppColors.brand, fontWeight: FontWeight.w800),
+          ),
+          if (event.organizingEntity.trim().isNotEmpty)
+            _MetadataLine(
+              label: 'الجهة المنظمة',
+              value: event.organizingEntity,
+            ),
+          if (event.purpose.trim().isNotEmpty)
+            _MetadataLine(label: 'الغرض', value: event.purpose),
+          if (event.targetAudience.trim().isNotEmpty)
+            _MetadataLine(
+              label: 'الفئة المستهدفة',
+              value: event.targetAudience,
+            ),
+          if (event.objectives.isNotEmpty)
+            _MetadataList(label: 'الأهداف', values: event.objectives),
+          if (event.tracks.isNotEmpty)
+            _MetadataList(label: 'المحاور', values: event.tracks),
+        ],
+      ),
+    ),
+  );
+}
+
+class _MetadataLine extends StatelessWidget {
+  const _MetadataLine({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 8),
+    child: RichText(
+      textAlign: TextAlign.right,
+      text: TextSpan(
+        style: Theme.of(context).textTheme.bodyMedium
+            ?.copyWith(color: AppColors.muted, height: 1.5),
+        children: [
+          TextSpan(
+            text: '$label: ',
+            style: const TextStyle(fontWeight: FontWeight.w800),
+          ),
+          TextSpan(text: value),
+        ],
+      ),
+    ),
+  );
+}
+
+class _MetadataList extends StatelessWidget {
+  const _MetadataList({required this.label, required this.values});
+
+  final String label;
+  final List<String> values;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 10),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(label, style: const TextStyle(fontWeight: FontWeight.w800)),
+        const SizedBox(height: 4),
+        ...values.map(
+          (value) => Padding(
+            padding: const EdgeInsets.only(top: 3),
+            child: Text('• $value', textAlign: TextAlign.right),
+          ),
+        ),
+      ],
     ),
   );
 }

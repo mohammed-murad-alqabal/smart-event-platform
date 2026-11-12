@@ -38,6 +38,13 @@ abstract final class DatabaseSchema {
         location TEXT NOT NULL,
         latitude REAL,
         longitude REAL,
+        organizing_entity TEXT NOT NULL DEFAULT '',
+        purpose TEXT NOT NULL DEFAULT '',
+        objectives_json TEXT NOT NULL DEFAULT '[]',
+        target_audience TEXT NOT NULL DEFAULT '',
+        tracks_json TEXT NOT NULL DEFAULT '[]',
+        country TEXT NOT NULL DEFAULT '',
+        city TEXT NOT NULL DEFAULT '',
         capacity INTEGER NOT NULL CHECK (capacity > 0),
         event_type TEXT NOT NULL DEFAULT 'conference',
         room_count INTEGER NOT NULL DEFAULT 1 CHECK (room_count > 0),
@@ -88,6 +95,8 @@ abstract final class DatabaseSchema {
         FOREIGN KEY (speaker_id) REFERENCES ${DatabaseConstants.speakers}(id) ON DELETE SET NULL
       )
     ''');
+
+    await createSessionAttachments(db);
 
     await db.execute('''
       CREATE TABLE ${DatabaseConstants.registrations} (
@@ -167,6 +176,29 @@ abstract final class DatabaseSchema {
 
     await _createIndexes(db);
     await SyncSchema.create(db);
+  }
+
+  static Future<void> createSessionAttachments(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE ${DatabaseConstants.sessionAttachments} (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL,
+        file_name TEXT NOT NULL,
+        extension TEXT NOT NULL CHECK (extension IN ('pdf', 'ppt', 'pptx')),
+        mime_type TEXT NOT NULL,
+        size_bytes INTEGER NOT NULL CHECK (size_bytes BETWEEN 1 AND 26214400),
+        sha256 TEXT NOT NULL CHECK (length(sha256) = 64),
+        relative_path TEXT NOT NULL UNIQUE,
+        status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'pending_delete')),
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (session_id) REFERENCES ${DatabaseConstants.sessions}(id) ON DELETE CASCADE,
+        UNIQUE (session_id, sha256)
+      )
+    ''');
+    await db.execute('''
+      CREATE INDEX idx_session_attachments_session_created
+      ON ${DatabaseConstants.sessionAttachments}(session_id, created_at)
+    ''');
   }
 
   static Future<void> _createIndexes(DatabaseExecutor db) async {

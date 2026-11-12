@@ -91,12 +91,16 @@ void main() {
       isTrue,
     );
 
-    final checkIn = await QrAttendanceService(database).checkIn(
-      rawValue:
-          'smart-event://ticket?nonce=${Uri.encodeComponent(ticket.qrNonce)}',
-      sessionId: 'mvp-session-1',
-      actor: organizer,
-    );
+    final checkIn =
+        await QrAttendanceService(
+          database,
+          now: () => DateTime.utc(2027, 5, 1, 10, 30),
+        ).checkIn(
+          rawValue:
+              'smart-event://ticket?nonce=${Uri.encodeComponent(ticket.qrNonce)}',
+          sessionId: 'mvp-session-1',
+          actor: organizer,
+        );
     expect(checkIn.ticketId, ticket.id);
     expect(checkIn.userName, participant.name);
 

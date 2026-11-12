@@ -25,6 +25,15 @@ final _event = Event(
   createdAt: DateTime(2025),
 );
 
+final _session = Session(
+  id: 'widget-session-materials',
+  eventId: _eventId,
+  title: 'جلسة المواد',
+  description: '',
+  startsAt: DateTime(2026, 1, 1, 10),
+  endsAt: DateTime(2026, 1, 1, 11),
+);
+
 Widget _resourcesFixture() => ProviderScope(
   overrides: [
     organizerRoomsProvider(_eventId).overrideWith((ref) async => const []),
@@ -40,10 +49,12 @@ Widget _sessionsFixture() => ProviderScope(
   overrides: [
     eventProvider(_eventId).overrideWith((ref) async => _event),
     organizerSessionsProvider(_eventId)
-        .overrideWith((ref) async => <Session>[]),
+        .overrideWith((ref) async => <Session>[_session]),
     organizerRoomsProvider(_eventId).overrideWith((ref) async => <Room>[]),
     organizerSpeakersProvider(_eventId)
         .overrideWith((ref) async => <Speaker>[]),
+    sessionAttachmentsProvider(_session.id)
+        .overrideWith((ref) async => const []),
   ],
   child: MaterialApp(
     theme: AppTheme.light(),
@@ -66,5 +77,19 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('الموارد'), findsOneWidget);
+  });
+
+  testWidgets('يفتح نافذة المواد ويعرض حالة عدم وجود مرفقات', (tester) async {
+    await tester.pumpWidget(_sessionsFixture());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('إدارة المواد'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('مواد الجلسة'), findsOneWidget);
+    expect(
+      find.text('لم تُضف ملفات لهذه الجلسة على هذا الجهاز بعد.'),
+      findsOneWidget,
+    );
   });
 }

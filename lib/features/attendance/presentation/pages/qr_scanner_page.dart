@@ -27,16 +27,24 @@ typedef QrCheckInHandler = Future<QrCheckInResult> Function({
   required User actor,
 });
 
+typedef QrCheckInPreviewHandler = Future<QrCheckInPreview> Function({
+  required String rawValue,
+  required String sessionId,
+  required User actor,
+});
+
 class QrScannerPage extends ConsumerStatefulWidget {
   const QrScannerPage({
     super.key,
     this.sessionId,
     this.cameraBuilder,
+    this.previewHandler,
     this.checkInHandler,
   });
 
   final String? sessionId;
   final QrCameraBuilder? cameraBuilder;
+  final QrCheckInPreviewHandler? previewHandler;
   final QrCheckInHandler? checkInHandler;
 
   @override
@@ -47,6 +55,7 @@ class _QrScannerPageState extends ConsumerState<QrScannerPage> {
   late final MobileScannerController controller = MobileScannerController();
   bool processing = false;
   String? errorMessage;
+  String? infoMessage;
   QrCheckInResult? result;
 
   @override
@@ -68,6 +77,7 @@ class _QrScannerPageState extends ConsumerState<QrScannerPage> {
     setState(() {
       processing = true;
       errorMessage = null;
+      infoMessage = null;
       result = null;
     });
     await _stopCamera();
@@ -78,13 +88,38 @@ class _QrScannerPageState extends ConsumerState<QrScannerPage> {
           'انتهت جلسة الحساب؛ سجّل الدخول مجدداً.',
         );
       }
+      final service =
+          widget.previewHandler == null || widget.checkInHandler == null
+          ? QrAttendanceService(LocalDataScope.of(context).database)
+          : null;
+      final preview =
+          await (widget.previewHandler?.call(
+                rawValue: rawValue,
+                sessionId: widget.sessionId!,
+                actor: actor,
+              ) ??
+              service!.preview(
+                rawValue: rawValue,
+                sessionId: widget.sessionId!,
+                actor: actor,
+              ));
+      if (!mounted) return;
+
+      final confirmed = await _showCheckInConfirmation(context, preview);
+      if (!mounted) return;
+      if (confirmed != true) {
+        setState(() => infoMessage = 'أُلغي التسجيل؛ لم يُحفظ أي حضور.');
+        return;
+      }
+
+      // يعيد الفحص داخل معاملة الكتابة حتى لا نعتمد على معاينة قديمة.
       final checkIn =
           await (widget.checkInHandler?.call(
                 rawValue: rawValue,
                 sessionId: widget.sessionId!,
                 actor: actor,
               ) ??
-              QrAttendanceService(LocalDataScope.of(context).database).checkIn(
+              service!.checkIn(
                 rawValue: rawValue,
                 sessionId: widget.sessionId!,
                 actor: actor,
@@ -124,6 +159,7 @@ class _QrScannerPageState extends ConsumerState<QrScannerPage> {
     setState(() {
       result = null;
       errorMessage = null;
+      infoMessage = null;
       processing = true;
     });
     try {
@@ -221,7 +257,18 @@ class _QrScannerPageState extends ConsumerState<QrScannerPage> {
                     if (result case final value?) _ResultCard(value: value),
                     if (errorMessage case final message?)
                       _ErrorCard(message: message),
-                    if (result != null || errorMessage != null) ...[
+                    if (infoMessage case final message?)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          message,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: AppColors.brand),
+                        ),
+                      ),
+                    if (result != null ||
+                        errorMessage != null ||
+                        infoMessage != null) ...[
                       const SizedBox(height: 10),
                       SizedBox(
                         width: double.infinity,
@@ -382,6 +429,52 @@ class _ScannerFrame extends StatelessWidget {
     );
   }
 }
+
+Future<bool?> _showCheckInConfirmation(
+  BuildContext context,
+  QrCheckInPreview preview,
+) => showDialog<bool>(
+  context: context,
+  barrierDismissible: false,
+  builder: (dialogContext) => AlertDialog(
+    title: const Text('تأكيد تسجيل الحضور'),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text('المشارك'),
+        Text(
+          preview.userName,
+          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
+        ),
+        const SizedBox(height: 12),
+        const Text('الفعالية'),
+        Text(preview.eventTitle),
+        const SizedBox(height: 8),
+        const Text('الجلسة'),
+        Text(preview.sessionTitle),
+        const SizedBox(height: 12),
+        const Text(
+          'لن يُسجل الحضور قبل التأكيد. ستُعاد صلاحية التذكرة وفحص التكرار قبل الحفظ.',
+          style: TextStyle(color: AppColors.muted, fontSize: 12),
+        ),
+      ],
+    ),
+    actions: [
+      TextButton(
+        key: const Key('cancel-attendance'),
+        onPressed: () => Navigator.of(dialogContext).pop(false),
+        child: const Text('إلغاء'),
+      ),
+      FilledButton.icon(
+        key: const Key('confirm-attendance'),
+        onPressed: () => Navigator.of(dialogContext).pop(true),
+        icon: const Icon(Icons.check_circle_outline),
+        label: const Text('تأكيد الحضور'),
+      ),
+    ],
+  ),
+);
 
 class _ResultCard extends StatelessWidget {
   const _ResultCard({required this.value});

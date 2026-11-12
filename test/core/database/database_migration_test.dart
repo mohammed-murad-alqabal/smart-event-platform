@@ -7,7 +7,7 @@ import '../../../lib/core/database/database_constants.dart';
 import '../../../lib/core/database/sqflite_local_database.dart';
 
 void main() {
-  test('يرحّل v2 إلى v5 دون فقد سجلات المستخدم والفعالية القديمة', () async {
+  test('يرحّل v2 إلى v7 دون فقد سجلات المستخدم والفعالية والجلسة القديمة', () async {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
     final path =
@@ -57,9 +57,29 @@ void main() {
             'starts_at': '2026-05-01T09:00:00.000Z',
             'ends_at': '2026-05-01T10:00:00.000Z',
             'location': 'قاعة قديمة',
+            'latitude': 24.7136,
+            'longitude': 46.6753,
             'capacity': 20,
             'status': 'active',
             'created_at': '2025-01-01T00:00:00.000Z',
+          });
+          await database.execute('''
+            CREATE TABLE sessions (
+              id TEXT PRIMARY KEY,
+              event_id TEXT NOT NULL,
+              title TEXT NOT NULL,
+              description TEXT NOT NULL DEFAULT '',
+              starts_at TEXT NOT NULL,
+              ends_at TEXT NOT NULL
+            )
+          ''');
+          await database.insert('sessions', {
+            'id': 'legacy-session',
+            'event_id': 'legacy-event',
+            'title': 'جلسة محفوظة',
+            'description': '',
+            'starts_at': '2026-05-01T10:00:00.000Z',
+            'ends_at': '2026-05-01T11:00:00.000Z',
           });
         },
       ),
@@ -99,8 +119,43 @@ void main() {
       expect(event?['public_registration_enabled'], 1);
       expect(event?['registered_count'], 0);
       expect(event?['is_published'], 0);
+      expect(event?['organizing_entity'], '');
+      expect(event?['purpose'], '');
+      expect(event?['objectives_json'], '[]');
+      expect(event?['target_audience'], '');
+      expect(event?['tracks_json'], '[]');
+      expect(event?['country'], '');
+      expect(event?['city'], '');
+      expect(event?['location'], 'قاعة قديمة');
+      expect(event?['latitude'], 24.7136);
+      expect(event?['longitude'], 46.6753);
       expect(credentialTable, hasLength(1));
       expect(credentials, isEmpty);
+      final legacySession = await upgraded.findById(
+        DatabaseConstants.sessions,
+        'legacy-session',
+      );
+      expect(legacySession?['title'], 'جلسة محفوظة');
+      await upgraded.insert(DatabaseConstants.sessionAttachments, {
+        'id': 'migrated-attachment',
+        'session_id': 'legacy-session',
+        'file_name': 'slides.pptx',
+        'extension': 'pptx',
+        'mime_type': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        'size_bytes': 512,
+        'sha256': List.filled(64, 'd').join(),
+        'relative_path': 'session_materials/legacy-session/slides.pptx',
+        'created_at': '2026-05-01T09:00:00.000Z',
+      });
+      await upgraded.delete(
+        DatabaseConstants.sessions,
+        where: 'id = ?',
+        whereArgs: ['legacy-session'],
+      );
+      expect(
+        await upgraded.query(DatabaseConstants.sessionAttachments),
+        isEmpty,
+      );
     } finally {
       await upgraded.close();
       await databaseFactoryFfi.deleteDatabase(path);

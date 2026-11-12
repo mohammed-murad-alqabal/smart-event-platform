@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smart_event_platform/app/app_providers.dart';
+import 'package:smart_event_platform/app/app_theme.dart';
 import 'package:smart_event_platform/features/contacts/data/models/business_contact_model.dart';
 import 'package:smart_event_platform/features/design/presentation/pages/live_design_pages.dart';
 
@@ -45,7 +46,8 @@ void main() {
         overrides: [
           contactsProvider.overrideWith((ref) async => fixtureContacts),
         ],
-        child: const MaterialApp(
+        child: MaterialApp(
+          theme: AppTheme.light(),
           locale: Locale('ar'),
           home: Directionality(
             textDirection: TextDirection.rtl,
@@ -59,11 +61,18 @@ void main() {
     expect(find.text('جهات الاتصال'), findsOneWidget);
     expect(find.text('د. أحمد علي'), findsOneWidget);
     expect(find.text('إضافة من بطاقة عمل'), findsOneWidget);
-    expect(find.byTooltip('تعديل'), findsNWidgets(fixtureContacts.length));
+    expect(find.byTooltip('تعديل'), findsAtLeastNWidgets(4));
     await expectLater(
       find.byType(ContactsPage),
       matchesGoldenFile('../../test/goldens/visual_screen_12.png'),
     );
+    await tester.scrollUntilVisible(
+      find.text('يوسف صالح'),
+      300,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('يوسف صالح'), findsOneWidget);
   });
 }
 

@@ -529,6 +529,37 @@ class _ContactsPageState extends ConsumerState<ContactsPage> {
                   ),
                 ),
                 Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () => Navigator.pushNamed(
+                            context,
+                            AppRoutes.myContactCard,
+                          ),
+                          icon: const Icon(Icons.qr_code_2),
+                          label: const Text('بطاقتي الرقمية'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: () async {
+                            await Navigator.pushNamed(
+                              context,
+                              AppRoutes.scanContactCard,
+                            );
+                            if (mounted) ref.invalidate(contactsProvider);
+                          },
+                          icon: const Icon(Icons.qr_code_scanner),
+                          label: const Text('مسح بطاقة'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
                   child: SizedBox(
                     width: double.infinity,
@@ -1521,7 +1552,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                 .where(
                   (event) =>
                       normalizedQuery.isEmpty ||
-                      '${event.title} ${event.location} ${event.description}'
+                      '${event.title} ${event.displayLocation} ${event.description} ${event.organizingEntity} ${event.purpose} ${event.targetAudience} ${event.objectives.join(' ')} ${event.tracks.join(' ')}'
                           .toLowerCase()
                           .contains(normalizedQuery),
                 )

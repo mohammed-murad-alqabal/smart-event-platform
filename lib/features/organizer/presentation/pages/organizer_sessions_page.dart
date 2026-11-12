@@ -8,6 +8,7 @@ import '../../../../features/events/domain/entities/event.dart';
 import '../../../../features/program/domain/entities/room.dart';
 import '../../../../features/program/domain/entities/session.dart';
 import '../../../../features/program/domain/entities/speaker.dart';
+import '../widgets/session_attachments_dialog.dart';
 import '../../../../shared/widgets/ui_components.dart';
 
 class OrganizerSessionsPage extends ConsumerStatefulWidget {
@@ -131,6 +132,13 @@ class _OrganizerSessionsPageState extends ConsumerState<OrganizerSessionsPage> {
                               speakers,
                             ),
                             deleting: _deletingSessionId == sessions[index].id,
+                            onMaterials: () {
+                              showSessionAttachmentsDialog(
+                                context,
+                                sessionId: sessions[index].id,
+                                sessionTitle: sessions[index].title,
+                              );
+                            },
                             onEdit: () => _openEditor(
                               context,
                               initial: sessions[index],
@@ -461,6 +469,7 @@ class _SessionCard extends StatelessWidget {
     required this.roomName,
     required this.speakerName,
     required this.deleting,
+    required this.onMaterials,
     required this.onEdit,
     required this.onScan,
     required this.onDelete,
@@ -471,6 +480,7 @@ class _SessionCard extends StatelessWidget {
   final String? roomName;
   final String? speakerName;
   final bool deleting;
+  final VoidCallback onMaterials;
   final VoidCallback onEdit;
   final VoidCallback onScan;
   final VoidCallback onDelete;
@@ -553,6 +563,13 @@ class _SessionCard extends StatelessWidget {
                   icon: Icons.edit_outlined,
                   color: AppColors.brand,
                   onPressed: deleting ? null : onEdit,
+                ),
+                const SizedBox(height: 8),
+                _ActionButton(
+                  tooltip: 'إدارة المواد',
+                  icon: Icons.attach_file_outlined,
+                  color: AppColors.brand,
+                  onPressed: deleting ? null : onMaterials,
                 ),
                 const SizedBox(height: 8),
                 _ActionButton(

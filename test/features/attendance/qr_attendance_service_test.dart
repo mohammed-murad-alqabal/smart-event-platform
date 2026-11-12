@@ -75,7 +75,29 @@ void main() {
       'status': 'issued',
     });
 
-    final service = QrAttendanceService(database);
+    final service = QrAttendanceService(
+      database,
+      now: () => DateTime.utc(2026, 5, 1, 10, 30),
+    );
+    final preview = await service.preview(
+      rawValue: 'nonce-123456',
+      sessionId: 'session-1',
+      actor: organizer,
+    );
+    expect(preview.userName, 'مستخدم اختبار');
+    expect(preview.eventTitle, 'فعالية اختبارية');
+    expect(preview.sessionTitle, 'جلسة اختبار');
+    expect(preview.ticketId, 'ticket-1');
+    expect(await database.query(DatabaseConstants.attendance), isEmpty);
+    final pendingBeforeConfirmation = await SyncQueueRepository(database)
+        .pending(ownerUid: organizer.id);
+    expect(
+      pendingBeforeConfirmation.where(
+        (operation) => operation.entityType == 'attendance',
+      ),
+      isEmpty,
+    );
+
     final result = await service.checkIn(
       rawValue: 'nonce-123456',
       sessionId: 'session-1',
@@ -162,7 +184,10 @@ void main() {
       'status': 'issued',
     });
 
-    final service = QrAttendanceService(database);
+    final service = QrAttendanceService(
+      database,
+      now: () => DateTime.utc(2026, 5, 1, 10, 30),
+    );
     await expectLater(
       service.checkIn(
         rawValue: 'nonce-123456',
@@ -238,5 +263,35 @@ void main() {
       ),
       throwsA(isA<QrAttendanceFailure>()),
     );
+
+    await database.update(
+      DatabaseConstants.events,
+      {'status': 'active', 'ends_at': '2026-05-01T10:00:00.000Z'},
+      where: 'id = ?',
+      whereArgs: ['event-1'],
+    );
+    await expectLater(
+      service.preview(
+        rawValue: 'nonce-123456',
+        sessionId: 'session-1',
+        actor: organizer,
+      ),
+      throwsA(
+        isA<QrAttendanceFailure>().having(
+          (failure) => failure.message,
+          'message',
+          'انتهت صلاحية التذكرة لهذه الفعالية.',
+        ),
+      ),
+    );
+    await expectLater(
+      service.checkIn(
+        rawValue: 'nonce-123456',
+        sessionId: 'session-1',
+        actor: organizer,
+      ),
+      throwsA(isA<QrAttendanceFailure>()),
+    );
+    expect(await database.query(DatabaseConstants.attendance), isEmpty);
   });
 }

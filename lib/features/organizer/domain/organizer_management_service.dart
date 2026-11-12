@@ -47,6 +47,18 @@ final class OrganizerAttendee {
   bool get hasAttended => attendedSessions > 0;
 }
 
+final class OrganizerBadgeRecord {
+  const OrganizerBadgeRecord({
+    required this.participantName,
+    required this.ticketId,
+    required this.qrNonce,
+  });
+
+  final String participantName;
+  final String ticketId;
+  final String qrNonce;
+}
+
 final class OrganizerAttendanceRecord {
   const OrganizerAttendanceRecord({
     required this.userName,
@@ -635,6 +647,110 @@ final class OrganizerManagementService {
     return attendees;
   }
 
+  /// يعيد فقط التذاكر الصادرة في SQLite لهذه الفعالية التي يملكها المنظم.
+  /// لا يصل إلى roster الكتالوج السحابي أو قواعد UID أخرى.
+  Future<List<OrganizerBadgeRecord>> listIssuedBadgeRecords({
+    required User actor,
+    required String eventId,
+  }) async {
+    _requireOrganizer(actor);
+    final event = await _requireOwnedEvent(actor, eventId);
+
+    return database.transaction((tx) async {
+      final registrations = await tx.query(
+        DatabaseConstants.registrations,
+        columns: const ['id', 'user_id'],
+        where: 'event_id = ?',
+        whereArgs: [event.id],
+        orderBy: 'created_at ASC, id ASC',
+      );
+      if (registrations.isEmpty) return const <OrganizerBadgeRecord>[];
+
+      final registrationById = {
+        for (final row in registrations) row['id']! as String: row,
+      };
+      final registrationIds = registrationById.keys.toList(growable: false);
+      final ticketRows = <Map<String, Object?>>[];
+      for (var offset = 0; offset < registrationIds.length; offset += 900) {
+        final ids = registrationIds.skip(offset).take(900).toList();
+        ticketRows.addAll(
+          await tx.query(
+            DatabaseConstants.tickets,
+            columns: const ['id', 'registration_id', 'qr_nonce', 'status'],
+            where:
+                'status = ? AND registration_id IN (${List.filled(ids.length, '?').join(', ')})',
+            whereArgs: ['issued', ...ids],
+          ),
+        );
+      }
+      if (ticketRows.isEmpty) return const <OrganizerBadgeRecord>[];
+
+      final userIds = ticketRows
+          .map((ticket) {
+            final registration =
+                registrationById[ticket['registration_id']! as String]!;
+            return registration['user_id']! as String;
+          })
+          .toSet()
+          .toList(growable: false);
+      final userNames = <String, String>{};
+      for (var offset = 0; offset < userIds.length; offset += 900) {
+        final ids = userIds.skip(offset).take(900).toList();
+        final userRows = await tx.query(
+          DatabaseConstants.users,
+          columns: const ['id', 'name'],
+          where: 'id IN (${List.filled(ids.length, '?').join(', ')})',
+          whereArgs: ids,
+        );
+        for (final row in userRows) {
+          userNames[row['id']! as String] = row['name']! as String;
+        }
+      }
+
+      final records = <OrganizerBadgeRecord>[];
+      final ticketIds = <String>{};
+      final nonces = <String>{};
+      for (final ticket in ticketRows) {
+        final ticketId = ticket['id']! as String;
+        final nonce = ticket['qr_nonce']! as String;
+        final registration =
+            registrationById[ticket['registration_id']! as String]!;
+        final participantName = userNames[registration['user_id']! as String]
+            ?.trim();
+        if (participantName == null || participantName.isEmpty) {
+          throw const OrganizerCrudFailure(
+            'تعذر إصدار الشارات: يوجد تسجيل بلا اسم مشارك محلي.',
+          );
+        }
+        if (nonce.length < 8 ||
+            nonce.length > 256 ||
+            nonce.contains(RegExp(r'[\s<>]'))) {
+          throw const OrganizerCrudFailure(
+            'تعذر إصدار الشارات: يوجد رمز تذكرة غير صالح.',
+          );
+        }
+        if (!ticketIds.add(ticketId) || !nonces.add(nonce)) {
+          throw const OrganizerCrudFailure(
+            'تعذر إصدار الشارات: بيانات التذاكر غير فريدة.',
+          );
+        }
+        records.add(
+          OrganizerBadgeRecord(
+            participantName: participantName,
+            ticketId: ticketId,
+            qrNonce: nonce,
+          ),
+        );
+      }
+      records.sort(
+        (a, b) => a.participantName.toLowerCase().compareTo(
+          b.participantName.toLowerCase(),
+        ),
+      );
+      return records;
+    });
+  }
+
   Future<List<OrganizerAttendanceRecord>> listAttendanceLog({
     required User actor,
     required String eventId,
@@ -728,11 +844,51 @@ final class OrganizerManagementService {
     if (event.title.trim().isEmpty) {
       throw const OrganizerCrudFailure('اسم الفعالية مطلوب.');
     }
+    if (event.title.trim().length > 200 || event.description.length > 5000) {
+      throw const OrganizerCrudFailure(
+        'اسم الفعالية أو وصفها أطول من الحد المسموح.',
+      );
+    }
     if (event.location.trim().isEmpty) {
       throw const OrganizerCrudFailure('موقع الفعالية مطلوب.');
     }
+    if (event.location.trim().length > 500) {
+      throw const OrganizerCrudFailure('العنوان التفصيلي أطول من المسموح.');
+    }
     if (event.capacity <= 0) {
       throw const OrganizerCrudFailure('السعة يجب أن تكون أكبر من صفر.');
+    }
+    if (event.organizingEntity.trim().length > 200 ||
+        event.purpose.trim().length > 2000 ||
+        event.targetAudience.trim().length > 300 ||
+        event.country.trim().length > 100 ||
+        event.city.trim().length > 100) {
+      throw const OrganizerCrudFailure(
+        'أحد حقول معلومات الفعالية أطول من المسموح.',
+      );
+    }
+    if (!_validTextItems(event.objectives, maxItems: 10, maxLength: 500)) {
+      throw const OrganizerCrudFailure(
+        'أدخل حتى 10 أهداف، على ألا يتجاوز كل هدف 500 حرف.',
+      );
+    }
+    if (!_validTextItems(event.tracks, maxItems: 20, maxLength: 120)) {
+      throw const OrganizerCrudFailure(
+        'أدخل حتى 20 محوراً، على ألا يتجاوز كل محور 120 حرفاً.',
+      );
+    }
+    final latitude = event.latitude;
+    final longitude = event.longitude;
+    if ((latitude == null) != (longitude == null)) {
+      throw const OrganizerCrudFailure('يجب إدخال خط العرض وخط الطول معاً.');
+    }
+    if (latitude != null &&
+        (longitude == null ||
+            latitude < -90 ||
+            latitude > 90 ||
+            longitude < -180 ||
+            longitude > 180)) {
+      throw const OrganizerCrudFailure('إحداثيات GPS خارج النطاق الصحيح.');
     }
     if (event.roomCount <= 0) {
       throw const OrganizerCrudFailure('عدد القاعات يجب أن يكون أكبر من صفر.');
@@ -825,4 +981,15 @@ final class OrganizerManagementService {
       throw const OrganizerCrudFailure('اسم المتحدث مطلوب.');
     }
   }
+
+  bool _validTextItems(
+    List<String> values, {
+    required int maxItems,
+    required int maxLength,
+  }) =>
+      values.length <= maxItems &&
+      values.every((value) {
+        final normalized = value.trim();
+        return normalized.isNotEmpty && normalized.length <= maxLength;
+      });
 }

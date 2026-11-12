@@ -15,6 +15,8 @@ abstract final class AppRoutes {
   static const badge = '/badge';
   static const ocrScanner = '/contacts/ocr';
   static const contacts = '/contacts';
+  static const myContactCard = '/contacts/my-card';
+  static const scanContactCard = '/contacts/scan-card';
   static const createEvent = '/organizer/events/create';
   static const manageSessions = '/organizer/sessions';
   static const manageResources = '/organizer/resources';

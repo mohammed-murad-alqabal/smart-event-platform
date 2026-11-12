@@ -22,6 +22,11 @@ import '../features/events/data/repositories/public_event_gateway.dart';
 import '../features/program/domain/entities/room.dart';
 import '../features/program/domain/entities/session.dart';
 import '../features/program/domain/entities/speaker.dart';
+import '../features/program/data/repositories/session_attachment_repository_impl.dart';
+import '../features/program/data/services/session_attachment_file_store.dart';
+import '../features/program/data/services/session_attachment_picker.dart';
+import '../features/program/domain/entities/session_attachment.dart';
+import '../features/program/domain/repositories/session_attachment_repository.dart';
 import '../features/organizer/domain/organizer_management_service.dart';
 import '../features/organizer/domain/organizer_report_service.dart';
 import '../features/reports/domain/entities/local_report.dart';
@@ -219,6 +224,30 @@ final localAppDataProvider = FutureProvider<LocalAppData>((ref) async {
   });
   return data;
 });
+
+final sessionAttachmentRepositoryProvider =
+    FutureProvider<SessionAttachmentRepository>((ref) async {
+      final data = await ref.watch(localAppDataProvider.future);
+      final user = await ref.watch(currentUserProvider.future);
+      return SessionAttachmentRepositoryImpl(
+        database: data.database,
+        picker: const FilePickerSessionAttachmentPicker(),
+        fileStore: LocalSessionAttachmentFileStore(
+          scopeId: user?.id ?? 'guest',
+        ),
+      );
+    });
+
+final sessionAttachmentsProvider =
+    FutureProvider.family<List<SessionAttachment>, String>((
+      ref,
+      sessionId,
+    ) async {
+      final repository = await ref.watch(
+        sessionAttachmentRepositoryProvider.future,
+      );
+      return repository.listForSession(sessionId);
+    });
 
 final currentUserProvider = FutureProvider<User?>((ref) async {
   final cloudUser = await ref.watch(cloudAuthStateProvider.future);
@@ -648,6 +677,14 @@ class OrganizerSessionController extends AsyncNotifier<void> {
         actor: user,
         sessionId: sessionId,
       );
+      try {
+        final attachments = await ref.read(
+          sessionAttachmentRepositoryProvider.future,
+        );
+        await attachments.reconcileOrphanFiles();
+      } on Object {
+        // The next attachment list retries cleanup without undoing session deletion.
+      }
       ref.invalidate(organizerSessionsProvider(eventId));
       ref.invalidate(organizerEventReportProvider);
     });

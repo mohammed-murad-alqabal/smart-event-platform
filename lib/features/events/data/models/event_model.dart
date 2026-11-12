@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../../domain/entities/event.dart';
 
 final class EventModel extends Event {
@@ -12,6 +14,13 @@ final class EventModel extends Event {
     required super.location,
     super.latitude,
     super.longitude,
+    super.organizingEntity,
+    super.purpose,
+    super.objectives,
+    super.targetAudience,
+    super.tracks,
+    super.country,
+    super.city,
     required super.capacity,
     super.eventType,
     super.roomCount,
@@ -34,8 +43,15 @@ final class EventModel extends Event {
         ? null
         : DateTime.parse(map['registration_closes_at']! as String),
     location: map['location']! as String,
-    latitude: map['latitude'] as double?,
-    longitude: map['longitude'] as double?,
+    latitude: (map['latitude'] as num?)?.toDouble(),
+    longitude: (map['longitude'] as num?)?.toDouble(),
+    organizingEntity: map['organizing_entity'] as String? ?? '',
+    purpose: map['purpose'] as String? ?? '',
+    objectives: _readStringList(map['objectives_json'] ?? map['objectives']),
+    targetAudience: map['target_audience'] as String? ?? '',
+    tracks: _readStringList(map['tracks_json'] ?? map['tracks']),
+    country: map['country'] as String? ?? '',
+    city: map['city'] as String? ?? '',
     capacity: (map['capacity']! as num).toInt(),
     eventType: map['event_type'] as String? ?? Event.defaultEventType,
     roomCount: (map['room_count'] as num?)?.toInt() ?? Event.defaultRoomCount,
@@ -61,6 +77,13 @@ final class EventModel extends Event {
     location: value.location,
     latitude: value.latitude,
     longitude: value.longitude,
+    organizingEntity: value.organizingEntity,
+    purpose: value.purpose,
+    objectives: List<String>.unmodifiable(value.objectives),
+    targetAudience: value.targetAudience,
+    tracks: List<String>.unmodifiable(value.tracks),
+    country: value.country,
+    city: value.city,
     capacity: value.capacity,
     eventType: value.eventType,
     roomCount: value.roomCount,
@@ -83,6 +106,13 @@ final class EventModel extends Event {
     'location': location,
     'latitude': latitude,
     'longitude': longitude,
+    'organizing_entity': organizingEntity,
+    'purpose': purpose,
+    'objectives_json': jsonEncode(_normalizedList(objectives)),
+    'target_audience': targetAudience,
+    'tracks_json': jsonEncode(_normalizedList(tracks)),
+    'country': country,
+    'city': city,
     'capacity': capacity,
     'event_type': eventType,
     'room_count': roomCount,
@@ -93,6 +123,25 @@ final class EventModel extends Event {
     'status': status,
     'created_at': createdAt.toUtc().toIso8601String(),
   };
+
+  static List<String> _readStringList(Object? raw) {
+    Object? decoded = raw;
+    if (raw is String) {
+      try {
+        decoded = jsonDecode(raw);
+      } on FormatException {
+        return const [];
+      }
+    }
+    if (decoded is! List) return const [];
+    return _normalizedList(decoded.whereType<String>());
+  }
+
+  static List<String> _normalizedList(Iterable<String> values) => values
+      .map((value) => value.trim())
+      .where((value) => value.isNotEmpty)
+      .toSet()
+      .toList(growable: false);
 
   static bool _readBool(Object? value, bool fallback) => switch (value) {
     bool value => value,

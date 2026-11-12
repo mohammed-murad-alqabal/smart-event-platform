@@ -301,13 +301,25 @@ class _TicketCard extends ConsumerWidget {
             ticket: entry.ticket,
             event: event,
             userName: userName,
-            onExport: () => _exportTicket(context, ref, entry.ticket, event),
+            onExport: () => _exportTicket(
+              context,
+              ref,
+              entry.ticket,
+              event,
+              participantName: userName,
+            ),
             onDetails: () => _openEvent(context, event),
           )
         : _CompactTicketBody(
             ticket: entry.ticket,
             event: event,
-            onExport: () => _exportTicket(context, ref, entry.ticket, event),
+            onExport: () => _exportTicket(
+              context,
+              ref,
+              entry.ticket,
+              event,
+              participantName: userName,
+            ),
             onDetails: () => _openEvent(context, event),
           );
     return ClipPath(
@@ -491,7 +503,10 @@ class _TicketDetails extends StatelessWidget {
           text: _formatDateTime(event.startsAt),
         ),
         const SizedBox(height: 6),
-        _MetaLine(icon: Icons.location_on_outlined, text: event.location),
+        _MetaLine(
+          icon: Icons.location_on_outlined,
+          text: event.displayLocation,
+        ),
         if (featured) ...[
           const SizedBox(height: 12),
           const Divider(height: 1, color: Color(0xFFE4E7EC)),
@@ -885,15 +900,32 @@ Future<void> _exportTicket(
   BuildContext context,
   WidgetRef ref,
   TicketModel ticket,
-  Event event,
-) async {
+  Event event, {
+  String? participantName,
+}) async {
   try {
-    final file = await ref
-        .read(ticketPdfServiceProvider)
-        .export(ticket: ticket, event: event);
+    final service = ref.read(ticketPdfServiceProvider);
+    final file = await service.export(
+      ticket: ticket,
+      event: event,
+      participantName: participantName,
+    );
+    try {
+      await service.open(file);
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'حُفظ ملف التذكرة، لكن تعذر فتحه: ${file.path} — $error',
+          ),
+        ),
+      );
+      return;
+    }
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('تم حفظ التذكرة PDF محلياً: ${file.path}')),
+        const SnackBar(content: Text('تم إنشاء التذكرة وفتح PDF للمعاينة.')),
       );
     }
   } catch (error) {

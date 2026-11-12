@@ -341,6 +341,15 @@ final class FirebasePublicEventGateway implements PublicEventGateway {
             ? null
             : Timestamp.fromDate(event.registrationClosesAt!.toUtc()),
         'location': event.location.trim(),
+        'latitude': event.latitude,
+        'longitude': event.longitude,
+        'organizingEntity': event.organizingEntity.trim(),
+        'purpose': event.purpose.trim(),
+        'objectives': _normalizedTextList(event.objectives),
+        'targetAudience': event.targetAudience.trim(),
+        'tracks': _normalizedTextList(event.tracks),
+        'country': event.country.trim(),
+        'city': event.city.trim(),
         'capacity': event.capacity,
         'eventType': event.eventType,
         'roomCount': event.roomCount,
@@ -391,6 +400,13 @@ final class FirebasePublicEventGateway implements PublicEventGateway {
     location: data['location'] as String? ?? '',
     latitude: (data['latitude'] as num?)?.toDouble(),
     longitude: (data['longitude'] as num?)?.toDouble(),
+    organizingEntity: data['organizingEntity'] as String? ?? '',
+    purpose: data['purpose'] as String? ?? '',
+    objectives: _readTextList(data['objectives']),
+    targetAudience: data['targetAudience'] as String? ?? '',
+    tracks: _readTextList(data['tracks']),
+    country: data['country'] as String? ?? '',
+    city: data['city'] as String? ?? '',
     capacity: _int(data['capacity']),
     eventType: data['eventType'] as String? ?? Event.defaultEventType,
     roomCount: _int(data['roomCount'], fallback: Event.defaultRoomCount),
@@ -434,6 +450,17 @@ final class FirebasePublicEventGateway implements PublicEventGateway {
 
   static String _localRegistrationId(String eventId, String uid) =>
       'registration-$eventId-$uid';
+
+  static List<String> _normalizedTextList(Iterable<String> values) => values
+      .map((value) => value.trim())
+      .where((value) => value.isNotEmpty)
+      .toSet()
+      .toList(growable: false);
+
+  static List<String> _readTextList(Object? value) {
+    if (value is! List) return const [];
+    return _normalizedTextList(value.whereType<String>());
+  }
 
   static int _int(Object? value, {int fallback = 0}) =>
       value is num ? value.toInt() : fallback;

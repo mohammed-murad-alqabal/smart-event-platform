@@ -73,8 +73,27 @@ Widget _page({
 
 Future<void> _tapVisible(WidgetTester tester, Finder finder) async {
   await tester.ensureVisible(finder);
-  await tester.pump();
+  await tester.pumpAndSettle();
   await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _enterVisibleText(
+  WidgetTester tester,
+  Finder finder,
+  String text,
+) async {
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.enterText(finder, text);
+}
+
+Future<void> _triggerSaveDraft(WidgetTester tester) async {
+  final finder = find.ancestor(
+    of: find.text('حفظ كمسودة'),
+    matching: find.byType(OutlinedButton),
+  );
+  tester.widget<OutlinedButton>(finder).onPressed!.call();
   await tester.pumpAndSettle();
 }
 
@@ -213,6 +232,125 @@ void main() {
     expect(controller.savedEvent?.roomCount, 2);
     expect(controller.savedEvent?.qrEnabled, isFalse);
     expect(controller.savedEvent?.publicRegistrationEnabled, isFalse);
+  });
+
+  testWidgets('يحفظ metadata ويحافظ على GPS عند تعديل بيانات الفعالية', (
+    tester,
+  ) async {
+    final controller = _FakeOrganizerEventController();
+    final initial = _initialEvent().copyWith(
+      latitude: 24.7136,
+      longitude: 46.6753,
+      organizingEntity: 'الجامعة',
+      purpose: 'تعزيز البحث',
+      objectives: const ['التعلم'],
+      targetAudience: 'الباحثون',
+      tracks: const ['الذكاء الاصطناعي'],
+      country: 'السعودية',
+      city: 'الرياض',
+    );
+    await tester.pumpWidget(_page(controller: controller, initial: initial));
+    await tester.pumpAndSettle();
+
+    await _enterVisibleText(
+      tester,
+      find.byKey(const ValueKey('event-organizing-entity')),
+      'جامعة التقنية',
+    );
+    await _enterVisibleText(
+      tester,
+      find.byKey(const ValueKey('event-purpose')),
+      'تعزيز الابتكار المحلي',
+    );
+    await _enterVisibleText(
+      tester,
+      find.byKey(const ValueKey('event-objectives')),
+      'تعلم مهارات جديدة\nبناء شراكات',
+    );
+    await _enterVisibleText(
+      tester,
+      find.byKey(const ValueKey('event-target-audience')),
+      'الطلاب والممارسون',
+    );
+    await _enterVisibleText(
+      tester,
+      find.byKey(const ValueKey('event-tracks')),
+      'الذكاء الاصطناعي\nريادة الأعمال',
+    );
+    await _enterVisibleText(
+      tester,
+      find.byKey(const ValueKey('event-country')),
+      'اليمن',
+    );
+    await _enterVisibleText(
+      tester,
+      find.byKey(const ValueKey('event-city')),
+      'صنعاء',
+    );
+    await _enterVisibleText(
+      tester,
+      find.byKey(const ValueKey('event-address')),
+      'جامعة صنعاء، القاعة الكبرى',
+    );
+    await _triggerSaveDraft(tester);
+
+    final saved = controller.savedEvent!;
+    expect(saved.organizingEntity, 'جامعة التقنية');
+    expect(saved.purpose, 'تعزيز الابتكار المحلي');
+    expect(saved.objectives, ['تعلم مهارات جديدة', 'بناء شراكات']);
+    expect(saved.targetAudience, 'الطلاب والممارسون');
+    expect(saved.tracks, ['الذكاء الاصطناعي', 'ريادة الأعمال']);
+    expect(saved.country, 'اليمن');
+    expect(saved.city, 'صنعاء');
+    expect(saved.location, 'جامعة صنعاء، القاعة الكبرى');
+    expect(saved.latitude, 24.7136);
+    expect(saved.longitude, 46.6753);
+  });
+
+  testWidgets('يرفض حفظ إحداثي منفرد ويطلب إحداثيي GPS معاً', (tester) async {
+    final controller = _FakeOrganizerEventController();
+    await tester.pumpWidget(
+      _page(controller: controller, initial: _initialEvent()),
+    );
+    await tester.pumpAndSettle();
+
+    await _enterVisibleText(
+      tester,
+      find.byKey(const ValueKey('event-latitude')),
+      '٢٤٫٧١٣٦',
+    );
+    await _triggerSaveDraft(tester);
+
+    expect(
+      find.text('أدخل خط العرض وخط الطول معاً أو اتركهما فارغين.'),
+      findsOneWidget,
+    );
+    expect(controller.savedEvent, isNull);
+  });
+
+  testWidgets('يطبّع الأرقام العربية في إحداثيات GPS إلى قيم عددية', (
+    tester,
+  ) async {
+    final controller = _FakeOrganizerEventController();
+    await tester.pumpWidget(
+      _page(controller: controller, initial: _initialEvent()),
+    );
+    await tester.pumpAndSettle();
+
+    await _enterVisibleText(
+      tester,
+      find.byKey(const ValueKey('event-latitude')),
+      '٢٤٫٧١٣٦',
+    );
+    await _enterVisibleText(
+      tester,
+      find.byKey(const ValueKey('event-longitude')),
+      '٤٦٫٦٧٥٣',
+    );
+    await _triggerSaveDraft(tester);
+
+    expect(controller.savedEvent?.latitude, 24.7136);
+    expect(controller.savedEvent?.longitude, 46.6753);
   });
 
   testWidgets('screen 14 golden uses the fixed Flutter widget renderer', (
