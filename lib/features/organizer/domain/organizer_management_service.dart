@@ -592,60 +592,116 @@ final class OrganizerManagementService {
         'لا تملك صلاحية قراءة مشاركي هذه الفعالية.',
       );
     }
-    final attendees = <OrganizerAttendee>[];
-    for (final event in selectedEvents) {
-      final sessions = await database.query(
-        DatabaseConstants.sessions,
-        columns: const ['id'],
-        where: 'event_id = ?',
-        whereArgs: [event.id],
+    if (selectedEvents.isEmpty) return const <OrganizerAttendee>[];
+
+    final eventById = {for (final event in selectedEvents) event.id: event};
+    final eventIds = eventById.keys.toSet();
+    final sessionRows = await _queryForIds(
+      DatabaseConstants.sessions,
+      'event_id',
+      eventIds,
+      columns: const ['id', 'event_id'],
+    );
+    final eventBySessionId = {
+      for (final row in sessionRows)
+        row['id']! as String: row['event_id']! as String,
+    };
+    final registrations = await _queryForIds(
+      DatabaseConstants.registrations,
+      'event_id',
+      eventIds,
+      columns: const ['id', 'event_id', 'user_id', 'created_at'],
+      orderBy: 'created_at DESC, id ASC',
+    );
+    if (registrations.isEmpty) return const <OrganizerAttendee>[];
+
+    final registrationIds = registrations
+        .map((row) => row['id']! as String)
+        .toSet();
+    final userIds = registrations
+        .map((row) => row['user_id']! as String)
+        .toSet();
+    final userRows = await _queryForIds(
+      DatabaseConstants.users,
+      'id',
+      userIds,
+      columns: const ['id', 'name', 'email'],
+    );
+    final usersById = {for (final row in userRows) row['id']! as String: row};
+    final ticketRows = await _queryForIds(
+      DatabaseConstants.tickets,
+      'registration_id',
+      registrationIds,
+      columns: const ['id', 'registration_id', 'status'],
+    );
+    final ticketByRegistrationId = {
+      for (final row in ticketRows) row['registration_id']! as String: row,
+    };
+    final eventByTicketId = {
+      for (final registration in registrations)
+        if (ticketByRegistrationId[registration['id']! as String]
+            case final ticket?)
+          ticket['id']! as String: registration['event_id']! as String,
+    };
+    final attendanceByTicketId = <String, int>{};
+    if (eventByTicketId.isNotEmpty && eventBySessionId.isNotEmpty) {
+      final attendanceRows = await _queryForIds(
+        DatabaseConstants.attendance,
+        'ticket_id',
+        eventByTicketId.keys,
+        columns: const ['ticket_id', 'session_id'],
       );
-      final sessionIds = sessions
-          .map((session) => session['id']! as String)
-          .toSet();
-      final registrations = await database.query(
-        DatabaseConstants.registrations,
-        where: 'event_id = ?',
-        whereArgs: [event.id],
-        orderBy: 'created_at DESC',
-      );
-      for (final registration in registrations) {
-        final user = await database.findById(
-          DatabaseConstants.users,
-          registration['user_id']! as String,
-        );
-        if (user == null) continue;
-        final tickets = await database.query(
-          DatabaseConstants.tickets,
-          where: 'registration_id = ?',
-          whereArgs: [registration['id']],
-          limit: 1,
-        );
-        final ticket = tickets.isEmpty ? null : tickets.first;
-        var attendedSessions = 0;
-        if (ticket != null && sessionIds.isNotEmpty) {
-          final attendance = await database.query(
-            DatabaseConstants.attendance,
-            where:
-                'ticket_id = ? AND session_id IN (${List.filled(sessionIds.length, '?').join(', ')})',
-            whereArgs: [ticket['id'], ...sessionIds],
-          );
-          attendedSessions = attendance.length;
+      for (final row in attendanceRows) {
+        final ticketId = row['ticket_id']! as String;
+        final sessionEventId = eventBySessionId[row['session_id']! as String];
+        if (sessionEventId != null &&
+            sessionEventId == eventByTicketId[ticketId]) {
+          attendanceByTicketId[ticketId] =
+              (attendanceByTicketId[ticketId] ?? 0) + 1;
         }
-        attendees.add(
-          OrganizerAttendee(
-            userId: user['id']! as String,
-            name: user['name']! as String,
-            email: user['email']! as String,
-            eventId: event.id,
-            eventTitle: event.title,
-            registeredAt: DateTime.parse(registration['created_at']! as String),
-            ticketStatus: ticket?['status'] as String?,
-            attendedSessions: attendedSessions,
-            ticketId: ticket?['id'] as String?,
-          ),
-        );
       }
+    }
+
+    final eventOrder = {
+      for (var index = 0; index < selectedEvents.length; index++)
+        selectedEvents[index].id: index,
+    };
+    registrations.sort((left, right) {
+      final leftEvent = left['event_id']! as String;
+      final rightEvent = right['event_id']! as String;
+      final byEvent = eventOrder[leftEvent]!.compareTo(eventOrder[rightEvent]!);
+      if (byEvent != 0) return byEvent;
+      final byDate = (right['created_at']! as String).compareTo(
+        left['created_at']! as String,
+      );
+      return byDate != 0
+          ? byDate
+          : (left['id']! as String).compareTo(right['id']! as String);
+    });
+
+    final attendees = <OrganizerAttendee>[];
+    for (final registration in registrations) {
+      final user = usersById[registration['user_id']! as String];
+      if (user == null) continue;
+      final registrationId = registration['id']! as String;
+      final ticket = ticketByRegistrationId[registrationId];
+      final ticketId = ticket?['id'] as String?;
+      final event = eventById[registration['event_id']! as String]!;
+      attendees.add(
+        OrganizerAttendee(
+          userId: user['id']! as String,
+          name: user['name']! as String,
+          email: user['email']! as String,
+          eventId: event.id,
+          eventTitle: event.title,
+          registeredAt: DateTime.parse(registration['created_at']! as String),
+          ticketStatus: ticket?['status'] as String?,
+          attendedSessions: ticketId == null
+              ? 0
+              : attendanceByTicketId[ticketId] ?? 0,
+          ticketId: ticketId,
+        ),
+      );
     }
     return attendees;
   }
@@ -762,34 +818,72 @@ final class OrganizerManagementService {
     final event = await _requireOwnedEvent(actor, eventId);
     final sessions = await database.query(
       DatabaseConstants.sessions,
+      columns: const ['id', 'title'],
       where: 'event_id = ?',
       whereArgs: [event.id],
     );
+    if (sessions.isEmpty) return const <OrganizerAttendanceRecord>[];
+
+    final attendanceRows = await _queryForIds(
+      DatabaseConstants.attendance,
+      'session_id',
+      sessions.map((row) => row['id']! as String),
+      columns: const ['id', 'ticket_id', 'session_id', 'checked_in_at'],
+      orderBy: 'checked_in_at DESC, id ASC',
+    );
+    if (attendanceRows.isEmpty) return const <OrganizerAttendanceRecord>[];
+    final ticketIds = attendanceRows
+        .map((row) => row['ticket_id']! as String)
+        .toSet();
+    final ticketRows = await _queryForIds(
+      DatabaseConstants.tickets,
+      'id',
+      ticketIds,
+      columns: const ['id', 'registration_id'],
+    );
+    final ticketById = {
+      for (final row in ticketRows) row['id']! as String: row,
+    };
+    final registrationIds = ticketRows
+        .map((row) => row['registration_id']! as String)
+        .toSet();
+    final registrationRows = await _queryForIds(
+      DatabaseConstants.registrations,
+      'id',
+      registrationIds,
+      columns: const ['id', 'event_id', 'user_id'],
+    );
+    final registrationsById = {
+      for (final row in registrationRows)
+        if (row['event_id'] == event.id) row['id']! as String: row,
+    };
+    final userIds = registrationsById.values
+        .map((row) => row['user_id']! as String)
+        .toSet();
+    final userRows = await _queryForIds(
+      DatabaseConstants.users,
+      'id',
+      userIds,
+      columns: const ['id', 'name', 'email'],
+    );
+    final usersById = {for (final row in userRows) row['id']! as String: row};
+    final attendanceBySessionId = <String, List<Map<String, Object?>>>{};
+    for (final row in attendanceRows) {
+      (attendanceBySessionId[row['session_id']! as String] ??= []).add(row);
+    }
+
     final records = <OrganizerAttendanceRecord>[];
     for (final session in sessions) {
-      final rows = await database.query(
-        DatabaseConstants.attendance,
-        where: 'session_id = ?',
-        whereArgs: [session['id']],
-        orderBy: 'checked_in_at DESC',
-      );
-      for (final attendance in rows) {
-        final ticket = await database.findById(
-          DatabaseConstants.tickets,
-          attendance['ticket_id']! as String,
-        );
-        if (ticket == null) continue;
-        final registrations = await database.query(
-          DatabaseConstants.registrations,
-          where: 'id = ? AND event_id = ?',
-          whereArgs: [ticket['registration_id'], event.id],
-          limit: 1,
-        );
-        if (registrations.isEmpty) continue;
-        final user = await database.findById(
-          DatabaseConstants.users,
-          registrations.first['user_id']! as String,
-        );
+      final sessionId = session['id']! as String;
+      for (final attendance in attendanceBySessionId[sessionId] ?? const []) {
+        final ticketId = attendance['ticket_id']! as String;
+        final ticket = ticketById[ticketId];
+        final registration = ticket == null
+            ? null
+            : registrationsById[ticket['registration_id']! as String];
+        final user = registration == null
+            ? null
+            : usersById[registration['user_id']! as String];
         if (user == null) continue;
         records.add(
           OrganizerAttendanceRecord(
@@ -797,15 +891,39 @@ final class OrganizerManagementService {
             email: user['email']! as String,
             eventId: event.id,
             eventTitle: event.title,
-            sessionId: session['id']! as String,
+            sessionId: sessionId,
             sessionTitle: session['title']! as String,
             checkedInAt: DateTime.parse(attendance['checked_in_at']! as String),
-            ticketId: ticket['id']! as String,
+            ticketId: ticketId,
           ),
         );
       }
     }
     return records;
+  }
+
+  Future<List<Map<String, Object?>>> _queryForIds(
+    String table,
+    String column,
+    Iterable<String> ids, {
+    List<String>? columns,
+    String? orderBy,
+  }) async {
+    final orderedIds = ids.toSet().toList(growable: false);
+    final rows = <Map<String, Object?>>[];
+    for (var offset = 0; offset < orderedIds.length; offset += 900) {
+      final batch = orderedIds.skip(offset).take(900).toList(growable: false);
+      rows.addAll(
+        await database.query(
+          table,
+          columns: columns,
+          where: '$column IN (${List.filled(batch.length, '?').join(', ')})',
+          whereArgs: batch,
+          orderBy: orderBy,
+        ),
+      );
+    }
+    return rows;
   }
 
   Future<void> _enqueue(

@@ -220,5 +220,15 @@ abstract final class DatabaseSchema {
     await db.execute(
       'CREATE INDEX idx_contacts_owner ON business_contacts(owner_id)',
     );
+    await createScaleIndexes(db);
+  }
+
+  static Future<void> createScaleIndexes(DatabaseExecutor db) async {
+    await db.execute(
+      'CREATE INDEX idx_registrations_event_created ON registrations(event_id, created_at DESC, id ASC)',
+    );
+    await db.execute(
+      'CREATE INDEX idx_session_ratings_session ON session_ratings(session_id)',
+    );
   }
 }

@@ -7,7 +7,7 @@ import '../../../lib/core/database/database_constants.dart';
 import '../../../lib/core/database/sqflite_local_database.dart';
 
 void main() {
-  test('يرحّل v2 إلى v7 دون فقد سجلات المستخدم والفعالية والجلسة القديمة', () async {
+  test('يرحّل v2 إلى v8 دون فقد سجلات المستخدم والفعالية والجلسة القديمة', () async {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
     final path =
@@ -81,6 +81,38 @@ void main() {
             'starts_at': '2026-05-01T10:00:00.000Z',
             'ends_at': '2026-05-01T11:00:00.000Z',
           });
+          await database.execute('''
+            CREATE TABLE registrations (
+              id TEXT PRIMARY KEY,
+              event_id TEXT NOT NULL,
+              user_id TEXT NOT NULL,
+              created_at TEXT NOT NULL,
+              UNIQUE (event_id, user_id)
+            )
+          ''');
+          await database.execute('''
+            CREATE TABLE session_ratings (
+              id TEXT PRIMARY KEY,
+              user_id TEXT NOT NULL,
+              session_id TEXT NOT NULL,
+              stars INTEGER NOT NULL,
+              rated_at TEXT NOT NULL,
+              UNIQUE (user_id, session_id)
+            )
+          ''');
+          await database.insert('registrations', {
+            'id': 'legacy-registration',
+            'event_id': 'legacy-event',
+            'user_id': 'legacy-user',
+            'created_at': '2025-01-02T00:00:00.000Z',
+          });
+          await database.insert('session_ratings', {
+            'id': 'legacy-rating',
+            'user_id': 'legacy-user',
+            'session_id': 'legacy-session',
+            'stars': 4,
+            'rated_at': '2026-05-01T12:00:00.000Z',
+          });
         },
       ),
     );
@@ -131,6 +163,33 @@ void main() {
       expect(event?['longitude'], 46.6753);
       expect(credentialTable, hasLength(1));
       expect(credentials, isEmpty);
+      expect(
+        await upgraded.findById(
+          DatabaseConstants.registrations,
+          'legacy-registration',
+        ),
+        containsPair('event_id', 'legacy-event'),
+      );
+      expect(
+        await upgraded.findById(
+          DatabaseConstants.sessionRatings,
+          'legacy-rating',
+        ),
+        containsPair('stars', 4),
+      );
+      final scaleIndexes = await upgraded.query(
+        'sqlite_master',
+        columns: ['name'],
+        where: "type = 'index' AND name IN (?, ?)",
+        whereArgs: [
+          'idx_registrations_event_created',
+          'idx_session_ratings_session',
+        ],
+      );
+      expect(scaleIndexes.map((row) => row['name']).toSet(), {
+        'idx_registrations_event_created',
+        'idx_session_ratings_session',
+      });
       final legacySession = await upgraded.findById(
         DatabaseConstants.sessions,
         'legacy-session',
