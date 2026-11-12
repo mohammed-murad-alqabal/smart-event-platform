@@ -491,6 +491,38 @@ service cloud.firestore {
     }
 
     match /public_event_control/{eventId} {
+      function validAttachmentConsentUpdate() {
+        return request.resource.data.keys().hasAll([
+            'eventId', 'ownerUid', 'createdAt', 'updatedAt',
+            'sessionAttachmentsEnabled', 'sessionAttachmentsConsentVersion',
+            'sessionAttachmentsConsentedAt'
+          ])
+          && request.resource.data.keys().hasOnly([
+            'eventId', 'ownerUid', 'createdAt', 'updatedAt',
+            'sessionAttachmentsEnabled', 'sessionAttachmentsConsentVersion',
+            'sessionAttachmentsConsentedAt'
+          ])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'updatedAt', 'sessionAttachmentsEnabled',
+            'sessionAttachmentsConsentVersion',
+            'sessionAttachmentsConsentedAt'
+          ])
+          && request.resource.data.eventId == eventId
+          && request.resource.data.ownerUid == request.auth.uid
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.updatedAt == request.time
+          && request.resource.data.sessionAttachmentsEnabled is bool
+          && ((request.resource.data.sessionAttachmentsEnabled == true
+              && request.resource.data.sessionAttachmentsConsentVersion == 'v1'
+              && request.resource.data.sessionAttachmentsConsentedAt == request.time)
+            || (request.resource.data.sessionAttachmentsEnabled == false
+              && resource.data.sessionAttachmentsEnabled == true
+              && request.resource.data.sessionAttachmentsConsentVersion
+                == resource.data.sessionAttachmentsConsentVersion
+              && request.resource.data.sessionAttachmentsConsentedAt
+                == resource.data.sessionAttachmentsConsentedAt));
+      }
+
       allow get: if hasRole('organizer')
         && (!exists(eventControlPath(eventId))
           || (resource.data.eventId == eventId
@@ -512,7 +544,9 @@ service cloud.firestore {
         && existsAfter(publicEventPath(eventId))
         && getAfter(publicEventPath(eventId)).data.id == eventId
         && getAfter(publicEventPath(eventId)).data.registeredCount == 0;
-      allow update, delete: if false;
+      allow update: if ownsPublicEvent(eventId)
+        && validAttachmentConsentUpdate();
+      allow delete: if false;
     }
 
     match /{document=**} {

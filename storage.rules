@@ -1,0 +1,91 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function eventControlPath(eventId) {
+      return /databases/(default)/documents/public_event_control/$(eventId);
+    }
+
+    function registrationPath(eventId, uid) {
+      return /databases/(default)/documents/public_events/$(eventId)/registrations/$(uid);
+    }
+
+    function hasEventControl(eventId) {
+      return firestore.exists(eventControlPath(eventId));
+    }
+
+    function eventControl(eventId) {
+      return firestore.get(eventControlPath(eventId)).data;
+    }
+
+    function isEventOwner(eventId) {
+      return request.auth != null
+        && hasEventControl(eventId)
+        && eventControl(eventId).eventId == eventId
+        && eventControl(eventId).ownerUid == request.auth.uid;
+    }
+
+    function hasAttachmentConsent(eventId) {
+      return request.auth != null
+        && hasEventControl(eventId)
+        && eventControl(eventId).eventId == eventId
+        && eventControl(eventId).sessionAttachmentsEnabled == true
+        && eventControl(eventId).sessionAttachmentsConsentVersion == 'v1'
+        && eventControl(eventId).sessionAttachmentsConsentedAt is timestamp;
+    }
+
+    function isRegisteredParticipant(eventId) {
+      return request.auth != null
+        && firestore.exists(registrationPath(eventId, request.auth.uid))
+        && firestore.get(registrationPath(eventId, request.auth.uid)).data.eventId == eventId
+        && firestore.get(registrationPath(eventId, request.auth.uid)).data.userUid == request.auth.uid
+        && firestore.get(registrationPath(eventId, request.auth.uid)).data.status == 'registered';
+    }
+
+    function validContentType(extension) {
+      return (extension == 'pdf'
+          && request.resource.contentType == 'application/pdf')
+        || (extension == 'ppt'
+          && request.resource.contentType == 'application/vnd.ms-powerpoint')
+        || (extension == 'pptx'
+          && request.resource.contentType == 'application/vnd.openxmlformats-officedocument.presentationml.presentation');
+    }
+
+    function validAttachmentUpload(eventId, attachmentId, extension) {
+      return request.resource.size > 0
+        && request.resource.size <= 25 * 1024 * 1024
+        && extension in ['pdf', 'ppt', 'pptx']
+        && attachmentId.matches('^[A-Za-z0-9_-]{1,128}$')
+        && request.resource.metadata is map
+        && request.resource.metadata.keys().hasAll([
+          'eventId', 'attachmentId', 'extension', 'sha256'
+        ])
+        && request.resource.metadata.keys().hasOnly([
+          'eventId', 'attachmentId', 'extension', 'sha256'
+        ])
+        && request.resource.metadata.eventId == eventId
+        && request.resource.metadata.attachmentId == attachmentId
+        && request.resource.metadata.extension == extension
+        && request.resource.metadata.sha256 is string
+        && request.resource.metadata.sha256.matches('^[a-f0-9]{64}$')
+        && validContentType(extension);
+    }
+
+    match /events/{eventId}/session_attachments/{attachmentId}/{extension} {
+      allow read: if isEventOwner(eventId)
+        || (hasAttachmentConsent(eventId)
+          && isRegisteredParticipant(eventId));
+
+      allow create, update: if isEventOwner(eventId)
+        && hasAttachmentConsent(eventId)
+        && validAttachmentUpload(eventId, attachmentId, extension);
+
+      // The owner may remove cloud copies after withdrawing consent.
+      allow delete: if isEventOwner(eventId);
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
