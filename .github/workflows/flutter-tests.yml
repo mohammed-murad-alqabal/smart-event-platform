@@ -27,7 +27,7 @@ jobs:
         run: flutter analyze
 
       - name: Unit and SQLite tests
-        run: flutter test test/app test/core test/features --coverage
+        run: flutter test --dart-define=use_arabic=true test/app test/core test/features --coverage
 
       - name: UI and SQLite integration tests
-        run: flutter test test/integration --coverage
+        run: flutter test --dart-define=use_arabic=true test/integration --coverage

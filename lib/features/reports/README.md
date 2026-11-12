@@ -14,4 +14,6 @@
 - `JSON` للتكامل المحلي والتحليل اللاحق.
 - `PDF` للتقرير القابل للطباعة.
 
+تصدير تقرير المنظم يستخدم CSV تفصيلياً موحد الأعمدة مع BOM في بداية UTF-8 لفتح العربية في Excel، ويحيّد النصوص التي قد تُفسر كصيغ عند فتح CSV في برامج الجداول؛ وPDF RTL يضمّن خطي Noto Sans Arabic وRoboto fallback. حزمة `pdf` تعتمد compile-time define لتشكيل العربية؛ يجب تمرير `--dart-define=use_arabic=true` صراحةً في كل تشغيل/اختبار/بناء Flutter، مثال: `flutter run --dart-define=use_arabic=true`، `flutter build apk --release --dart-define=use_arabic=true`، أو `flutter build ios --release --dart-define=use_arabic=true`. يمرره CI صراحةً في اختبارات Flutter وبناءي Android Debug وRelease؛ لا يوجد تحقق build على iOS في هذه الجولة. التحويل المرئي على Linux لا يعوض فتح الملف بقارئ PDF على جهاز Android/iOS فعلي.
+
 لا تنفذ هذه الوحدة مشاركة خارج الجهاز ولا مزامنة ملف التصدير؛ التصدير نفسه محلي، فيما تُدار مزامنة بيانات المصدر اختيارياً عبر خدمة sync المنفصلة.

@@ -58,6 +58,9 @@ final class OrganizerEventReport {
     required this.attendedParticipantCount,
     required this.attendanceCheckInCount,
     required this.attendees,
+    this.filterFrom,
+    this.filterToExclusive,
+    this.ticketStatusFilter = 'all',
     this.ratingCount = 0,
     this.averageRating = 0,
     this.ratingDistribution = const <int, int>{},
@@ -73,6 +76,9 @@ final class OrganizerEventReport {
   final int attendedParticipantCount;
   final int attendanceCheckInCount;
   final List<OrganizerAttendee> attendees;
+  final DateTime? filterFrom;
+  final DateTime? filterToExclusive;
+  final String ticketStatusFilter;
   final int ratingCount;
   final double averageRating;
   final Map<int, int> ratingDistribution;
@@ -118,6 +124,143 @@ final class OrganizerEventReport {
     return rows.map((row) => row.map(_escape).join(',')).join('\n');
   }
 
+  /// Excel-friendly UTF-8 CSV containing summary, ticket, session, speaker,
+  /// and attendee records in one rectangular table.
+  String detailedCsv() {
+    const columns = <String>[
+      'record_type',
+      'event_id',
+      'event_title',
+      'metric',
+      'value',
+      'session_id',
+      'session_title',
+      'speaker_id',
+      'speaker_name',
+      'unique_attendees',
+      'check_in_count',
+      'rating_count',
+      'average_rating',
+      'stars_1',
+      'stars_2',
+      'stars_3',
+      'stars_4',
+      'stars_5',
+      'attendee_name',
+      'attendee_email',
+      'registered_at',
+      'ticket_status',
+      'attended_sessions',
+    ];
+    final rows = <List<String>>[columns.map(_escape).toList()];
+
+    void addRow(Map<String, String> values) {
+      rows.add(columns.map((column) => _escape(values[column] ?? '')).toList());
+    }
+
+    void addSummary(String metric, String value) {
+      addRow({
+        'record_type': 'summary',
+        'event_id': eventId,
+        'event_title': eventTitle,
+        'metric': metric,
+        'value': value,
+      });
+    }
+
+    addSummary('session_count', '$sessionCount');
+    addSummary('registration_count', '$registrationCount');
+    addSummary('attended_unique_participants', '$attendedParticipantCount');
+    addSummary('attendance_check_ins', '$attendanceCheckInCount');
+    addSummary('attendance_rate', attendanceRate.toStringAsFixed(4));
+    addSummary('filter_from_utc', _formatExportDate(filterFrom));
+    addSummary('filter_to_exclusive_utc', _formatExportDate(filterToExclusive));
+    addSummary('ticket_status_filter', ticketStatusFilter);
+    addSummary('rating_count', '$ratingCount');
+    addSummary(
+      'average_rating',
+      ratingCount == 0 ? '' : averageRating.toStringAsFixed(2),
+    );
+    addSummary(
+      'local_scope',
+      'SQLite المحلية لهذا الحساب/الجهاز؛ ليست إجمالاً سحابياً.',
+    );
+    addSummary(
+      'speaker_rating_basis',
+      'مشتق من تقييمات الجلسات المرتبطة بالمتحدث.',
+    );
+
+    for (final status in const [
+      'issued',
+      'used',
+      'expired',
+      'cancelled',
+      'missing',
+    ]) {
+      addRow({
+        'record_type': 'ticket_status',
+        'event_id': eventId,
+        'event_title': eventTitle,
+        'metric': status,
+        'value': '${ticketStatusCounts[status] ?? 0}',
+      });
+    }
+
+    for (final metrics in sessionMetrics) {
+      addRow({
+        'record_type': 'session',
+        'event_id': eventId,
+        'event_title': eventTitle,
+        'metric': 'ratings_by_session',
+        'session_id': metrics.sessionId,
+        'session_title': metrics.sessionTitle,
+        'speaker_id': metrics.speakerId ?? '',
+        'speaker_name': metrics.speakerName ?? '',
+        'unique_attendees': '${metrics.uniqueAttendees}',
+        'check_in_count': '${metrics.checkInCount}',
+        'rating_count': '${metrics.ratingCount}',
+        'average_rating': metrics.ratingCount == 0
+            ? ''
+            : metrics.averageRating.toStringAsFixed(2),
+        for (var stars = 1; stars <= 5; stars++)
+          'stars_$stars': '${metrics.ratingDistribution[stars] ?? 0}',
+      });
+    }
+
+    for (final metrics in speakerMetrics) {
+      addRow({
+        'record_type': 'speaker',
+        'event_id': eventId,
+        'event_title': eventTitle,
+        'metric': 'linked_session_count',
+        'value': '${metrics.sessionCount}',
+        'speaker_id': metrics.speakerId,
+        'speaker_name': metrics.speakerName,
+        'rating_count': '${metrics.ratingCount}',
+        'average_rating': metrics.ratingCount == 0
+            ? ''
+            : metrics.averageRating.toStringAsFixed(2),
+        for (var stars = 1; stars <= 5; stars++)
+          'stars_$stars': '${metrics.ratingDistribution[stars] ?? 0}',
+      });
+    }
+
+    for (final attendee in attendees) {
+      addRow({
+        'record_type': 'attendee',
+        'event_id': eventId,
+        'event_title': eventTitle,
+        'attendee_name': attendee.name,
+        'attendee_email': attendee.email,
+        'registered_at': attendee.registeredAt.toUtc().toIso8601String(),
+        'ticket_status': attendee.ticketStatus ?? 'missing',
+        'attended_sessions': '${attendee.attendedSessions}',
+      });
+    }
+
+    return '\uFEFF${rows.map((row) => row.join(',')).join('\r\n')}';
+  }
+
   String summaryCsv() => [
     ['metric', 'value'].map(_escape).join(','),
     ['event_title', eventTitle].map(_escape).join(','),
@@ -149,10 +292,20 @@ final class OrganizerEventReport {
       ['ticket_status_$status', '${counts[status] ?? 0}'],
   ];
 
+  static final RegExp _spreadsheetFormulaPrefix = RegExp(
+    r'^[\u0000-\u0020]*[=+\-@]',
+  );
+
   static String _escape(String value) {
-    final escaped = value.replaceAll('"', '""');
+    final safeValue = _spreadsheetFormulaPrefix.hasMatch(value)
+        ? "'$value"
+        : value;
+    final escaped = safeValue.replaceAll('"', '""');
     return '"$escaped"';
   }
+
+  static String _formatExportDate(DateTime? value) =>
+      value?.toUtc().toIso8601String() ?? '';
 }
 
 final class OrganizerReportFilter {
@@ -271,6 +424,9 @@ final class OrganizerReportService {
           .length,
       attendanceCheckInCount: checkIns,
       attendees: attendees,
+      filterFrom: from,
+      filterToExclusive: to,
+      ticketStatusFilter: ticketStatus,
       ratingCount: ratingCount,
       averageRating: _averageRating(ratingDistribution),
       ratingDistribution: ratingDistribution,
