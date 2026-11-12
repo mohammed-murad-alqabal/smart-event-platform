@@ -9,12 +9,14 @@ class SessionAttachmentTile extends StatelessWidget {
     required this.attachment,
     required this.onOpen,
     this.onDelete,
+    this.onCloudUpload,
     this.busy = false,
   });
 
   final SessionAttachment attachment;
   final VoidCallback? onOpen;
   final VoidCallback? onDelete;
+  final VoidCallback? onCloudUpload;
   final bool busy;
 
   @override
@@ -84,6 +86,12 @@ class SessionAttachmentTile extends StatelessWidget {
                     )
                   : const Icon(Icons.open_in_new_outlined),
             ),
+            if (onCloudUpload != null)
+              IconButton(
+                tooltip: 'رفع نسخة سحابية',
+                onPressed: busy ? null : onCloudUpload,
+                icon: const Icon(Icons.cloud_upload_outlined),
+              ),
             if (onDelete != null)
               IconButton(
                 tooltip: 'حذف المرفق',

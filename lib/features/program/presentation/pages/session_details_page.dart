@@ -36,7 +36,6 @@ class SessionDetailsPage extends ConsumerWidget {
                     onRetryEvent: () =>
                         ref.invalidate(eventProvider(session.eventId)),
                   ),
-                  SessionAttachmentsSection(sessionId: session.id),
                   const SizedBox(height: 14),
                   _RatingCard(
                     state: ratingState,
@@ -70,6 +69,11 @@ class SessionDetailsPage extends ConsumerWidget {
                       ScaffoldMessenger.of(context)
                           .showSnackBar(SnackBar(content: Text(message)));
                     },
+                  ),
+                  const SizedBox(height: 14),
+                  SessionAttachmentsSection(
+                    eventId: session.eventId,
+                    sessionId: session.id,
                   ),
                 ],
               ),

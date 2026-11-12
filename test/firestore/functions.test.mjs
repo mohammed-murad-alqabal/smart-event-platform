@@ -9,14 +9,19 @@ const FUNCTIONS_URL = `http://127.0.0.1:5001/${PROJECT_ID}/us-central1`;
 if (!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_EMULATOR_HOST) {
   throw new Error('Run with firebase emulators:exec (Auth, Firestore and Functions) for demo-smart-event-platform.');
 }
+if (!process.env.FIREBASE_STORAGE_EMULATOR_HOST) {
+  throw new Error('Run with the Storage Emulator enabled for demo-smart-event-platform.');
+}
 if (process.env.GCLOUD_PROJECT && process.env.GCLOUD_PROJECT !== PROJECT_ID) {
   throw new Error(`Refusing non-demo project: ${process.env.GCLOUD_PROJECT}`);
 }
 process.env.GCLOUD_PROJECT = PROJECT_ID;
 const { initializeApp } = await import('firebase-admin/app');
 const { getFirestore, Timestamp } = await import('firebase-admin/firestore');
+const { getStorage } = await import('firebase-admin/storage');
 const adminApp = initializeApp({ projectId: PROJECT_ID });
 const adminDb = getFirestore(adminApp);
+const adminStorage = getStorage(adminApp).bucket(`${PROJECT_ID}.appspot.com`);
 
 let sequence = 0;
 function unique(label) {
@@ -214,6 +219,15 @@ test('publication updates preserve count, enforce ownership and reject undersize
     eventId,
     requestId: 'update-registration-b',
   });
+  const firstNestedRegistration = await adminDb
+    .collection('public_events')
+    .doc(eventId)
+    .collection('registrations')
+    .doc(firstParticipant.uid)
+    .get();
+  assert.equal(firstNestedRegistration.get('eventId'), eventId);
+  assert.equal(firstNestedRegistration.get('userUid'), firstParticipant.uid);
+  assert.equal(firstNestedRegistration.get('status'), 'registered');
 
   await assert.rejects(
     call('publishPublicEvent', otherOrganizer.idToken, eventInput(eventId, 3)),
@@ -229,11 +243,21 @@ test('publication updates preserve count, enforce ownership and reject undersize
     call('publishPublicEvent', organizer.idToken, eventInput(eventId, 1)),
     (error) => error.code === 'FAILED_PRECONDITION',
   );
+  await adminDb.collection('public_event_control').doc(eventId).update({
+    sessionAttachmentsEnabled: true,
+    sessionAttachmentsConsentVersion: 'v1',
+    sessionAttachmentsConsentedAt: Timestamp.now(),
+  });
   const unpublish = eventInput(eventId, 3);
   unpublish.isPublished = false;
   const result = await call('publishPublicEvent', organizer.idToken, unpublish);
   assert.deepEqual(result, { eventId, isPublished: false, registeredCount: 2 });
   assert.equal((await adminDb.collection('public_events').doc(eventId).get()).get('isPublished'), false);
+  assert.equal(
+    (await adminDb.collection('public_event_control').doc(eventId).get())
+      .get('sessionAttachmentsEnabled'),
+    false,
+  );
 });
 
 test('same requestId is idempotent and does not increment registeredCount twice', async () => {
@@ -259,6 +283,11 @@ test('cancellation is idempotent and decrements registeredCount only once', asyn
   assert.equal(first.registrationId, registered.registrationId);
   assert.deepEqual(second, first);
   assert.equal((await adminDb.collection('public_events').doc(eventId).get()).get('registeredCount'), 0);
+  assert.equal(
+    (await adminDb.collection('public_events').doc(eventId)
+      .collection('registrations').doc(participant.uid).get()).get('status'),
+    'cancelled',
+  );
   const originalRetry = await call('registerForPublicEvent', participant.idToken, {
     eventId,
     requestId: 'cancel-request',
@@ -271,6 +300,11 @@ test('cancellation is idempotent and decrements registeredCount only once', asyn
   });
   assert.equal(newReservation.status, 'registered');
   assert.equal((await adminDb.collection('public_events').doc(eventId).get()).get('registeredCount'), 1);
+  assert.equal(
+    (await adminDb.collection('public_events').doc(eventId)
+      .collection('registrations').doc(participant.uid).get()).get('status'),
+    'registered',
+  );
 });
 
 test('organizer summary is owner-scoped and returns no roster or PII', async () => {
@@ -287,4 +321,60 @@ test('organizer summary is owner-scoped and returns no roster or PII', async () 
     call('getOrganizerEventSummary', otherOrganizer.idToken, { eventId }),
     (error) => error.code === 'PERMISSION_DENIED',
   );
+});
+
+test('deleting a public event removes its Storage attachments through the trigger', async () => {
+  const owner = await createAuthUser('organizer');
+  const participant = await createAuthUser('participant');
+  const eventId = unique('delete-attachments');
+  const eventRef = adminDb.collection('public_events').doc(eventId);
+  await eventRef.set({
+    id: eventId,
+    endsAt: Timestamp.fromDate(new Date('2030-01-01T12:00:00.000Z')),
+  });
+  await adminDb.collection('public_event_control').doc(eventId).set({
+    eventId,
+    ownerUid: owner.uid,
+    sessionAttachmentsEnabled: true,
+  });
+  await eventRef.collection('registrations').doc(participant.uid).set({
+    eventId,
+    userUid: participant.uid,
+    status: 'registered',
+    qrNonce: 'test-nonce',
+  });
+  const topLevelRegistration = adminDb.collection('public_event_registrations')
+    .doc(`registration-${eventId}-${participant.uid}`);
+  await topLevelRegistration.set({ eventId, userUid: participant.uid, status: 'registered' });
+  const idempotencyRecord = adminDb.collection('registration_idempotency')
+    .doc(`${eventId}_${participant.uid}_request`);
+  await idempotencyRecord.set({ eventId, uid: participant.uid, requestId: 'request' });
+
+  const attachment = adminStorage.file(
+    `events/${eventId}/session_attachments/session-1/file-1.pdf`,
+  );
+  await attachment.save(Buffer.from('%PDF-1.7 emulator cleanup test'), {
+    resumable: false,
+    metadata: { contentType: 'application/pdf' },
+  });
+  assert.equal((await attachment.exists())[0], true);
+
+  await eventRef.delete();
+
+  const deadline = Date.now() + 15_000;
+  while (Date.now() < deadline && (await attachment.exists())[0]) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  assert.equal(
+    (await attachment.exists())[0],
+    false,
+    'the onDocumentDeleted cleanup trigger should delete the event-scoped object',
+  );
+  assert.equal((await adminDb.collection('public_event_control').doc(eventId).get()).exists, false);
+  assert.equal(
+    (await eventRef.collection('registrations').doc(participant.uid).get()).exists,
+    false,
+  );
+  assert.equal((await topLevelRegistration.get()).exists, false);
+  assert.equal((await idempotencyRecord.get()).exists, false);
 });

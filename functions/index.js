@@ -2,8 +2,15 @@
 
 const crypto = require('node:crypto');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { onDocumentDeleted } = require('firebase-functions/v2/firestore');
+const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { initializeApp } = require('firebase-admin/app');
-const { getFirestore, FieldValue, Timestamp } = require('firebase-admin/firestore');
+const { getFirestore, FieldPath, FieldValue, Timestamp } = require('firebase-admin/firestore');
+const { getStorage } = require('firebase-admin/storage');
+const {
+  cleanupExpiredSessionAttachments,
+  cleanupSessionAttachmentsForEvent,
+} = require('./session_attachment_cleanup');
 
 initializeApp();
 const db = getFirestore();
@@ -127,9 +134,46 @@ function responseFromRegistration(eventId, id, registration, registeredCount) {
   return response;
 }
 
+function mirrorCallableRegistration(transaction, nestedRef, registration, eventId, uid, registeredCount) {
+  const createdAt = registration.get('createdAt') || Timestamp.now();
+  const updatedAt = registration.get('updatedAt') || createdAt;
+  const qrNonce = registration.get('qrNonce');
+  transaction.set(nestedRef, {
+    eventId,
+    userUid: uid,
+    status: registration.get('status'),
+    qrNonce: typeof qrNonce === 'string' && qrNonce.length > 0
+      ? qrNonce
+      : FieldValue.delete(),
+    createdAt,
+    updatedAt,
+    registeredCount,
+  }, { merge: true });
+}
+
 function savedIdempotentResponse(snapshot, fallback) {
   const response = snapshot.get('response');
   return response && typeof response === 'object' ? response : fallback;
+}
+
+async function deleteCollectionInBatches(collectionRef, { idPrefix = null } = {}) {
+  const pageSize = 400;
+  while (true) {
+    let query = collectionRef.orderBy(FieldPath.documentId()).limit(pageSize);
+    if (idPrefix !== null) {
+      query = query.startAt(idPrefix).endAt(`${idPrefix}\uf8ff`);
+    }
+    const snapshot = await query.get();
+    const documents = (snapshot.docs || []).filter((document) =>
+      idPrefix === null || document.id.startsWith(idPrefix),
+    );
+    if (documents.length === 0) break;
+
+    const batch = db.batch();
+    for (const document of documents) batch.delete(document.ref);
+    await batch.commit();
+    if (documents.length < pageSize) break;
+  }
 }
 
 exports.publishPublicEvent = onCall(async (request) => {
@@ -282,12 +326,17 @@ exports.publishPublicEvent = onCall(async (request) => {
       createdAt,
       registeredCount: existingCount,
     }, { merge: true });
-    transaction.set(controlRef, {
+    const controlUpdate = {
       eventId,
       ownerUid: uid,
       createdAt: controlSnapshot.exists ? controlSnapshot.get('createdAt') : now,
       updatedAt: now,
-    }, { merge: true });
+    };
+    if (!data.isPublished && controlSnapshot.exists &&
+        controlSnapshot.get('sessionAttachmentsEnabled') === true) {
+      controlUpdate.sessionAttachmentsEnabled = false;
+    }
+    transaction.set(controlRef, controlUpdate, { merge: true });
     return { eventId, isPublished: data.isPublished, registeredCount: existingCount };
   });
 
@@ -304,6 +353,7 @@ exports.registerForPublicEvent = onCall(async (request) => {
   const requestId = validateRequestId(data.requestId);
   const eventRef = db.collection(PUBLIC_EVENTS).doc(eventId);
   const registrationRef = db.collection(PARTICIPANT_REGISTRATIONS).doc(registrationId(eventId, uid));
+  const nestedRegistrationRef = eventRef.collection('registrations').doc(uid);
   const idempotencyRef = db.collection(REGISTRATION_IDEMPOTENCY).doc(idempotencyId(eventId, uid, requestId));
 
   return db.runTransaction(async (transaction) => {
@@ -319,12 +369,28 @@ exports.registerForPublicEvent = onCall(async (request) => {
     const existingRegistration = registrationSnapshot.exists ? registrationSnapshot : null;
     if (idempotencySnapshot.exists) {
       if (!existingRegistration) throw new HttpsError('internal', 'Idempotency record is inconsistent.');
+      mirrorCallableRegistration(
+        transaction,
+        nestedRegistrationRef,
+        existingRegistration,
+        eventId,
+        uid,
+        currentCount,
+      );
       return savedIdempotentResponse(
         idempotencySnapshot,
         responseFromRegistration(eventId, registrationRef.id, existingRegistration, currentCount),
       );
     }
     if (existingRegistration && existingRegistration.get('status') !== 'cancelled') {
+      mirrorCallableRegistration(
+        transaction,
+        nestedRegistrationRef,
+        existingRegistration,
+        eventId,
+        uid,
+        currentCount,
+      );
       const response = responseFromRegistration(eventId, registrationRef.id, existingRegistration, currentCount);
       transaction.create(idempotencyRef, {
         eventId, uid, requestId, registrationId: registrationRef.id,
@@ -349,10 +415,20 @@ exports.registerForPublicEvent = onCall(async (request) => {
     const nextCount = currentCount + 1;
     transaction.set(eventRef, { registeredCount: nextCount }, { merge: true });
     transaction.set(registrationRef, {
+      eventId,
       userUid: uid,
       status: 'registered',
       qrNonce,
       createdAt,
+    }, { merge: true });
+    transaction.set(nestedRegistrationRef, {
+      eventId,
+      userUid: uid,
+      status: 'registered',
+      qrNonce,
+      createdAt,
+      updatedAt: createdAt,
+      registeredCount: nextCount,
     }, { merge: true });
     const response = {
       registrationId: registrationRef.id,
@@ -379,6 +455,7 @@ exports.cancelPublicRegistration = onCall(async (request) => {
   const requestId = validateRequestId(data.requestId);
   const eventRef = db.collection(PUBLIC_EVENTS).doc(eventId);
   const registrationRef = db.collection(PARTICIPANT_REGISTRATIONS).doc(registrationId(eventId, uid));
+  const nestedRegistrationRef = eventRef.collection('registrations').doc(uid);
   const idempotencyRef = db.collection(REGISTRATION_IDEMPOTENCY)
     .doc(idempotencyId(eventId, uid, `cancel-${requestId}`));
 
@@ -394,6 +471,14 @@ exports.cancelPublicRegistration = onCall(async (request) => {
       ? eventSnapshot.get('registeredCount')
       : 0;
     if (idempotencySnapshot.exists) {
+      mirrorCallableRegistration(
+        transaction,
+        nestedRegistrationRef,
+        registrationSnapshot,
+        eventId,
+        uid,
+        currentCount,
+      );
       return savedIdempotentResponse(idempotencySnapshot, {
         registrationId: registrationRef.id,
         status: idempotencySnapshot.get('status'),
@@ -406,14 +491,25 @@ exports.cancelPublicRegistration = onCall(async (request) => {
       throw new HttpsError('failed-precondition', 'Registration is not cancellable.');
     }
     const nextCount = status === 'cancelled' ? currentCount : Math.max(0, currentCount - 1);
+    const updatedAt = Timestamp.now();
     if (status === 'registered') {
-      transaction.set(eventRef, { registeredCount: nextCount, updatedAt: Timestamp.now() }, { merge: true });
+      transaction.set(eventRef, { registeredCount: nextCount, updatedAt }, { merge: true });
       transaction.update(registrationRef, {
+        eventId,
         status: 'cancelled',
         qrNonce: FieldValue.delete(),
-        updatedAt: Timestamp.now(),
+        updatedAt,
       });
     }
+    transaction.set(nestedRegistrationRef, {
+      eventId,
+      userUid: uid,
+      status: 'cancelled',
+      qrNonce: FieldValue.delete(),
+      createdAt: registration.createdAt || updatedAt,
+      updatedAt,
+      registeredCount: nextCount,
+    }, { merge: true });
     const response = {
       registrationId: registrationRef.id,
       status: 'cancelled',
@@ -450,4 +546,46 @@ exports.getOrganizerEventSummary = onCall(async (request) => {
   const capacity = Number.isInteger(event.capacity) ? event.capacity : 0;
   const registeredCount = Number.isInteger(event.registeredCount) ? event.registeredCount : 0;
   return { eventId, capacity, registeredCount, remainingCapacity: Math.max(0, capacity - registeredCount) };
+});
+
+exports.cleanupExpiredSessionAttachmentsDaily = onSchedule({
+  schedule: 'every day 02:00',
+  timeZone: 'UTC',
+}, async () => cleanupExpiredSessionAttachments({
+  bucket: getStorage().bucket(),
+  firestore: db,
+}));
+
+// An explicit hard-delete of the public event requests an immediate privacy purge.
+exports.cleanupDeletedPublicEventSessionAttachments = onDocumentDeleted({
+  document: 'public_events/{eventId}',
+  retry: true,
+}, async (event) => {
+  const eventId = event.params.eventId;
+  const controlRef = db.collection(EVENT_CONTROL).doc(eventId);
+  const controlSnapshot = await controlRef.get();
+  if (controlSnapshot.exists && controlSnapshot.get('sessionAttachmentsEnabled') === true) {
+    await controlRef.update({
+      sessionAttachmentsEnabled: false,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+  }
+  await cleanupSessionAttachmentsForEvent({
+    bucket: getStorage().bucket(),
+    firestore: db,
+    eventId,
+  });
+  await deleteCollectionInBatches(
+    db.collection(PUBLIC_EVENTS).doc(eventId).collection('registrations'),
+  );
+  await deleteCollectionInBatches(
+    db.collection(PARTICIPANT_REGISTRATIONS),
+    { idPrefix: `registration-${eventId}-` },
+  );
+  await deleteCollectionInBatches(
+    db.collection(REGISTRATION_IDEMPOTENCY),
+    { idPrefix: `${eventId}_` },
+  );
+  if (controlSnapshot.exists) await controlRef.delete();
+  return { eventId, purged: true };
 });

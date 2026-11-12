@@ -19,6 +19,7 @@ import {
   deleteObject,
   getBytes,
   ref,
+  listAll,
   uploadBytes,
 } from 'firebase/storage';
 
@@ -57,23 +58,28 @@ beforeEach(async () => {
 
 function objectPath(
   targetEventId = eventId,
+  sessionId = 'session-1',
   attachmentId = 'attachment-1',
   extension = 'pdf',
 ) {
-  return `events/${targetEventId}/session_attachments/${attachmentId}/${extension}`;
+  return `events/${targetEventId}/session_attachments/${sessionId}/${attachmentId}.${extension}`;
 }
 
 function customMetadata(
   targetEventId = eventId,
+  sessionId = 'session-1',
   attachmentId = 'attachment-1',
   extension = 'pdf',
+  fileName = `materials.${extension}`,
   overrides = {},
 ) {
   return {
     eventId: targetEventId,
+    sessionId,
     attachmentId,
     extension,
     sha256: 'a'.repeat(64),
+    fileName,
     ...overrides,
   };
 }
@@ -90,16 +96,24 @@ async function upload(
   storage,
   {
     targetEventId = eventId,
+    sessionId = 'session-1',
     attachmentId = 'attachment-1',
     extension = 'pdf',
     size = 3,
     type = contentType(extension),
-    metadata = customMetadata(targetEventId, attachmentId, extension),
+    fileName = `materials.${extension}`,
+    metadata = customMetadata(
+      targetEventId,
+      sessionId,
+      attachmentId,
+      extension,
+      fileName,
+    ),
   } = {},
 ) {
   const target = ref(
     storage,
-    objectPath(targetEventId, attachmentId, extension),
+    objectPath(targetEventId, sessionId, attachmentId, extension),
   );
   return uploadBytes(target, new Uint8Array(size), {
     contentType: type,
@@ -172,6 +186,10 @@ test('the owner can upload allowed declared metadata only while consent is enabl
 
   await assertSucceeds(upload(ownerStorage));
   await assertSucceeds(getBytes(ref(ownerStorage, objectPath())));
+  assert.equal(
+    (await listAll(ref(ownerStorage, `events/${eventId}/session_attachments/session-1`))).items.length,
+    1,
+  );
   await assertFails(upload(otherOrganizerStorage));
 
   await environment.withSecurityRulesDisabled(async (context) => {
@@ -181,6 +199,13 @@ test('the owner can upload allowed declared metadata only while consent is enabl
     });
   });
   await assertFails(upload(ownerStorage, { attachmentId: 'after-revoke' }));
+  const participantStorage = environment
+    .authenticatedContext(participantUid)
+    .storage();
+  await assertFails(
+    listAll(ref(participantStorage, `events/${eventId}/session_attachments/session-1`)),
+  );
+  await assertFails(getBytes(ref(participantStorage, objectPath())));
 });
 
 test('registered participants can read while consent is enabled; cancelled and unregistered users cannot', async () => {
@@ -192,6 +217,10 @@ test('registered participants can read while consent is enabled; cancelled and u
     .authenticatedContext(participantUid)
     .storage();
   await assertSucceeds(getBytes(ref(participantStorage, objectPath())));
+  assert.equal(
+    (await listAll(ref(participantStorage, `events/${eventId}/session_attachments/session-1`))).items.length,
+    1,
+  );
 
   const outsiderStorage = environment
     .authenticatedContext('participant-b')
@@ -208,6 +237,35 @@ test('registered participants can read while consent is enabled; cancelled and u
     .authenticatedContext('cancelled-user')
     .storage();
   await assertFails(getBytes(ref(cancelledStorage, objectPath())));
+  await assertFails(
+    listAll(ref(cancelledStorage, `events/${eventId}/session_attachments/session-1`)),
+  );
+});
+
+test('participant storage access requires registration UID and event fields to match the document path', async () => {
+  await seedEvent();
+  const ownerStorage = environment.authenticatedContext(ownerUid).storage();
+  await assertSucceeds(upload(ownerStorage));
+
+  await environment.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(
+      doc(db, 'public_events', eventId, 'registrations', 'mismatched-uid'),
+      { eventId, userUid: 'someone-else', status: 'registered' },
+    );
+    await setDoc(
+      doc(db, 'public_events', eventId, 'registrations', 'mismatched-event'),
+      { eventId: 'another-event', userUid: 'mismatched-event', status: 'registered' },
+    );
+  });
+
+  for (const uid of ['mismatched-uid', 'mismatched-event']) {
+    const storage = environment.authenticatedContext(uid).storage();
+    await assertFails(getBytes(ref(storage, objectPath())));
+    await assertFails(
+      listAll(ref(storage, `events/${eventId}/session_attachments/session-1`)),
+    );
+  }
 });
 
 test('owner can remove an old object after consent is withdrawn', async () => {
@@ -240,7 +298,23 @@ test('rejects mismatched metadata, unsupported content type, and files over 25 M
   }));
   await assertFails(upload(ownerStorage, {
     attachmentId: 'wrong-event-metadata',
-    metadata: customMetadata(eventId, 'wrong-id', 'pdf'),
+    metadata: customMetadata(
+      eventId,
+      'session-1',
+      'wrong-id',
+      'pdf',
+      'materials.pdf',
+    ),
+  }));
+  await assertFails(upload(ownerStorage, {
+    attachmentId: 'wrong-session-metadata',
+    metadata: customMetadata(
+      eventId,
+      'other-session',
+      'wrong-session-metadata',
+      'pdf',
+      'materials.pdf',
+    ),
   }));
   await assertFails(upload(ownerStorage, {
     attachmentId: 'too-large',
