@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:open_filex/open_filex.dart';
@@ -29,6 +30,8 @@ abstract interface class SessionAttachmentFileStore {
   });
 
   Future<bool> exists(String relativePath);
+
+  Future<Uint8List> readBytes(String relativePath);
 
   Future<void> open(String relativePath);
 
@@ -177,6 +180,19 @@ final class LocalSessionAttachmentFileStore
   @override
   Future<bool> exists(String relativePath) async =>
       _resolve(relativePath).then((file) => file.exists());
+
+  @override
+  Future<Uint8List> readBytes(String relativePath) async {
+    final file = await _resolve(relativePath);
+    if (!await file.exists()) {
+      throw const FileSystemException('الملف غير موجود على هذا الجهاز.');
+    }
+    final size = await file.length();
+    if (size < 1 || size > maxFileSizeBytes) {
+      throw const FileSystemException('حجم الملف المحلي غير صالح للرفع.');
+    }
+    return file.readAsBytes();
+  }
 
   @override
   Future<void> open(String relativePath) async {

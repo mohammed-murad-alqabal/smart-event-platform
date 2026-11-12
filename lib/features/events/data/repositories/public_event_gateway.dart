@@ -368,6 +368,12 @@ final class FirebasePublicEventGateway implements PublicEventGateway {
           'createdAt': FieldValue.serverTimestamp(),
           'updatedAt': FieldValue.serverTimestamp(),
         });
+      } else if (!published &&
+          controlSnapshot.data()?['sessionAttachmentsEnabled'] == true) {
+        transaction.update(controlRef, {
+          'sessionAttachmentsEnabled': false,
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
       }
     });
   }

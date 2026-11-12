@@ -135,6 +135,7 @@ class _OrganizerSessionsPageState extends ConsumerState<OrganizerSessionsPage> {
                             onMaterials: () {
                               showSessionAttachmentsDialog(
                                 context,
+                                eventId: event.id,
                                 sessionId: sessions[index].id,
                                 sessionTitle: sessions[index].title,
                               );

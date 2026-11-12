@@ -42,6 +42,12 @@ service firebase.storage {
         && firestore.get(registrationPath(eventId, request.auth.uid)).data.status == 'registered';
     }
 
+    function mayReadEventAttachments(eventId) {
+      return isEventOwner(eventId)
+        || (hasAttachmentConsent(eventId)
+          && isRegisteredParticipant(eventId));
+    }
+
     function validContentType(extension) {
       return (extension == 'pdf'
           && request.resource.contentType == 'application/pdf')
@@ -51,37 +57,48 @@ service firebase.storage {
           && request.resource.contentType == 'application/vnd.openxmlformats-officedocument.presentationml.presentation');
     }
 
-    function validAttachmentUpload(eventId, attachmentId, extension) {
+    function validAttachmentUpload(eventId, sessionId, fileName) {
+      let metadata = request.resource.metadata;
+      let attachmentId = metadata.attachmentId;
+      let extension = metadata.extension;
       return request.resource.size > 0
         && request.resource.size <= 25 * 1024 * 1024
         && extension in ['pdf', 'ppt', 'pptx']
+        && sessionId.matches('^[A-Za-z0-9_-]{1,128}$')
         && attachmentId.matches('^[A-Za-z0-9_-]{1,128}$')
-        && request.resource.metadata is map
-        && request.resource.metadata.keys().hasAll([
-          'eventId', 'attachmentId', 'extension', 'sha256'
+        && fileName == attachmentId + '.' + extension
+        && metadata is map
+        && metadata.keys().hasAll([
+          'eventId', 'sessionId', 'attachmentId', 'extension', 'sha256', 'fileName'
         ])
-        && request.resource.metadata.keys().hasOnly([
-          'eventId', 'attachmentId', 'extension', 'sha256'
+        && metadata.keys().hasOnly([
+          'eventId', 'sessionId', 'attachmentId', 'extension', 'sha256', 'fileName'
         ])
-        && request.resource.metadata.eventId == eventId
-        && request.resource.metadata.attachmentId == attachmentId
-        && request.resource.metadata.extension == extension
-        && request.resource.metadata.sha256 is string
-        && request.resource.metadata.sha256.matches('^[a-f0-9]{64}$')
+        && metadata.eventId == eventId
+        && metadata.sessionId == sessionId
+        && metadata.attachmentId == attachmentId
+        && metadata.extension == extension
+        && metadata.fileName is string
+        && metadata.fileName.size() > 0
+        && metadata.fileName.size() <= 240
+        && metadata.sha256 is string
+        && metadata.sha256.matches('^[a-f0-9]{64}$')
         && validContentType(extension);
     }
 
-    match /events/{eventId}/session_attachments/{attachmentId}/{extension} {
-      allow read: if isEventOwner(eventId)
-        || (hasAttachmentConsent(eventId)
-          && isRegisteredParticipant(eventId));
+    match /events/{eventId}/session_attachments/{sessionId}/{fileName} {
+      allow read: if mayReadEventAttachments(eventId);
 
       allow create, update: if isEventOwner(eventId)
         && hasAttachmentConsent(eventId)
-        && validAttachmentUpload(eventId, attachmentId, extension);
+        && validAttachmentUpload(eventId, sessionId, fileName);
 
       // The owner may remove cloud copies after withdrawing consent.
       allow delete: if isEventOwner(eventId);
+    }
+
+    match /events/{eventId}/session_attachments/{sessionId}/{allPaths=**} {
+      allow list: if mayReadEventAttachments(eventId);
     }
 
     match /{allPaths=**} {

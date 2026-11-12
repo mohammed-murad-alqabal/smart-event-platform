@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart' as firebase_auth;
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/notifications/local_notification_service.dart';
@@ -22,10 +23,14 @@ import '../features/events/data/repositories/public_event_gateway.dart';
 import '../features/program/domain/entities/room.dart';
 import '../features/program/domain/entities/session.dart';
 import '../features/program/domain/entities/speaker.dart';
+import '../features/program/domain/entities/cloud_session_attachment.dart';
 import '../features/program/data/repositories/session_attachment_repository_impl.dart';
+import '../features/program/data/services/firebase_session_attachment_cloud_gateway.dart';
 import '../features/program/data/services/session_attachment_file_store.dart';
 import '../features/program/data/services/session_attachment_picker.dart';
+import '../features/program/data/services/session_attachment_cloud_service.dart';
 import '../features/program/domain/entities/session_attachment.dart';
+import '../features/program/domain/repositories/session_attachment_cloud_gateway.dart';
 import '../features/program/domain/repositories/session_attachment_repository.dart';
 import '../features/organizer/domain/organizer_management_service.dart';
 import '../features/organizer/domain/organizer_report_service.dart';
@@ -47,6 +52,10 @@ final firebaseAuthProvider = Provider<firebase_auth.FirebaseAuth>(
 
 final firestoreProvider = Provider<FirebaseFirestore>(
   (ref) => FirebaseFirestore.instance,
+);
+
+final firebaseStorageProvider = Provider<FirebaseStorage>(
+  (ref) => FirebaseStorage.instance,
 );
 
 // Opt in only after the matching client-write Firestore Rules are deployed.
@@ -248,6 +257,53 @@ final sessionAttachmentsProvider =
         sessionAttachmentRepositoryProvider.future,
       );
       return repository.listForSession(sessionId);
+    });
+
+final sessionAttachmentCloudGatewayProvider =
+    Provider<SessionAttachmentCloudGateway>(
+      (ref) => FirebaseSessionAttachmentCloudGateway(
+        auth: ref.watch(firebaseAuthProvider),
+        firestore: ref.watch(firestoreProvider),
+        storage: ref.watch(firebaseStorageProvider),
+      ),
+    );
+
+final sessionAttachmentCloudServiceProvider =
+    FutureProvider<SessionAttachmentCloudService>((ref) async {
+      final data = await ref.watch(localAppDataProvider.future);
+      final user = await ref.watch(currentUserProvider.future);
+      final repository = await ref.watch(
+        sessionAttachmentRepositoryProvider.future,
+      );
+      final uid = ref.read(firebaseAuthProvider).currentUser?.uid ?? user?.id;
+      return SessionAttachmentCloudService(
+        database: data.database,
+        localRepository: repository,
+        fileStore: LocalSessionAttachmentFileStore(
+          scopeId: user?.id ?? 'guest',
+        ),
+        gateway: ref.watch(sessionAttachmentCloudGatewayProvider),
+        userId: uid,
+      );
+    });
+
+final sessionAttachmentCloudConsentProvider =
+    FutureProvider.family<AttachmentCloudConsent, String>((ref, eventId) async {
+      final service = await ref.watch(
+        sessionAttachmentCloudServiceProvider.future,
+      );
+      return service.consentForOwner(eventId);
+    });
+
+final cloudSessionAttachmentsProvider =
+    FutureProvider.family<List<CloudSessionAttachment>, (String, String)>((
+      ref,
+      scope,
+    ) async {
+      final service = await ref.watch(
+        sessionAttachmentCloudServiceProvider.future,
+      );
+      return service.listForSession(eventId: scope.$1, sessionId: scope.$2);
     });
 
 final currentUserProvider = FutureProvider<User?>((ref) async {

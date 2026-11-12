@@ -512,15 +512,29 @@ test('a participant may still cancel their own registration after the owner unpu
       ownerUid: 'organizer-a',
       createdAt: Timestamp.now(),
       updatedAt: Timestamp.now(),
+      sessionAttachmentsEnabled: true,
+      sessionAttachmentsConsentVersion: 'v1',
+      sessionAttachmentsConsentedAt: Timestamp.now(),
     });
   });
   const participant = environment.authenticatedContext('participant-a').firestore();
   const organizer = environment.authenticatedContext('organizer-a').firestore();
   await assertSucceeds(reserve(participant, 'unpublished-cancel-event', 'participant-a'));
-  await assertSucceeds(updateDoc(eventRef(organizer, 'unpublished-cancel-event'), {
+  const unpublishBatch = writeBatch(organizer);
+  unpublishBatch.update(eventRef(organizer, 'unpublished-cancel-event'), {
     isPublished: false,
     updatedAt: serverTimestamp(),
-  }));
+  });
+  unpublishBatch.update(doc(organizer, 'public_event_control', 'unpublished-cancel-event'), {
+    sessionAttachmentsEnabled: false,
+    updatedAt: serverTimestamp(),
+  });
+  await assertSucceeds(unpublishBatch.commit());
+  assert.equal(
+    (await getDoc(doc(organizer, 'public_event_control', 'unpublished-cancel-event')))
+      .data().sessionAttachmentsEnabled,
+    false,
+  );
   await assertSucceeds(getDoc(eventRef(participant, 'unpublished-cancel-event')));
   await assertSucceeds(cancel(participant, 'unpublished-cancel-event', 'participant-a'));
   assert.equal((await getDoc(eventRef(organizer, 'unpublished-cancel-event'))).data().registeredCount, 0);

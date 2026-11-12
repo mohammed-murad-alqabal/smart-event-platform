@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +10,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import '../../../lib/core/database/database_constants.dart';
 import '../../../lib/core/database/local_database.dart';
 import '../../../lib/core/database/sqflite_local_database.dart';
+import '../../../lib/features/program/domain/entities/cloud_session_attachment.dart';
 import '../../../lib/features/program/data/repositories/session_attachment_repository_impl.dart';
 import '../../../lib/features/program/data/services/session_attachment_file_store.dart';
 import '../../../lib/features/program/data/services/session_attachment_picker.dart';
@@ -39,6 +42,207 @@ void main() {
       expect(store.openCount, 1);
     },
   );
+
+  test('يحفظ النسخة السحابية بعد تطابق الحجم وبصمة SHA-256 محلياً', () async {
+    final database = await _databaseWithSession();
+    final store = _FakeStore();
+    final repository = _repository(database, _FakePicker(null), store);
+    final remote = _cloudAttachment();
+
+    final downloaded = await repository.addDownloaded(
+      remote,
+      Uint8List.fromList(_pdfBytes),
+    );
+
+    expect(downloaded.id, startsWith('cloud-'));
+    expect(downloaded.fileName, remote.fileName);
+    expect(downloaded.sha256, remote.sha256);
+    expect(await repository.listForSession('session-1'), hasLength(1));
+    expect(store.files, hasLength(1));
+  });
+
+  test(
+    'يعيد تنزيل النسخة المحلية المفقودة أو التالفة بدلاً من إرجاع سجل فقط',
+    () async {
+      final database = await _databaseWithSession();
+      final store = _FakeStore();
+      final repository = _repository(database, _FakePicker(null), store);
+      final remote = _cloudAttachment();
+      final first = await repository.addDownloaded(
+        remote,
+        Uint8List.fromList(_pdfBytes),
+      );
+      final row = await database.findById(
+        DatabaseConstants.sessionAttachments,
+        first.id,
+      );
+      final relativePath = row!['relative_path']! as String;
+
+      final corruptBytes = List<int>.from(_pdfBytes)..[0] ^= 0xff;
+      store.files[relativePath] = corruptBytes;
+      await expectLater(
+        repository.open(first.id),
+        throwsA(isA<SessionAttachmentFailure>()),
+      );
+      final repairedCorrupt = await repository.addDownloaded(
+        remote,
+        Uint8List.fromList(_pdfBytes),
+      );
+      expect(repairedCorrupt.id, first.id);
+      expect(store.files[relativePath], _pdfBytes);
+
+      await store.delete(relativePath);
+      final repairedMissing = await repository.addDownloaded(
+        remote,
+        Uint8List.fromList(_pdfBytes),
+      );
+      expect(repairedMissing.id, first.id);
+      expect(store.files[relativePath], _pdfBytes);
+      expect(
+        (await repository.listForSession('session-1')).single.isAvailable,
+        isTrue,
+      );
+    },
+  );
+
+  test(
+    'يسلسل تنزيلات متزامنة لنفس session وSHA دون حذف الملف المكتوب',
+    () async {
+      final database = await _databaseWithSession();
+      final store = _FakeStore();
+      final repository = _repository(database, _FakePicker(null), store);
+      final bytes = Uint8List.fromList(_pdfBytes);
+
+      final results = await Future.wait([
+        repository.addDownloaded(_cloudAttachment(id: 'cloud-object-a'), bytes),
+        repository.addDownloaded(_cloudAttachment(id: 'cloud-object-b'), bytes),
+      ]);
+
+      expect(results, hasLength(2));
+      expect(results[0].id, results[1].id);
+      expect(store.files, hasLength(1));
+      expect(store.files.values.single, _pdfBytes);
+      expect(
+        await database.query(DatabaseConstants.sessionAttachments),
+        hasLength(1),
+      );
+    },
+  );
+
+  test(
+    'ينتظر list/reconcile اكتمال حفظ الملف قبل تنظيف الملفات اليتيمة',
+    () async {
+      final database = await _databaseWithSession();
+      final store = _FakeStore()..pauseAfterWrite = true;
+      final repository = _repository(
+        database,
+        _FakePicker(_source('race.pdf', _pdfBytes)),
+        store,
+      );
+
+      final adding = repository.addFromPicker('session-1');
+      await store.saveWritten.future;
+      var listFinished = false;
+      final listing = repository.listForSession('session-1').then((items) {
+        listFinished = true;
+        return items;
+      });
+      await Future<void>.delayed(Duration.zero);
+      expect(listFinished, isFalse);
+
+      store.allowSaveReturn.complete();
+      final added = await adding;
+      final items = await listing;
+      expect(items, hasLength(1));
+      expect(items.single.id, added!.id);
+      expect(items.single.isAvailable, isTrue);
+      expect(store.files, hasLength(1));
+    },
+  );
+
+  test('لا يتداخل حذف المرفق مع إصلاح النسخة السحابية نفسها', () async {
+    final database = await _databaseWithSession();
+    final store = _FakeStore();
+    final repository = _repository(database, _FakePicker(null), store);
+    final remote = _cloudAttachment();
+    final original = await repository.addDownloaded(
+      remote,
+      Uint8List.fromList(_pdfBytes),
+    );
+    final originalRow = await database.findById(
+      DatabaseConstants.sessionAttachments,
+      original.id,
+    );
+    final relativePath = originalRow!['relative_path']! as String;
+    store.files[relativePath] = List<int>.from(_pdfBytes)..[0] ^= 0xff;
+
+    store.pauseAfterWrite = true;
+    final repair = repository.addDownloaded(
+      remote,
+      Uint8List.fromList(_pdfBytes),
+    );
+    await store.saveWritten.future;
+    var deleteFinished = false;
+    final deletion = repository.delete(original.id).then((_) {
+      deleteFinished = true;
+    });
+    await Future<void>.delayed(Duration.zero);
+    expect(deleteFinished, isFalse);
+    expect(store.deleteCount, 1);
+    expect(
+      (await database.findById(
+        DatabaseConstants.sessionAttachments,
+        original.id,
+      ))?['status'],
+      'active',
+    );
+
+    store.allowSaveReturn.complete();
+    await repair;
+    await deletion;
+    expect(
+      await database.findById(
+        DatabaseConstants.sessionAttachments,
+        original.id,
+      ),
+      isNull,
+    );
+    expect(store.files, isEmpty);
+    expect(store.deleteCount, 2);
+  });
+
+  test(
+    'يرفض ملفاً سحابياً ببصمة مختلفة ولا يترك ملفاً محلياً يتيماً',
+    () async {
+      final database = await _databaseWithSession();
+      final store = _FakeStore();
+      final repository = _repository(database, _FakePicker(null), store);
+
+      await expectLater(
+        repository.addDownloaded(
+          _cloudAttachment(hash: 'f' * 64),
+          Uint8List.fromList(_pdfBytes),
+        ),
+        throwsA(isA<SessionAttachmentFailure>()),
+      );
+
+      expect(store.files, isEmpty);
+      expect(await repository.listForSession('session-1'), isEmpty);
+    },
+  );
+
+  test('يرفض metadata تربط الملف بفعالية أخرى', () async {
+    final database = await _databaseWithSession();
+    final repository = _repository(database, _FakePicker(null), _FakeStore());
+
+    await expectLater(
+      repository.addDownloaded(
+        _cloudAttachment(eventId: 'event-other'),
+        Uint8List.fromList(_pdfBytes),
+      ),
+      throwsA(isA<SessionAttachmentFailure>()),
+    );
+  });
 
   test('يبقى المرفق قابلاً للفتح بعد إغلاق SQLite وإعادة فتحها', () async {
     sqfliteFfiInit();
@@ -428,6 +632,24 @@ Future<LocalDatabase> _databaseWithSession() async {
   return database;
 }
 
+CloudSessionAttachment _cloudAttachment({
+  String eventId = 'event-1',
+  String sessionId = 'session-1',
+  String id = 'cloud-attachment-1',
+  String? hash,
+}) => CloudSessionAttachment(
+  eventId: eventId,
+  sessionId: sessionId,
+  id: id,
+  fileName: 'برنامج.pdf',
+  extension: 'pdf',
+  mimeType: 'application/pdf',
+  sizeBytes: _pdfBytes.length,
+  sha256: hash ?? sha256.convert(_pdfBytes).toString(),
+  storagePath: 'events/$eventId/session_attachments/$sessionId/$id.pdf',
+  uploadedAt: DateTime.utc(2026, 5, 1, 10),
+);
+
 SessionAttachmentRepositoryImpl _repository(
   LocalDatabase database,
   _FakePicker picker,
@@ -458,8 +680,12 @@ final class _FakePicker implements SessionAttachmentPicker {
 
 final class _FakeStore implements SessionAttachmentFileStore {
   final Map<String, List<int>> files = {};
+  final Completer<void> saveWritten = Completer<void>();
+  final Completer<void> allowSaveReturn = Completer<void>();
+  bool pauseAfterWrite = false;
   bool failDelete = false;
   int openCount = 0;
+  int deleteCount = 0;
 
   @override
   Future<StoredSessionAttachmentFile> save({
@@ -481,6 +707,10 @@ final class _FakeStore implements SessionAttachmentFileStore {
     final relativePath =
         'session_materials/$sessionId/$attachmentId.$extension';
     files[relativePath] = bytes;
+    if (pauseAfterWrite) {
+      if (!saveWritten.isCompleted) saveWritten.complete();
+      await allowSaveReturn.future;
+    }
     return StoredSessionAttachmentFile(
       relativePath: relativePath,
       sha256: sha256.convert(bytes).toString(),
@@ -493,6 +723,13 @@ final class _FakeStore implements SessionAttachmentFileStore {
       files.containsKey(relativePath);
 
   @override
+  Future<Uint8List> readBytes(String relativePath) async {
+    final bytes = files[relativePath];
+    if (bytes == null) throw const FileSystemException('غير موجود.');
+    return Uint8List.fromList(bytes);
+  }
+
+  @override
   Future<void> open(String relativePath) async {
     if (!files.containsKey(relativePath)) {
       throw const FileSystemException('غير موجود.');
@@ -502,6 +739,7 @@ final class _FakeStore implements SessionAttachmentFileStore {
 
   @override
   Future<void> delete(String relativePath) async {
+    deleteCount++;
     if (failDelete) throw const FileSystemException('فشل مؤقت.');
     files.remove(relativePath);
   }
