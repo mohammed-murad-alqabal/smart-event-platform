@@ -1127,7 +1127,7 @@ class _RatingBody extends ConsumerWidget {
             ),
             const SizedBox(height: 14),
             const Text(
-              'يُحسب المتوسط من سجلات SQLite ولا تُرسل التقييمات إلى الشبكة.',
+              'يعكس هذا المتوسط سجلات SQLite المتاحة لهذا الحساب فقط. إذا فُعّلت المزامنة، تُرسل السجلات إلى مساحة UID الخاصة بالحساب ولا تصبح مرئية للحسابات الأخرى.',
               style: TextStyle(color: AppColors.muted),
             ),
           ],

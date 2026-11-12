@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../../lib/core/database/database_constants.dart';
 import '../../../lib/core/sync/sync_operation.dart';
 import '../../../lib/core/sync/sync_queue_repository.dart';
 import '../../../lib/features/auth/domain/entities/user.dart';
@@ -561,6 +562,276 @@ void main() {
       throwsA(isA<OrganizerCrudFailure>()),
     );
   });
+
+  test(
+    'يجمع FR-09 ضمن الفعالية المملوكة ويطبق تعريفات الفريد والتقييمات والحالات',
+    () async {
+      final database = await openTestDatabase();
+      for (final id in [
+        organizer.id,
+        'participant-1',
+        'participant-2',
+        'participant-3',
+        'participant-4',
+        'other-organizer',
+        'other-participant',
+      ]) {
+        await database.insert(
+          DatabaseConstants.users,
+          userValues(
+            id: id,
+            role: id == organizer.id ? organizer.role : 'participant',
+          ),
+        );
+      }
+      await database.insert(
+        DatabaseConstants.events,
+        eventValues(id: 'event-owned', organizerId: organizer.id),
+      );
+      await database.insert(
+        DatabaseConstants.events,
+        eventValues(id: 'event-owned-2', organizerId: organizer.id),
+      );
+      await database.insert(
+        DatabaseConstants.events,
+        eventValues(id: 'event-other', organizerId: 'other-organizer'),
+      );
+      for (final (id, eventId, name) in [
+        ('speaker-1', 'event-owned', 'متحدث أول'),
+        ('speaker-2', 'event-owned', 'متحدث ثان'),
+        ('speaker-other', 'event-other', 'متحدث آخر'),
+      ]) {
+        await database.insert(DatabaseConstants.speakers, {
+          'id': id,
+          'event_id': eventId,
+          'name': name,
+          'bio': '',
+        });
+      }
+      for (final (id, eventId, speakerId, title, startsAt) in [
+        (
+          'session-1',
+          'event-owned',
+          'speaker-1',
+          'الجلسة الأولى',
+          '2026-05-01T09:00:00.000Z',
+        ),
+        (
+          'session-2',
+          'event-owned',
+          'speaker-2',
+          'الجلسة الثانية',
+          '2026-05-01T11:00:00.000Z',
+        ),
+        (
+          'session-3',
+          'event-owned-2',
+          null,
+          'جلسة المحفظة الثانية',
+          '2026-06-01T09:00:00.000Z',
+        ),
+        (
+          'session-other',
+          'event-other',
+          'speaker-other',
+          'جلسة خارج الملكية',
+          '2026-05-01T09:00:00.000Z',
+        ),
+      ]) {
+        await database.insert(DatabaseConstants.sessions, {
+          'id': id,
+          'event_id': eventId,
+          'speaker_id': speakerId,
+          'title': title,
+          'description': '',
+          'starts_at': startsAt,
+          'ends_at': DateTime.parse(startsAt)
+              .add(const Duration(hours: 1))
+              .toIso8601String(),
+        });
+      }
+
+      Future<void> addTicket({
+        required String registrationId,
+        required String eventId,
+        required String userId,
+        required String ticketId,
+        required String status,
+        String createdAt = '2026-04-01T09:00:00.000Z',
+      }) async {
+        await database.insert(DatabaseConstants.registrations, {
+          'id': registrationId,
+          'event_id': eventId,
+          'user_id': userId,
+          'created_at': createdAt,
+        });
+        await database.insert(DatabaseConstants.tickets, {
+          'id': ticketId,
+          'registration_id': registrationId,
+          'qr_nonce': 'nonce-$ticketId',
+          'issued_at': '2026-04-01T09:00:00.000Z',
+          'status': status,
+        });
+      }
+
+      await addTicket(
+        registrationId: 'registration-1',
+        eventId: 'event-owned',
+        userId: 'participant-1',
+        ticketId: 'ticket-1',
+        status: 'used',
+        createdAt: '2026-04-10T09:00:00.000Z',
+      );
+      await addTicket(
+        registrationId: 'registration-2',
+        eventId: 'event-owned',
+        userId: 'participant-2',
+        ticketId: 'ticket-2',
+        status: 'issued',
+      );
+      await addTicket(
+        registrationId: 'registration-3',
+        eventId: 'event-owned',
+        userId: 'participant-3',
+        ticketId: 'ticket-3',
+        status: 'expired',
+      );
+      await addTicket(
+        registrationId: 'registration-4',
+        eventId: 'event-owned',
+        userId: 'participant-4',
+        ticketId: 'ticket-4',
+        status: 'cancelled',
+      );
+      await addTicket(
+        registrationId: 'registration-5',
+        eventId: 'event-owned-2',
+        userId: 'participant-1',
+        ticketId: 'ticket-5',
+        status: 'used',
+      );
+      await addTicket(
+        registrationId: 'registration-other',
+        eventId: 'event-other',
+        userId: 'other-participant',
+        ticketId: 'ticket-other',
+        status: 'used',
+      );
+
+      for (final (id, ticketId, sessionId) in [
+        ('attendance-1', 'ticket-1', 'session-1'),
+        ('attendance-2', 'ticket-1', 'session-2'),
+        ('attendance-3', 'ticket-2', 'session-1'),
+        ('attendance-4', 'ticket-5', 'session-3'),
+        ('attendance-other', 'ticket-other', 'session-other'),
+      ]) {
+        await database.insert(DatabaseConstants.attendance, {
+          'id': id,
+          'ticket_id': ticketId,
+          'session_id': sessionId,
+          'checked_in_at': '2026-05-01T09:30:00.000Z',
+        });
+      }
+      for (final (id, userId, sessionId, stars) in [
+        ('rating-1', 'participant-1', 'session-1', 5),
+        ('rating-2', 'participant-2', 'session-1', 3),
+        ('rating-3', 'participant-1', 'session-2', 4),
+        ('rating-4', 'participant-1', 'session-3', 2),
+        ('rating-other', 'other-participant', 'session-other', 1),
+      ]) {
+        await database.insert(DatabaseConstants.sessionRatings, {
+          'id': id,
+          'user_id': userId,
+          'session_id': sessionId,
+          'stars': stars,
+          'rated_at': '2026-05-02T09:00:00.000Z',
+        });
+      }
+
+      final reports = OrganizerReportService(
+        OrganizerManagementService(database),
+      );
+      final report = await reports.eventReport(
+        actor: organizer,
+        eventId: 'event-owned',
+      );
+      expect(report.registrationCount, 4);
+      expect(report.attendedParticipantCount, 2);
+      expect(report.attendanceCheckInCount, 3);
+      expect(report.sessionMetrics.map((metric) => metric.sessionTitle), [
+        'الجلسة الأولى',
+        'الجلسة الثانية',
+      ]);
+      expect(report.sessionMetrics.map((metric) => metric.uniqueAttendees), [
+        2,
+        1,
+      ]);
+      expect(report.sessionMetrics.map((metric) => metric.checkInCount), [
+        2,
+        1,
+      ]);
+      expect(report.sessionMetrics.map((metric) => metric.ratingCount), [2, 1]);
+      expect(report.sessionMetrics.first.averageRating, 4);
+      expect(report.sessionMetrics.first.ratingDistribution, {
+        1: 0,
+        2: 0,
+        3: 1,
+        4: 0,
+        5: 1,
+      });
+      expect(report.ratingCount, 3);
+      expect(report.averageRating, 4);
+      expect(report.ratingDistribution, {1: 0, 2: 0, 3: 1, 4: 1, 5: 1});
+      expect(report.ticketStatusCounts, {
+        'issued': 1,
+        'used': 1,
+        'expired': 1,
+        'cancelled': 1,
+        'missing': 0,
+      });
+      expect(report.speakerMetrics, hasLength(2));
+      expect(report.speakerMetrics.first.speakerName, 'متحدث أول');
+      expect(report.speakerMetrics.first.averageRating, 4);
+      expect(report.speakerMetrics.first.sessionCount, 1);
+
+      final expiredOnly = await reports.eventReport(
+        actor: organizer,
+        eventId: 'event-owned',
+        ticketStatus: 'expired',
+      );
+      expect(expiredOnly.registrationCount, 1);
+      expect(expiredOnly.ticketStatusCounts['expired'], 1);
+      expect(expiredOnly.attendanceCheckInCount, 0);
+      expect(expiredOnly.ratingCount, 0);
+      final dateFiltered = await reports.eventReport(
+        actor: organizer,
+        eventId: 'event-owned',
+        from: DateTime.utc(2026, 4, 5),
+      );
+      expect(dateFiltered.registrationCount, 1);
+      expect(dateFiltered.attendedParticipantCount, 1);
+      expect(dateFiltered.attendanceCheckInCount, 2);
+      expect(dateFiltered.ratingCount, 2);
+      expect(dateFiltered.averageRating, 4.5);
+      expect(dateFiltered.ticketStatusCounts['used'], 1);
+      await expectLater(
+        reports.eventReport(actor: organizer, eventId: 'event-other'),
+        throwsA(isA<OrganizerCrudFailure>()),
+      );
+
+      final summary = await reports.operationalSummary(
+        actor: organizer,
+        now: DateTime.utc(2026, 4, 1),
+      );
+      expect(summary.totalEvents, 2);
+      expect(summary.totalUniqueParticipants, 2);
+      expect(summary.totalCheckIns, 4);
+      expect(summary.ratingCount, 4);
+      expect(summary.averageRating, 3.5);
+      expect(summary.ticketStatusCounts['used'], 2);
+      expect(summary.ticketStatusCounts['expired'], 1);
+    },
+  );
 
   test('ينشئ ملخص التشغيل ويحدد الفعاليات القريبة من السعة', () async {
     final database = await openTestDatabase();

@@ -57,6 +57,17 @@ final _fixtureSummary = OrganizerOperationalSummary(
   upcomingEvents: _fixtureOrganizerEvents,
   totalRegistrations: 214,
   totalCheckIns: 168,
+  totalUniqueParticipants: 143,
+  ratingCount: 52,
+  averageRating: 4.3,
+  ratingDistribution: {1: 1, 2: 2, 3: 8, 4: 16, 5: 25},
+  ticketStatusCounts: {
+    'issued': 46,
+    'used': 168,
+    'expired': 3,
+    'cancelled': 7,
+    'missing': 0,
+  },
   lowCapacityEvents: [_fixtureOrganizerEvents.first],
 );
 
@@ -107,10 +118,15 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(OrganizerDashboardPage), findsOneWidget);
-      expect(find.text('ملتقى التقنية والابتكار'), findsOneWidget);
       expect(find.text('168'), findsOneWidget);
       expect(find.text('214'), findsOneWidget);
       expect(find.text('3'), findsOneWidget);
+      expect(find.text('143'), findsOneWidget);
+      expect(find.text('52'), findsOneWidget);
+      expect(find.text('4.3'), findsOneWidget);
+      expect(find.text('الحضور الفريد'), findsOneWidget);
+      expect(find.text('دخول الجلسات'), findsOneWidget);
+      expect(find.textContaining('منتهية 3'), findsOneWidget);
 
       await expectLater(
         find.byType(OrganizerDashboardPage),

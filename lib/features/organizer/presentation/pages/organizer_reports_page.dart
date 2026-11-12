@@ -97,6 +97,7 @@ class _OrganizerReportsPageState extends ConsumerState<OrganizerReportsPage> {
           }
 
           return ListView(
+            key: const Key('organizer-reports-scroll'),
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
             children: [
               const DesignSectionTitle('تصدير التقارير المحلية'),
@@ -128,6 +129,7 @@ class _OrganizerReportsPageState extends ConsumerState<OrganizerReportsPage> {
                   DropdownMenuItem(value: 'all', child: Text('كل الحالات')),
                   DropdownMenuItem(value: 'issued', child: Text('صادرة')),
                   DropdownMenuItem(value: 'used', child: Text('مستخدمة')),
+                  DropdownMenuItem(value: 'expired', child: Text('منتهية')),
                   DropdownMenuItem(value: 'cancelled', child: Text('ملغاة')),
                 ],
                 onChanged: (value) =>
@@ -164,6 +166,13 @@ class _OrganizerReportsPageState extends ConsumerState<OrganizerReportsPage> {
                     child: const Text('مسح الفترة'),
                   ),
                 ),
+              const Padding(
+                padding: EdgeInsets.only(top: 4),
+                child: Text(
+                  'الفترة حسب تاريخ التسجيل، وحالة التذكرة؛ ويؤثر الفلتران في جميع أرقام التقرير.',
+                  style: TextStyle(color: AppColors.muted),
+                ),
+              ),
               const SizedBox(height: 16),
               if (selection == null)
                 const EmptyStateView(
@@ -321,14 +330,18 @@ class _ReportContent extends StatelessWidget {
         ),
       ),
       _ReportPreviewCard(
-        title: 'تقرير التقييمات والتبادل الشبكي',
-        description: 'هذه البيانات ليست جزءاً من نموذج تقرير المنظم الحالي.',
-        value: 'غير متاح لهذا النطاق',
-        icon: Icons.info_outline,
+        title: 'تقييمات الجلسات والمتحدثين',
+        description: 'متوسطات الجلسات؛ ومتوسط المتحدث مشتق من جلساته المرتبطة.',
+        value: report.ratingCount == 0
+            ? 'لا توجد تقييمات محلية'
+            : '${report.averageRating.toStringAsFixed(1)} من 5 • ${report.ratingCount} تقييم',
+        icon: Icons.star_outline,
         onPreview: () => _showPreview(
           context,
-          'بيانات غير متاحة',
-          'لا توجد سجلات تقييم أو جهات اتصال مرتبطة بهذا التقرير يمكن تصديرها بأمان.',
+          'توزيع تقييمات الجلسات',
+          report.ratingCount == 0
+              ? 'لا توجد تقييمات محلية للفعالية المحددة.'
+              : 'عدد التقييمات: ${report.ratingCount}\nالمتوسط: ${report.averageRating.toStringAsFixed(2)} من 5\n${_starDistributionLabel(report.ratingDistribution)}',
         ),
       ),
       const SizedBox(height: 12),
@@ -338,7 +351,7 @@ class _ReportContent extends StatelessWidget {
         physics: const NeverScrollableScrollPhysics(),
         crossAxisSpacing: 10,
         mainAxisSpacing: 10,
-        childAspectRatio: 1.7,
+        childAspectRatio: 1.35,
         children: [
           _Metric(
             title: 'التسجيلات',
@@ -351,16 +364,107 @@ class _ReportContent extends StatelessWidget {
             icon: Icons.schedule_outlined,
           ),
           _Metric(
-            title: 'الحاضرون',
+            title: 'الحضور الفريد',
             value: '${report.attendedParticipantCount}',
             icon: Icons.check_circle_outline,
+          ),
+          _Metric(
+            title: 'دخول الجلسات',
+            value: '${report.attendanceCheckInCount}',
+            icon: Icons.login_outlined,
           ),
           _Metric(
             title: 'نسبة الحضور',
             value: '${(report.attendanceRate * 100).toStringAsFixed(1)}%',
             icon: Icons.percent,
           ),
+          _Metric(
+            title: 'متوسط التقييم',
+            value: report.ratingCount == 0
+                ? '—'
+                : report.averageRating.toStringAsFixed(1),
+            icon: Icons.star_outline,
+          ),
         ],
+      ),
+      const SizedBox(height: 18),
+      const Text(
+        'الحضور والتقييم حسب الجلسة',
+        style: TextStyle(
+          color: AppColors.brand,
+          fontSize: 18,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+      const SizedBox(height: 8),
+      if (report.sessionMetrics.isEmpty)
+        const EmptyStateView(
+          title: 'لا توجد جلسات',
+          message: 'لا تتوفر جلسات محلية لهذه الفعالية بعد.',
+          icon: Icons.event_busy_outlined,
+        )
+      else
+        ...report.sessionMetrics.map(_SessionMetricsCard.new),
+      if (report.speakerMetrics.isNotEmpty) ...[
+        const SizedBox(height: 16),
+        const Text(
+          'تقييمات المتحدثين (مشتقة من جلساتهم)',
+          style: TextStyle(
+            color: AppColors.brand,
+            fontSize: 18,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 8),
+        ...report.speakerMetrics.map(_SpeakerMetricsCard.new),
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 4),
+          child: Text(
+            'هذا متوسط تقييم الجلسات المرتبطة بالمتحدث، وليس تقييماً مباشراً مستقلاً له.',
+            style: TextStyle(color: AppColors.muted),
+          ),
+        ),
+      ],
+      const SizedBox(height: 16),
+      const Text(
+        'حالات التذاكر المحلية',
+        style: TextStyle(
+          color: AppColors.brand,
+          fontSize: 18,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+      const SizedBox(height: 6),
+      Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        children: [
+          _TicketStatusChip('صادرة', report.ticketStatusCounts['issued'] ?? 0),
+          _TicketStatusChip('مستخدمة', report.ticketStatusCounts['used'] ?? 0),
+          _TicketStatusChip(
+            'منتهية',
+            report.ticketStatusCounts['expired'] ?? 0,
+          ),
+          _TicketStatusChip(
+            'ملغاة',
+            report.ticketStatusCounts['cancelled'] ?? 0,
+          ),
+          if ((report.ticketStatusCounts['missing'] ?? 0) > 0)
+            _TicketStatusChip(
+              'بلا تذكرة',
+              report.ticketStatusCounts['missing'] ?? 0,
+            ),
+        ],
+      ),
+      const SizedBox(height: 4),
+      const Text(
+        '«منتهية» تعكس الحالة المخزنة؛ لا يستنتج التطبيق الانتهاء من الوقت.',
+        style: TextStyle(color: AppColors.muted),
+      ),
+      const SizedBox(height: 8),
+      const Text(
+        'الأرقام من SQLite المحلية لهذا الحساب/الجهاز ولا تمثل إجمالياً سحابياً شاملاً.',
+        style: TextStyle(color: AppColors.muted),
       ),
       const SizedBox(height: 20),
       const Text(
@@ -434,6 +538,75 @@ class _ReportContent extends StatelessWidget {
   }
 }
 
+class _SessionMetricsCard extends StatelessWidget {
+  const _SessionMetricsCard(this.metrics);
+
+  final OrganizerSessionMetrics metrics;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            metrics.sessionTitle,
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+          if (metrics.speakerName != null)
+            Text('المتحدث: ${metrics.speakerName}'),
+          const SizedBox(height: 4),
+          Text(
+            'الحضور الفريد: ${metrics.uniqueAttendees}  •  دخول الجلسة: ${metrics.checkInCount}',
+          ),
+          Text(
+            metrics.ratingCount == 0
+                ? 'التقييمات: لا توجد'
+                : 'متوسط التقييم: ${metrics.averageRating.toStringAsFixed(1)} من 5 (${metrics.ratingCount})',
+          ),
+          if (metrics.ratingCount > 0)
+            Text(_starDistributionLabel(metrics.ratingDistribution)),
+        ],
+      ),
+    ),
+  );
+}
+
+class _SpeakerMetricsCard extends StatelessWidget {
+  const _SpeakerMetricsCard(this.metrics);
+
+  final OrganizerSpeakerMetrics metrics;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    child: ListTile(
+      leading: const Icon(Icons.record_voice_over_outlined),
+      title: Text(metrics.speakerName),
+      subtitle: Text(
+        metrics.ratingCount == 0
+            ? '${metrics.sessionCount} جلسة مرتبطة • لا توجد تقييمات بعد'
+            : '${metrics.sessionCount} جلسة مرتبطة • ${metrics.averageRating.toStringAsFixed(1)} من 5 (${metrics.ratingCount} تقييم)',
+      ),
+    ),
+  );
+}
+
+class _TicketStatusChip extends StatelessWidget {
+  const _TicketStatusChip(this.label, this.count);
+
+  final String label;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) =>
+      Chip(label: Text('$label: $count'), visualDensity: VisualDensity.compact);
+}
+
+String _starDistributionLabel(Map<int, int> distribution) => [
+  for (final stars in [5, 4, 3, 2, 1]) '$stars★ ${distribution[stars] ?? 0}',
+].join('  •  ');
+
 class _OrganizerReportFileExporter {
   Future<Directory> _reportsDirectory() async {
     final base = await getApplicationDocumentsDirectory();
@@ -461,6 +634,53 @@ class _OrganizerReportFileExporter {
       'attended_participants': report.attendedParticipantCount,
       'attendance_check_ins': report.attendanceCheckInCount,
       'attendance_rate': report.attendanceRate,
+      'rating_count': report.ratingCount,
+      'average_rating': report.ratingCount == 0 ? null : report.averageRating,
+      'rating_distribution': {
+        for (final entry in report.ratingDistribution.entries)
+          '${entry.key}': entry.value,
+      },
+      'ticket_status_counts': report.ticketStatusCounts,
+      'local_scope': 'SQLite for the current organizer account/device',
+      'speaker_rating_basis':
+          'Derived from ratings of sessions assigned to the speaker',
+      'session_metrics': report.sessionMetrics
+          .map(
+            (metrics) => {
+              'session_id': metrics.sessionId,
+              'session_title': metrics.sessionTitle,
+              'speaker_id': metrics.speakerId,
+              'speaker_name': metrics.speakerName,
+              'unique_attendees': metrics.uniqueAttendees,
+              'check_ins': metrics.checkInCount,
+              'rating_count': metrics.ratingCount,
+              'average_rating': metrics.ratingCount == 0
+                  ? null
+                  : metrics.averageRating,
+              'rating_distribution': {
+                for (final entry in metrics.ratingDistribution.entries)
+                  '${entry.key}': entry.value,
+              },
+            },
+          )
+          .toList(),
+      'speaker_metrics': report.speakerMetrics
+          .map(
+            (metrics) => {
+              'speaker_id': metrics.speakerId,
+              'speaker_name': metrics.speakerName,
+              'session_count': metrics.sessionCount,
+              'rating_count': metrics.ratingCount,
+              'average_rating': metrics.ratingCount == 0
+                  ? null
+                  : metrics.averageRating,
+              'rating_distribution': {
+                for (final entry in metrics.ratingDistribution.entries)
+                  '${entry.key}': entry.value,
+              },
+            },
+          )
+          .toList(),
       'attendees': report.attendees
           .map(
             (attendee) => {
@@ -503,7 +723,60 @@ class _OrganizerReportFileExporter {
                 'Attendance rate',
                 '${(report.attendanceRate * 100).toStringAsFixed(1)}%',
               ],
+              ['Ratings', '${report.ratingCount}'],
+              [
+                'Average rating',
+                report.ratingCount == 0
+                    ? 'N/A'
+                    : report.averageRating.toStringAsFixed(2),
+              ],
             ],
+          ),
+          pw.SizedBox(height: 18),
+          pw.Header(level: 1, text: 'Stored ticket statuses (local data)'),
+          pw.TableHelper.fromTextArray(
+            headers: const ['Issued', 'Used', 'Expired', 'Cancelled'],
+            data: [
+              [
+                '${report.ticketStatusCounts['issued'] ?? 0}',
+                '${report.ticketStatusCounts['used'] ?? 0}',
+                '${report.ticketStatusCounts['expired'] ?? 0}',
+                '${report.ticketStatusCounts['cancelled'] ?? 0}',
+              ],
+            ],
+          ),
+          pw.SizedBox(height: 18),
+          pw.Header(level: 1, text: 'Session attendance and ratings'),
+          if (report.sessionMetrics.isEmpty)
+            pw.Text('No session metrics are available for this event.')
+          else
+            pw.TableHelper.fromTextArray(
+              headers: const [
+                'Session',
+                'Speaker',
+                'Unique attendees',
+                'Check-ins',
+                'Ratings',
+                'Average',
+              ],
+              data: report.sessionMetrics
+                  .map(
+                    (metrics) => [
+                      metrics.sessionTitle,
+                      metrics.speakerName ?? 'N/A',
+                      '${metrics.uniqueAttendees}',
+                      '${metrics.checkInCount}',
+                      '${metrics.ratingCount}',
+                      metrics.ratingCount == 0
+                          ? 'N/A'
+                          : metrics.averageRating.toStringAsFixed(2),
+                    ],
+                  )
+                  .toList(),
+            ),
+          pw.SizedBox(height: 8),
+          pw.Text(
+            'Speaker averages are derived from linked session ratings. Expired counts reflect stored status only. Data is local to this account/device.',
           ),
           pw.SizedBox(height: 18),
           pw.Header(level: 1, text: 'Attendees'),

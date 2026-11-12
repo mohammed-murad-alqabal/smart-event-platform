@@ -1,6 +1,53 @@
+import '../../../core/database/database_constants.dart';
 import '../../auth/domain/entities/user.dart';
 import '../../events/domain/entities/event.dart';
+import '../../program/domain/entities/session.dart';
+import '../../program/domain/entities/speaker.dart';
 import 'organizer_management_service.dart';
+
+final class OrganizerSessionMetrics {
+  const OrganizerSessionMetrics({
+    required this.sessionId,
+    required this.sessionTitle,
+    required this.speakerId,
+    required this.speakerName,
+    required this.uniqueAttendees,
+    required this.checkInCount,
+    required this.ratingCount,
+    required this.averageRating,
+    required this.ratingDistribution,
+  });
+
+  final String sessionId;
+  final String sessionTitle;
+  final String? speakerId;
+  final String? speakerName;
+  final int uniqueAttendees;
+  final int checkInCount;
+  final int ratingCount;
+  final double averageRating;
+  final Map<int, int> ratingDistribution;
+}
+
+/// Ratings attributed to a speaker are derived from ratings of their sessions;
+/// the product does not collect a separate direct speaker rating.
+final class OrganizerSpeakerMetrics {
+  const OrganizerSpeakerMetrics({
+    required this.speakerId,
+    required this.speakerName,
+    required this.sessionCount,
+    required this.ratingCount,
+    required this.averageRating,
+    required this.ratingDistribution,
+  });
+
+  final String speakerId;
+  final String speakerName;
+  final int sessionCount;
+  final int ratingCount;
+  final double averageRating;
+  final Map<int, int> ratingDistribution;
+}
 
 final class OrganizerEventReport {
   const OrganizerEventReport({
@@ -11,6 +58,12 @@ final class OrganizerEventReport {
     required this.attendedParticipantCount,
     required this.attendanceCheckInCount,
     required this.attendees,
+    this.ratingCount = 0,
+    this.averageRating = 0,
+    this.ratingDistribution = const <int, int>{},
+    this.ticketStatusCounts = const <String, int>{},
+    this.sessionMetrics = const <OrganizerSessionMetrics>[],
+    this.speakerMetrics = const <OrganizerSpeakerMetrics>[],
   });
 
   final String eventId;
@@ -20,6 +73,12 @@ final class OrganizerEventReport {
   final int attendedParticipantCount;
   final int attendanceCheckInCount;
   final List<OrganizerAttendee> attendees;
+  final int ratingCount;
+  final double averageRating;
+  final Map<int, int> ratingDistribution;
+  final Map<String, int> ticketStatusCounts;
+  final List<OrganizerSessionMetrics> sessionMetrics;
+  final List<OrganizerSpeakerMetrics> speakerMetrics;
 
   double get attendanceRate =>
       registrationCount == 0 ? 0 : attendedParticipantCount / registrationCount;
@@ -33,6 +92,9 @@ final class OrganizerEventReport {
       ['attended_participants', '$attendedParticipantCount'],
       ['attendance_check_ins', '$attendanceCheckInCount'],
       ['attendance_rate', attendanceRate.toStringAsFixed(4)],
+      ['rating_count', '$ratingCount'],
+      ['average_rating', averageRating.toStringAsFixed(2)],
+      ..._ticketStatusRows(ticketStatusCounts),
       [],
       [
         'name',
@@ -70,7 +132,22 @@ final class OrganizerEventReport {
       'attendance_rate',
       attendanceRate.toStringAsFixed(4),
     ].map(_escape).join(','),
+    ['rating_count', '$ratingCount'].map(_escape).join(','),
+    ['average_rating', averageRating.toStringAsFixed(2)].map(_escape).join(','),
+    ..._ticketStatusRows(ticketStatusCounts)
+        .map((row) => row.map(_escape).join(',')),
   ].join('\n');
+
+  static List<List<String>> _ticketStatusRows(Map<String, int> counts) => [
+    for (final status in const [
+      'issued',
+      'used',
+      'expired',
+      'cancelled',
+      'missing',
+    ])
+      ['ticket_status_$status', '${counts[status] ?? 0}'],
+  ];
 
   static String _escape(String value) {
     final escaped = value.replaceAll('"', '""');
@@ -90,6 +167,17 @@ final class OrganizerReportFilter {
   final DateTime? from;
   final DateTime? to;
   final String ticketStatus;
+
+  @override
+  bool operator ==(Object other) =>
+      other is OrganizerReportFilter &&
+      other.eventId == eventId &&
+      other.from == from &&
+      other.to == to &&
+      other.ticketStatus == ticketStatus;
+
+  @override
+  int get hashCode => Object.hash(eventId, from, to, ticketStatus);
 }
 
 final class OrganizerOperationalSummary {
@@ -99,6 +187,11 @@ final class OrganizerOperationalSummary {
     required this.totalRegistrations,
     required this.totalCheckIns,
     required this.lowCapacityEvents,
+    this.totalUniqueParticipants = 0,
+    this.ratingCount = 0,
+    this.averageRating = 0,
+    this.ratingDistribution = const <int, int>{},
+    this.ticketStatusCounts = const <String, int>{},
   });
 
   final int totalEvents;
@@ -106,6 +199,11 @@ final class OrganizerOperationalSummary {
   final int totalRegistrations;
   final int totalCheckIns;
   final List<Event> lowCapacityEvents;
+  final int totalUniqueParticipants;
+  final int ratingCount;
+  final double averageRating;
+  final Map<int, int> ratingDistribution;
+  final Map<String, int> ticketStatusCounts;
 }
 
 final class OrganizerReportService {
@@ -142,10 +240,25 @@ final class OrganizerReportService {
       actor: actor,
       eventId: eventId,
     );
-    final checkIns = attendees.fold<int>(
-      0,
-      (total, attendee) => total + attendee.attendedSessions,
+    final speakers = await management.listSpeakers(
+      actor: actor,
+      eventId: eventId,
     );
+    final sessionMetrics = await _sessionMetrics(
+      sessions: sessions,
+      speakers: speakers,
+      attendees: attendees,
+    );
+    final ratingDistribution = _mergeDistributions(
+      sessionMetrics.map((metrics) => metrics.ratingDistribution),
+    );
+    final ratingCount = _distributionCount(ratingDistribution);
+    final speakerMetrics = _speakerMetrics(sessions, speakers, sessionMetrics);
+    final checkIns = sessionMetrics.fold<int>(
+      0,
+      (total, metrics) => total + metrics.checkInCount,
+    );
+
     return OrganizerEventReport(
       eventId: event.id,
       eventTitle: event.title,
@@ -153,9 +266,17 @@ final class OrganizerReportService {
       registrationCount: attendees.length,
       attendedParticipantCount: attendees
           .where((item) => item.hasAttended)
+          .map((item) => item.userId)
+          .toSet()
           .length,
       attendanceCheckInCount: checkIns,
       attendees: attendees,
+      ratingCount: ratingCount,
+      averageRating: _averageRating(ratingDistribution),
+      ratingDistribution: ratingDistribution,
+      ticketStatusCounts: _ticketStatusCounts(attendees),
+      sessionMetrics: sessionMetrics,
+      speakerMetrics: speakerMetrics,
     );
   }
 
@@ -183,13 +304,254 @@ final class OrganizerReportService {
       final remaining = event.capacity - registrations;
       return event.status == 'active' && remaining <= 5;
     }).toList();
+
+    final sessions = await _queryForIds(
+      DatabaseConstants.sessions,
+      'event_id',
+      events.map((event) => event.id).toSet(),
+    );
+    final sessionIds = sessions.map((row) => row['id']! as String).toSet();
+    final ratings = await _queryForIds(
+      DatabaseConstants.sessionRatings,
+      'session_id',
+      sessionIds,
+    );
+    final distribution = _ratingDistributionFromRows(ratings);
+
     return OrganizerOperationalSummary(
       totalEvents: events.length,
       upcomingEvents: upcoming,
       totalRegistrations: attendees.length,
       totalCheckIns: checkIns,
       lowCapacityEvents: lowCapacity,
+      totalUniqueParticipants: attendees
+          .where((attendee) => attendee.hasAttended)
+          .map((attendee) => attendee.userId)
+          .toSet()
+          .length,
+      ratingCount: _distributionCount(distribution),
+      averageRating: _averageRating(distribution),
+      ratingDistribution: distribution,
+      ticketStatusCounts: _ticketStatusCounts(attendees),
     );
+  }
+
+  Future<List<OrganizerSessionMetrics>> _sessionMetrics({
+    required List<Session> sessions,
+    required List<Speaker> speakers,
+    required List<OrganizerAttendee> attendees,
+  }) async {
+    final sessionIds = sessions.map((session) => session.id).toSet();
+    final attendeeByTicket = {
+      for (final attendee in attendees)
+        if (attendee.ticketId != null) attendee.ticketId!: attendee,
+    };
+    final checkInsBySession = {for (final id in sessionIds) id: 0};
+    final attendeesBySession = {for (final id in sessionIds) id: <String>{}};
+    final distributionsBySession = {
+      for (final id in sessionIds) id: _emptyRatingDistribution(),
+    };
+
+    final attendanceRows = await _queryForIds(
+      DatabaseConstants.attendance,
+      'session_id',
+      sessionIds,
+    );
+    for (final row in attendanceRows) {
+      final sessionId = row['session_id']! as String;
+      final ticketId = row['ticket_id']! as String;
+      final attendee = attendeeByTicket[ticketId];
+      if (attendee == null) continue;
+      checkInsBySession[sessionId] = (checkInsBySession[sessionId] ?? 0) + 1;
+      attendeesBySession[sessionId]!.add(attendee.userId);
+    }
+
+    final ratingRows = await _queryForIds(
+      DatabaseConstants.sessionRatings,
+      'session_id',
+      sessionIds,
+    );
+    final selectedUserIds = attendees
+        .map((attendee) => attendee.userId)
+        .toSet();
+    for (final row in ratingRows) {
+      final sessionId = row['session_id']! as String;
+      final userId = row['user_id']! as String;
+      if (!selectedUserIds.contains(userId) ||
+          !(attendeesBySession[sessionId]?.contains(userId) ?? false)) {
+        continue;
+      }
+      final stars = row['stars']! as int;
+      final distribution = distributionsBySession[sessionId];
+      if (distribution == null || !distribution.containsKey(stars)) continue;
+      distribution[stars] = distribution[stars]! + 1;
+    }
+
+    final speakersById = {for (final speaker in speakers) speaker.id: speaker};
+    return sessions
+        .map((session) {
+          final distribution = Map<int, int>.unmodifiable(
+            distributionsBySession[session.id] ?? _emptyRatingDistribution(),
+          );
+          return OrganizerSessionMetrics(
+            sessionId: session.id,
+            sessionTitle: session.title,
+            speakerId: session.speakerId,
+            speakerName: speakersById[session.speakerId]?.name,
+            uniqueAttendees: attendeesBySession[session.id]?.length ?? 0,
+            checkInCount: checkInsBySession[session.id] ?? 0,
+            ratingCount: _distributionCount(distribution),
+            averageRating: _averageRating(distribution),
+            ratingDistribution: distribution,
+          );
+        })
+        .toList(growable: false);
+  }
+
+  List<OrganizerSpeakerMetrics> _speakerMetrics(
+    List<Session> sessions,
+    List<Speaker> speakers,
+    List<OrganizerSessionMetrics> sessionMetrics,
+  ) {
+    final metricsBySession = {
+      for (final metrics in sessionMetrics) metrics.sessionId: metrics,
+    };
+    final accumulators = <String, _RatingAccumulator>{};
+    for (final session in sessions) {
+      final speakerId = session.speakerId;
+      if (speakerId == null) continue;
+      final accumulator = accumulators.putIfAbsent(
+        speakerId,
+        _RatingAccumulator.new,
+      );
+      accumulator.sessionCount++;
+      final metrics = metricsBySession[session.id];
+      if (metrics == null) continue;
+      for (final stars in _starValues) {
+        accumulator.add(stars, metrics.ratingDistribution[stars] ?? 0);
+      }
+    }
+    final speakersById = {for (final speaker in speakers) speaker.id: speaker};
+    return accumulators.entries
+        .where((entry) => speakersById.containsKey(entry.key))
+        .map((entry) {
+          final accumulator = entry.value;
+          return OrganizerSpeakerMetrics(
+            speakerId: entry.key,
+            speakerName: speakersById[entry.key]!.name,
+            sessionCount: accumulator.sessionCount,
+            ratingCount: accumulator.count,
+            averageRating: accumulator.average,
+            ratingDistribution: Map<int, int>.unmodifiable(
+              accumulator.distribution,
+            ),
+          );
+        })
+        .toList(growable: false);
+  }
+
+  Future<List<Map<String, Object?>>> _queryForIds(
+    String table,
+    String column,
+    Set<String> ids,
+  ) async {
+    if (ids.isEmpty) return const [];
+    final orderedIds = ids.toList(growable: false);
+    final rows = <Map<String, Object?>>[];
+    for (var offset = 0; offset < orderedIds.length; offset += 900) {
+      final batch = orderedIds.skip(offset).take(900).toList(growable: false);
+      rows.addAll(
+        await management.database.query(
+          table,
+          where: '$column IN (${List.filled(batch.length, '?').join(', ')})',
+          whereArgs: batch,
+        ),
+      );
+    }
+    return rows;
+  }
+
+  static Map<String, int> _ticketStatusCounts(
+    Iterable<OrganizerAttendee> attendees,
+  ) {
+    final counts = <String, int>{
+      'issued': 0,
+      'used': 0,
+      'expired': 0,
+      'cancelled': 0,
+      'missing': 0,
+    };
+    for (final attendee in attendees) {
+      final status = attendee.ticketStatus ?? 'missing';
+      counts[status] = (counts[status] ?? 0) + 1;
+    }
+    return Map<String, int>.unmodifiable(counts);
+  }
+
+  static Map<int, int> _ratingDistributionFromRows(
+    Iterable<Map<String, Object?>> rows,
+  ) {
+    final distribution = _emptyRatingDistribution();
+    for (final row in rows) {
+      final stars = row['stars']! as int;
+      if (distribution.containsKey(stars)) {
+        distribution[stars] = distribution[stars]! + 1;
+      }
+    }
+    return Map<int, int>.unmodifiable(distribution);
+  }
+
+  static Map<int, int> _mergeDistributions(
+    Iterable<Map<int, int>> distributions,
+  ) {
+    final merged = _emptyRatingDistribution();
+    for (final distribution in distributions) {
+      for (final stars in _starValues) {
+        merged[stars] = merged[stars]! + (distribution[stars] ?? 0);
+      }
+    }
+    return Map<int, int>.unmodifiable(merged);
+  }
+
+  static Map<int, int> _emptyRatingDistribution() => {
+    for (final stars in _starValues) stars: 0,
+  };
+
+  static int _distributionCount(Map<int, int> distribution) =>
+      distribution.values.fold<int>(0, (total, count) => total + count);
+
+  static double _averageRating(Map<int, int> distribution) {
+    final count = _distributionCount(distribution);
+    if (count == 0) return 0;
+    final total = distribution.entries.fold<int>(
+      0,
+      (sum, entry) => sum + entry.key * entry.value,
+    );
+    return total / count;
+  }
+
+  static const _starValues = [1, 2, 3, 4, 5];
+}
+
+final class _RatingAccumulator {
+  final distribution = OrganizerReportService._emptyRatingDistribution();
+  int sessionCount = 0;
+
+  int get count =>
+      distribution.values.fold<int>(0, (total, value) => total + value);
+
+  double get average {
+    final total = distribution.entries.fold<int>(
+      0,
+      (sum, entry) => sum + entry.key * entry.value,
+    );
+    return count == 0 ? 0 : total / count;
+  }
+
+  void add(int stars, int amount) {
+    if (distribution.containsKey(stars)) {
+      distribution[stars] = distribution[stars]! + amount;
+    }
   }
 }
 

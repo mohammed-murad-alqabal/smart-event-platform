@@ -30,6 +30,7 @@ import '../features/program/domain/repositories/session_attachment_repository.da
 import '../features/organizer/domain/organizer_management_service.dart';
 import '../features/organizer/domain/organizer_report_service.dart';
 import '../features/reports/domain/entities/local_report.dart';
+import '../features/ratings/domain/session_rating_failure.dart';
 import '../features/tickets/data/models/ticket_model.dart';
 import 'app_models.dart';
 import 'local_app_data.dart';
@@ -1048,6 +1049,10 @@ class SyncController extends AsyncNotifier<SyncSnapshot> {
       final data = await ref.read(localAppDataProvider.future);
       final snapshot = await data.syncManager.synchronize(ownerUid: user.id);
       ref.invalidate(syncSnapshotProvider);
+      ref.invalidate(organizerOperationalSummaryProvider);
+      ref.invalidate(organizerEventReportProvider);
+      ref.invalidate(organizerAttendeesProvider);
+      ref.invalidate(organizerAttendanceLogProvider);
       return snapshot;
     });
   }
@@ -1064,6 +1069,9 @@ class RateSessionController extends AsyncNotifier<void> {
     state = const AsyncLoading();
     try {
       final user = await requireCurrentUser(ref);
+      if (user.role != 'participant') {
+        throw const SessionRatingFailure('التقييم متاح للمشاركين فقط.');
+      }
       final data = await ref.read(localAppDataProvider.future);
       await data.rateSession(
         userId: user.id,
@@ -1072,6 +1080,9 @@ class RateSessionController extends AsyncNotifier<void> {
       );
       ref.invalidate(sessionRatingStatusProvider(sessionId));
       ref.invalidate(recommendationsProvider);
+      ref.invalidate(localEventReportProvider);
+      ref.invalidate(organizerOperationalSummaryProvider);
+      ref.invalidate(organizerEventReportProvider);
       state = const AsyncData(null);
     } catch (error, stackTrace) {
       state = AsyncError(error, stackTrace);
