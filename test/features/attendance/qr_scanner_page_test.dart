@@ -12,6 +12,7 @@ import '../../../lib/app/app_theme.dart';
 import '../../../lib/features/attendance/data/services/qr_attendance_service.dart';
 import '../../../lib/features/attendance/presentation/pages/qr_scanner_page.dart';
 import '../../../lib/features/auth/domain/entities/user.dart';
+import '../../../lib/features/organizer/domain/organizer_report_service.dart';
 import '../../helpers/load_app_fonts.dart';
 
 final _organizer = User(
@@ -145,27 +146,33 @@ class _SinglePixelToleranceComparator extends LocalFileComparator {
   }
 }
 
-Widget _page({required String? payload, required _FakeCheckIn checkIn}) =>
-    ProviderScope(
-      overrides: [currentUserProvider.overrideWith((ref) async => _organizer)],
-      child: MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.light(),
-        locale: const Locale('ar'),
-        supportedLocales: const [Locale('ar')],
-        localizationsDelegates: GlobalMaterialLocalizations.delegates,
-        home: Directionality(
-          textDirection: TextDirection.rtl,
-          child: QrScannerPage(
-            sessionId: 'session-qr-widget',
-            cameraBuilder: (context, onDetect) =>
-                _FakeCamera(onDetect: onDetect, payload: payload),
-            previewHandler: checkIn.preview,
-            checkInHandler: checkIn.call,
-          ),
-        ),
+Widget _page({
+  required String? payload,
+  required _FakeCheckIn checkIn,
+  List<Override> overrides = const [],
+}) => ProviderScope(
+  overrides: [
+    currentUserProvider.overrideWith((ref) async => _organizer),
+    ...overrides,
+  ],
+  child: MaterialApp(
+    debugShowCheckedModeBanner: false,
+    theme: AppTheme.light(),
+    locale: const Locale('ar'),
+    supportedLocales: const [Locale('ar')],
+    localizationsDelegates: GlobalMaterialLocalizations.delegates,
+    home: Directionality(
+      textDirection: TextDirection.rtl,
+      child: QrScannerPage(
+        sessionId: 'session-qr-widget',
+        cameraBuilder: (context, onDetect) =>
+            _FakeCamera(onDetect: onDetect, payload: payload),
+        previewHandler: checkIn.preview,
+        checkInHandler: checkIn.call,
       ),
-    );
+    ),
+  ),
+);
 
 Future<void> _pumpFrames(WidgetTester tester) async {
   for (var frame = 0; frame < 6; frame++) {
@@ -293,6 +300,72 @@ void main() {
     expect(find.text('تم التحقق بنجاح'), findsNothing);
     expect(checkIn.calls, 1);
     expect(checkIn.attendanceWrites, 0);
+  });
+
+  testWidgets('يبطل تقارير المنظم بعد نجاح check-in المؤكد', (tester) async {
+    _useTallViewport(tester);
+    final checkIn = _FakeCheckIn();
+    var reportBuilds = 0;
+    var summaryBuilds = 0;
+    final reportProvider = organizerEventReportProvider(
+      const OrganizerReportFilter(eventId: 'event-qr-widget'),
+    );
+    await tester.pumpWidget(
+      _page(
+        payload: 'smart-event://ticket?nonce=nonce-qr-widget-valid',
+        checkIn: checkIn,
+        overrides: [
+          reportProvider.overrideWith((ref) async {
+            reportBuilds++;
+            return const OrganizerEventReport(
+              eventId: 'event-qr-widget',
+              eventTitle: 'فعالية اختبارية',
+              sessionCount: 1,
+              registrationCount: 1,
+              attendedParticipantCount: 0,
+              attendanceCheckInCount: 0,
+              attendees: [],
+            );
+          }),
+          organizerOperationalSummaryProvider.overrideWith((ref) async {
+            summaryBuilds++;
+            return const OrganizerOperationalSummary(
+              totalEvents: 1,
+              upcomingEvents: [],
+              totalRegistrations: 1,
+              totalCheckIns: 0,
+              lowCapacityEvents: [],
+            );
+          }),
+        ],
+      ),
+    );
+    await _pumpFrames(tester);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(QrScannerPage)),
+    );
+    final reportSubscription = container.listen(reportProvider, (_, _) {});
+    final summarySubscription = container.listen(
+      organizerOperationalSummaryProvider,
+      (_, _) {},
+    );
+    addTearDown(reportSubscription.close);
+    addTearDown(summarySubscription.close);
+    await container.read(reportProvider.future);
+    await container.read(organizerOperationalSummaryProvider.future);
+    expect(reportBuilds, 1);
+    expect(summaryBuilds, 1);
+
+    await tester.tap(find.text('إرسال payload'));
+    await _pumpFrames(tester);
+    await tester.tap(find.byKey(const Key('confirm-attendance')));
+    await _pumpFrames(tester);
+
+    expect(find.text('تم التحقق بنجاح'), findsOneWidget);
+    await container.read(reportProvider.future);
+    await container.read(organizerOperationalSummaryProvider.future);
+    expect(reportBuilds, greaterThanOrEqualTo(2));
+    expect(summaryBuilds, greaterThanOrEqualTo(2));
   });
 
   testWidgets('screen 17 success golden captures a validated check-in', (

@@ -33,6 +33,7 @@ final class OrganizerAttendee {
     required this.registeredAt,
     required this.ticketStatus,
     required this.attendedSessions,
+    this.ticketId,
   });
 
   final String userId;
@@ -43,6 +44,7 @@ final class OrganizerAttendee {
   final DateTime registeredAt;
   final String? ticketStatus;
   final int attendedSessions;
+  final String? ticketId;
 
   bool get hasAttended => attendedSessions > 0;
 }
@@ -640,6 +642,7 @@ final class OrganizerManagementService {
             registeredAt: DateTime.parse(registration['created_at']! as String),
             ticketStatus: ticket?['status'] as String?,
             attendedSessions: attendedSessions,
+            ticketId: ticket?['id'] as String?,
           ),
         );
       }

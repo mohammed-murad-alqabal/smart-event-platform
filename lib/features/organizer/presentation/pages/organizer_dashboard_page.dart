@@ -94,13 +94,24 @@ class _DashboardContent extends ConsumerWidget {
           padding: const EdgeInsets.fromLTRB(16, 18, 16, 96),
           children: [
             const DesignSectionTitle('إحصائيات التشغيل المحلية'),
+            const SizedBox(height: 4),
+            const Text(
+              'الحضور الفريد = أشخاص مختلفون حضروا فعالية محلية واحدة على الأقل؛ ودخول الجلسات عملية منفصلة لكل جلسة. الأرقام من قاعدة SQLite لهذا الحساب/الجهاز وليست إجمالاً سحابياً.',
+              style: TextStyle(color: AppColors.muted),
+            ),
             const SizedBox(height: 12),
             Row(
               children: [
                 _MetricCard(
-                  value: '${summary.totalCheckIns}',
-                  label: 'عمليات الحضور',
+                  value: '${summary.totalUniqueParticipants}',
+                  label: 'الحضور الفريد',
                   icon: Icons.groups_rounded,
+                ),
+                const SizedBox(width: 10),
+                _MetricCard(
+                  value: '${summary.totalCheckIns}',
+                  label: 'دخول الجلسات',
+                  icon: Icons.login_outlined,
                 ),
                 const SizedBox(width: 10),
                 _MetricCard(
@@ -109,6 +120,25 @@ class _DashboardContent extends ConsumerWidget {
                   icon: Icons.how_to_reg_outlined,
                   color: AppColors.accent,
                 ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                _MetricCard(
+                  value: '${summary.ratingCount}',
+                  label: 'التقييمات',
+                  icon: Icons.star_outline,
+                  color: AppColors.accent,
+                ),
+                const SizedBox(width: 10),
+                _MetricCard(
+                  value: summary.ratingCount == 0
+                      ? '—'
+                      : summary.averageRating.toStringAsFixed(1),
+                  label: 'متوسط النجوم',
+                  icon: Icons.star_rate_outlined,
+                ),
                 const SizedBox(width: 10),
                 _MetricCard(
                   value: '${summary.totalEvents}',
@@ -116,6 +146,52 @@ class _DashboardContent extends ConsumerWidget {
                   icon: Icons.event_outlined,
                 ),
               ],
+            ),
+            const SizedBox(height: 12),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'حالات التذاكر المسجلة محلياً',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 2,
+                      children: [
+                        Chip(
+                          label: Text(
+                            'صادرة ${summary.ticketStatusCounts['issued'] ?? 0}',
+                          ),
+                        ),
+                        Chip(
+                          label: Text(
+                            'مستخدمة ${summary.ticketStatusCounts['used'] ?? 0}',
+                          ),
+                        ),
+                        Chip(
+                          label: Text(
+                            'منتهية ${summary.ticketStatusCounts['expired'] ?? 0}',
+                          ),
+                        ),
+                        Chip(
+                          label: Text(
+                            'ملغاة ${summary.ticketStatusCounts['cancelled'] ?? 0}',
+                          ),
+                        ),
+                      ],
+                    ),
+                    const Text(
+                      'حالة «منتهية» تُعرض فقط إذا كانت مخزنة؛ لا يُشتق الانتهاء من الوقت.',
+                      style: TextStyle(color: AppColors.muted),
+                    ),
+                  ],
+                ),
+              ),
             ),
             const SizedBox(height: 12),
             Card(

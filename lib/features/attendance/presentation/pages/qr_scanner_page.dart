@@ -130,6 +130,7 @@ class _QrScannerPageState extends ConsumerState<QrScannerPage> {
       ref.invalidate(organizerAttendeesProvider(checkIn.eventId));
       ref.invalidate(organizerAttendanceLogProvider(checkIn.eventId));
       ref.invalidate(organizerOperationalSummaryProvider);
+      ref.invalidate(organizerEventReportProvider);
     } on QrAttendanceFailure catch (error) {
       if (mounted) setState(() => errorMessage = error.message);
     } catch (_) {
