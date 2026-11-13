@@ -66,7 +66,9 @@ final class LocalAppData {
     this.database, {
     required String scopeUid,
     RemoteSyncAdapter? remoteAdapter,
-  }) : auth = AuthRepositoryImpl(database),
+    DateTime Function()? clock,
+  }) : _clock = clock ?? DateTime.now,
+       auth = AuthRepositoryImpl(database),
        events = EventRepositoryImpl(database),
        registrations = RegistrationRepositoryImpl(database),
        tickets = TicketRepositoryImpl(database),
@@ -97,9 +99,16 @@ final class LocalAppData {
     LocalDatabase database, {
     String scopeUid = 'local-test-owner',
     RemoteSyncAdapter? remoteAdapter,
-  }) : this._(database, scopeUid: scopeUid, remoteAdapter: remoteAdapter);
+    DateTime Function()? clock,
+  }) : this._(
+         database,
+         scopeUid: scopeUid,
+         remoteAdapter: remoteAdapter,
+         clock: clock,
+       );
 
   final LocalDatabase database;
+  final DateTime Function() _clock;
   final AuthRepositoryImpl auth;
   final EventRepositoryImpl events;
   final RegistrationRepositoryImpl registrations;
@@ -799,9 +808,13 @@ final class LocalAppData {
       DatabaseConstants.sessions,
       orderBy: 'starts_at ASC',
     )).map(SessionModel.fromMap).toList();
+    final sessionsById = {for (final session in sessions) session.id: session};
+    final now = _clock().toUtc();
     final savedRows = await savedSessions.listForUser(userId);
     // Ratings are read only from this already-open, user-scoped SQLite file.
-    // The recommender does not make a remote request or enqueue these profiles.
+    // A rating is eligible only when a same-event registration's ticket has a
+    // matching attendance row and the rating was recorded after attendance and
+    // session end. No remote request or outbox write is made for these profiles.
     final participantRows = await database.query(
       DatabaseConstants.users,
       columns: ['id'],
@@ -810,13 +823,78 @@ final class LocalAppData {
     );
     final participantIds =
         participantRows.map((row) => row['id']! as String).toSet()..add(userId);
+
+    final registrationUserIds = <String, String>{};
+    final registrationEventIds = <String, String>{};
+    for (final row in await database.query(
+      DatabaseConstants.registrations,
+      columns: ['id', 'user_id', 'event_id'],
+    )) {
+      final registrationId = row['id']! as String;
+      registrationUserIds[registrationId] = row['user_id']! as String;
+      registrationEventIds[registrationId] = row['event_id']! as String;
+    }
+    final registrationIdByTicket = <String, String>{};
+    for (final row in await database.query(
+      DatabaseConstants.tickets,
+      columns: ['id', 'registration_id'],
+    )) {
+      registrationIdByTicket[row['id']! as String] =
+          row['registration_id']! as String;
+    }
+    final attendanceTimesByUserAndSession = <String, Map<String, DateTime>>{};
+    for (final row in await database.query(
+      DatabaseConstants.attendance,
+      columns: ['ticket_id', 'session_id', 'checked_in_at'],
+    )) {
+      final registrationId =
+          registrationIdByTicket[row['ticket_id']! as String];
+      if (registrationId == null) continue;
+      final sessionId = row['session_id']! as String;
+      final session = sessionsById[sessionId];
+      final userIdForAttendance = registrationUserIds[registrationId];
+      final registrationEventId = registrationEventIds[registrationId];
+      final checkedInAt = DateTime.tryParse(row['checked_in_at']! as String);
+      if (session == null ||
+          userIdForAttendance == null ||
+          registrationEventId != session.eventId ||
+          checkedInAt == null) {
+        continue;
+      }
+      attendanceTimesByUserAndSession.putIfAbsent(
+        userIdForAttendance,
+        () => {},
+      )[sessionId] = checkedInAt
+          .toUtc();
+    }
+
     final ratingsByUser = <String, Map<String, double>>{};
-    for (final row in await database.query(DatabaseConstants.sessionRatings)) {
+    final eligibleRatedSessionIdsByUser = <String, Set<String>>{};
+    for (final row in await database.query(
+      DatabaseConstants.sessionRatings,
+      columns: ['user_id', 'session_id', 'stars', 'rated_at'],
+    )) {
       final ratingUserId = row['user_id']! as String;
       if (!participantIds.contains(ratingUserId)) continue;
-      ratingsByUser.putIfAbsent(ratingUserId, () => {})[row['session_id']!
-          as String] = (row['stars']! as num)
-          .toDouble();
+      final sessionId = row['session_id']! as String;
+      final session = sessionsById[sessionId];
+      final ratedAt = DateTime.tryParse(row['rated_at']! as String)?.toUtc();
+      final checkedInAt =
+          attendanceTimesByUserAndSession[ratingUserId]?[sessionId];
+      if (session == null ||
+          !session.endsAt.toUtc().isBefore(now) ||
+          ratedAt == null ||
+          !ratedAt.isAfter(session.endsAt.toUtc()) ||
+          ratedAt.isAfter(now) ||
+          checkedInAt == null ||
+          !ratedAt.isAfter(checkedInAt)) {
+        continue;
+      }
+      ratingsByUser.putIfAbsent(ratingUserId, () => {})[sessionId] =
+          (row['stars']! as num).toDouble();
+      eligibleRatedSessionIdsByUser
+          .putIfAbsent(ratingUserId, () => {})
+          .add(sessionId);
     }
     final localEvents = await events.list();
     final eventsById = {for (final event in localEvents) event.id: event};
@@ -840,9 +918,10 @@ final class LocalAppData {
       sessions: sessions,
       userId: userId,
       ratingsByUser: ratingsByUser,
+      eligibleRatedSessionIdsByUser: eligibleRatedSessionIdsByUser,
       savedSessionIds: savedRows.map((saved) => saved.sessionId).toSet(),
       topicsBySession: topicsBySession,
-      now: DateTime.now().toUtc(),
+      now: now,
     );
   }
 
@@ -906,7 +985,7 @@ final class LocalAppData {
         userId: userId,
         sessionId: sessionId,
         stars: stars,
-        ratedAt: DateTime.now().toUtc(),
+        ratedAt: _clock().toUtc(),
       );
       await tx.insert(DatabaseConstants.sessionRatings, rating.toMap());
       await syncQueue.enqueueInTransaction(

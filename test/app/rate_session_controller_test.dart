@@ -11,7 +11,7 @@ import '../../lib/features/ratings/domain/session_rating_failure.dart';
 import '../helpers/database_test_support.dart';
 
 void main() {
-  test('بعد التقييم تتحدث التوصيات وملخص الفعالية المحلي فوراً', () async {
+  test('تستبعد جلسة بدأت من التوصيات وتحدث ملخص التقييم المحلي', () async {
     final fixture = await _ratingFixture();
     final query = ReportQuery(eventId: 'event-1');
     final reportProvider = localEventReportProvider(query);
@@ -82,10 +82,7 @@ void main() {
     expect(initialReport.ratingCount, 0);
     expect(initialOrganizerReport.ratingCount, 0);
     expect(initialOperationalSummary.ratingCount, 0);
-    expect(initialRecommendations.map((session) => session.id), [
-      'session-1',
-      'session-2',
-    ]);
+    expect(initialRecommendations.map((session) => session.id), ['session-2']);
 
     await container
         .read(rateSessionControllerProvider.notifier)
@@ -144,7 +141,7 @@ Future<({LocalAppData data, SqfliteLocalDatabase database})>
 _ratingFixture() async {
   final database = await openTestDatabase();
   final now = DateTime.now().toUtc();
-  final firstStart = now.add(const Duration(minutes: 15));
+  final firstStart = now.subtract(const Duration(hours: 2));
   final secondStart = now.add(const Duration(hours: 1));
   await database.insert(
     DatabaseConstants.users,
@@ -188,7 +185,9 @@ _ratingFixture() async {
     'id': 'attendance-1',
     'ticket_id': 'ticket-1',
     'session_id': 'session-1',
-    'checked_in_at': now.toIso8601String(),
+    'checked_in_at': firstStart
+        .add(const Duration(minutes: 30))
+        .toIso8601String(),
   });
   return (
     data: LocalAppData.testing(database, scopeUid: 'participant-1'),

@@ -182,7 +182,7 @@ void main() {
           'recommendations_full_local_pipeline': _recommendationsTargetMs,
         },
         'measurements': measurements,
-        'scope_note': 'QR timing starts after the scanner has emitted a decoded payload; camera image capture/optical decode, check-in write/outbox, organizer confirmation, and result UI are excluded. Recommendation timing includes local SQLite reads plus RecommendationEngine ranking; peer ratings exist only on completed history sessions and no peer ratings exist for future candidates, so this benchmark does not establish Pearson contribution to candidate ranking. No Firebase/network request is made.',
+        'scope_note': 'QR timing starts after the scanner has emitted a decoded payload; camera image capture/optical decode, check-in write/outbox, organizer confirmation, and result UI are excluded. Recommendation timing includes local SQLite reads plus RecommendationEngine ranking; candidates have no direct peer ratings, so any Pearson signal comes only from ratings eligible after verified attendance and completed historical sessions with similar topics. The fixture deliberately plants 500 participant profiles in one synthetic SQLite database under organizer scope for workload only; it does not show that a real participant UID database has peer profiles and it is not a cross-UID snapshot. This latency benchmark does not establish recommendation relevance or ranking quality. No Firebase/network request is made.',
       };
       binding.reportData = {'nfr02_device_performance': report};
       // The integration driver also writes build/integration_response_data.json.
