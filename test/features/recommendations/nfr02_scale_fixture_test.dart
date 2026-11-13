@@ -140,16 +140,159 @@ void main() {
     );
     expect(previewTicket?['status'], 'issued');
 
-    final recommendations = await LocalAppData.testing(
+    final appData = LocalAppData.testing(
       database,
       scopeUid: fixture.organizer.id,
-    ).recommendationsForUser('nfr02-unit-user-0');
+    );
+    final recommendations = await appData.recommendationsForUser(
+      'nfr02-unit-user-0',
+    );
     expect(recommendations, hasLength(5));
     expect(
       recommendations.every(
         (session) => session.startsAt.isAfter(referenceTime),
       ),
       isTrue,
+    );
+
+    final chronologicalIds = [
+      for (
+        var index = fixture.historicalSessionCount;
+        index < fixture.historicalSessionCount + 5;
+        index++
+      )
+        fixture.sessionId(index),
+    ];
+    final topicTitlesBySessionIndex = {
+      1: 'التسويق الرقمي',
+      2: 'الذكاء الاصطناعي',
+      3: 'الأمن السيبراني',
+      50: 'التسويق الرقمي',
+      51: 'الذكاء الاصطناعي',
+      52: 'الأمن السيبراني',
+    };
+    for (final entry in topicTitlesBySessionIndex.entries) {
+      await database.update(
+        DatabaseConstants.sessions,
+        {'title': entry.value},
+        where: 'id = ?',
+        whereArgs: [fixture.sessionId(entry.key)],
+      );
+    }
+    for (var index = 0; index < fixture.historicalSessionCount; index++) {
+      final sessionId = fixture.sessionId(index);
+      final changed = await database.update(
+        DatabaseConstants.sessionRatings,
+        {
+          'rated_at': sessionEndById[sessionId]!
+              .subtract(const Duration(seconds: 1))
+              .toIso8601String(),
+        },
+        where: 'session_id = ?',
+        whereArgs: [sessionId],
+      );
+      expect(changed, greaterThan(0));
+    }
+    expect(
+      (await appData.recommendationsForUser('nfr02-unit-user-0'))
+          .map((session) => session.id),
+      chronologicalIds,
+      reason: 'Ratings before session end are not eligible history.',
+    );
+
+    Future<void> setRatingTime({
+      required String userId,
+      required int sessionIndex,
+      required DateTime ratedAt,
+    }) async {
+      final changed = await database.update(
+        DatabaseConstants.sessionRatings,
+        {'rated_at': ratedAt.toIso8601String()},
+        where: 'user_id = ? AND session_id = ?',
+        whereArgs: [userId, fixture.sessionId(sessionIndex)],
+      );
+      expect(changed, 1);
+    }
+
+    Future<void> setValidRatingTime({
+      required String userId,
+      required int sessionIndex,
+    }) => setRatingTime(
+      userId: userId,
+      sessionIndex: sessionIndex,
+      ratedAt: sessionEndById[fixture.sessionId(sessionIndex)]!.add(
+        const Duration(hours: 1),
+      ),
+    );
+
+    for (final sessionIndex in [1, 2, 3]) {
+      await setValidRatingTime(
+        userId: 'nfr02-unit-user-0',
+        sessionIndex: sessionIndex,
+      );
+    }
+    final personalOnlyIds = (await appData.recommendationsForUser(
+      'nfr02-unit-user-0',
+    )).map((session) => session.id).toList();
+    expect(personalOnlyIds, isNot(equals(chronologicalIds)));
+    for (final sessionIndex in [1, 2, 3]) {
+      final sessionId = fixture.sessionId(sessionIndex);
+      await setRatingTime(
+        userId: 'nfr02-unit-user-0',
+        sessionIndex: sessionIndex,
+        ratedAt: sessionEndById[sessionId]!.subtract(
+          const Duration(seconds: 1),
+        ),
+      );
+    }
+    expect(
+      (await appData.recommendationsForUser('nfr02-unit-user-0'))
+          .map((session) => session.id),
+      chronologicalIds,
+      reason: 'حتى تقييم المشارك نفسه لا يدخل ملف التفضيل قبل نهاية الجلسة.',
+    );
+
+    for (final sessionIndex in [1, 2, 3]) {
+      await setValidRatingTime(
+        userId: 'nfr02-unit-user-0',
+        sessionIndex: sessionIndex,
+      );
+      await setValidRatingTime(
+        userId: 'nfr02-unit-user-1',
+        sessionIndex: sessionIndex,
+      );
+    }
+    final withoutAttendanceRating = (await appData.recommendationsForUser(
+      'nfr02-unit-user-0',
+    )).map((session) => session.id).toList();
+    final unattendedHistoryId = fixture.sessionId(20);
+    await database.insert(DatabaseConstants.sessionRatings, {
+      'id': 'nfr02-invalid-unattended-history-rating',
+      'user_id': 'nfr02-unit-user-1',
+      'session_id': unattendedHistoryId,
+      'stars': 5,
+      'rated_at': referenceTime.toIso8601String(),
+    });
+    expect(
+      (await appData.recommendationsForUser('nfr02-unit-user-0'))
+          .map((session) => session.id),
+      withoutAttendanceRating,
+      reason: 'تقييم جلسة منتهية بلا حضور موثق لا يدخل ملف النظير.',
+    );
+
+    final upcomingSessionId = fixture.sessionId(fixture.historicalSessionCount);
+    await database.insert(DatabaseConstants.sessionRatings, {
+      'id': 'nfr02-invalid-future-peer-rating',
+      'user_id': 'nfr02-unit-user-1',
+      'session_id': upcomingSessionId,
+      'stars': 5,
+      'rated_at': referenceTime.toIso8601String(),
+    });
+    expect(
+      (await appData.recommendationsForUser('nfr02-unit-user-0'))
+          .map((session) => session.id),
+      withoutAttendanceRating,
+      reason: 'rating مرشح قادم لا يغير ترتيب التوصيات.',
     );
   });
 }

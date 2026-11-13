@@ -31,6 +31,7 @@ abstract final class RecommendationEngine {
     required List<Session> sessions,
     required String userId,
     required Map<String, Map<String, double>> ratingsByUser,
+    required Map<String, Set<String>> eligibleRatedSessionIdsByUser,
     required Set<String> savedSessionIds,
     required Map<String, Set<String>> topicsBySession,
     DateTime? now,
@@ -38,14 +39,33 @@ abstract final class RecommendationEngine {
   }) {
     if (limit <= 0) return const [];
     final currentTime = (now ?? DateTime.now()).toUtc();
-    final personalRatings = ratingsByUser[userId] ?? const <String, double>{};
+    final completedSessionIds = sessions
+        .where((session) => session.endsAt.toUtc().isBefore(currentTime))
+        .map((session) => session.id)
+        .toSet();
+    // The caller supplies IDs proven against local attendance and rating time;
+    // intersect them with ended sessions as a second guard against future data.
+    final eligibleRatingsByUser = <String, Map<String, double>>{};
+    for (final entry in ratingsByUser.entries) {
+      final eligibleIds =
+          eligibleRatedSessionIdsByUser[entry.key] ?? const <String>{};
+      final profile = <String, double>{
+        for (final rating in entry.value.entries)
+          if (eligibleIds.contains(rating.key) &&
+              completedSessionIds.contains(rating.key))
+            rating.key: rating.value,
+      };
+      if (profile.isNotEmpty) eligibleRatingsByUser[entry.key] = profile;
+    }
+    final personalRatings =
+        eligibleRatingsByUser[userId] ?? const <String, double>{};
     final candidates = sessions.where((session) {
       return session.startsAt.toUtc().isAfter(currentTime) &&
           !personalRatings.containsKey(session.id);
     }).toList();
 
     final similarities = <String, double>{};
-    for (final entry in ratingsByUser.entries) {
+    for (final entry in eligibleRatingsByUser.entries) {
       if (entry.key == userId) continue;
       final similarity = pearsonCorrelation(personalRatings, entry.value);
       if (similarity != null && similarity > 0) {
@@ -60,7 +80,7 @@ abstract final class RecommendationEngine {
             personalRatings: personalRatings,
             savedSessionIds: savedSessionIds,
             topicsBySession: topicsBySession,
-            ratingsByUser: ratingsByUser,
+            ratingsByUser: eligibleRatingsByUser,
             neighborSimilarities: similarities,
           ).compareTo(
             _score(
@@ -68,7 +88,7 @@ abstract final class RecommendationEngine {
               personalRatings: personalRatings,
               savedSessionIds: savedSessionIds,
               topicsBySession: topicsBySession,
-              ratingsByUser: ratingsByUser,
+              ratingsByUser: eligibleRatingsByUser,
               neighborSimilarities: similarities,
             ),
           );
@@ -84,11 +104,10 @@ abstract final class RecommendationEngine {
   /// insufficient overlap or either vector has zero variance.
   static double? pearsonCorrelation(
     Map<String, double> first,
-    Map<String, double> second, {
-    int minimumOverlap = 3,
-  }) {
+    Map<String, double> second,
+  ) {
     final commonIds = first.keys.where(second.containsKey).toList();
-    if (commonIds.length < minimumOverlap) return null;
+    if (commonIds.length < 3) return null;
 
     final firstMean = _mean(commonIds.map((id) => first[id]!));
     final secondMean = _mean(commonIds.map((id) => second[id]!));
@@ -126,6 +145,7 @@ abstract final class RecommendationEngine {
       candidate.id,
       personalRatings: personalRatings,
       ratingsByUser: ratingsByUser,
+      topicsBySession: topicsBySession,
       neighborSimilarities: neighborSimilarities,
     );
     final contentAffinity = _contentAffinity(
@@ -136,9 +156,11 @@ abstract final class RecommendationEngine {
     );
     final savedBonus = savedSessionIds.contains(candidate.id) ? 0.75 : 0.0;
 
-    // Pearson predictions are the strongest signal when local peer data exists.
-    // Otherwise the score is entirely personal/content-based and chronological
-    // order breaks ties, rather than manufacturing population statistics.
+    // Pearson-weighted preferences from eligible historical, topic-similar
+    // sessions are an estimate, not a real rating or a guarantee. The caller
+    // validates attendance and rating time; this engine also excludes sessions
+    // that have not ended. Otherwise personal/content signals and chronological
+    // ties remain; it never uses a direct rating for a future candidate.
     return (collaborative ?? 0) * 2 + contentAffinity * 2 + savedBonus;
   }
 
@@ -146,18 +168,26 @@ abstract final class RecommendationEngine {
     String candidateId, {
     required Map<String, double> personalRatings,
     required Map<String, Map<String, double>> ratingsByUser,
+    required Map<String, Set<String>> topicsBySession,
     required Map<String, double> neighborSimilarities,
   }) {
     if (personalRatings.isEmpty || neighborSimilarities.isEmpty) return null;
+    final candidateTopics = topicsBySession[candidateId] ?? const <String>{};
     var weightedDeviation = 0.0;
     var totalSimilarity = 0.0;
     for (final entry in neighborSimilarities.entries) {
       final peerRatings = ratingsByUser[entry.key]!;
-      final peerRating = peerRatings[candidateId];
-      if (peerRating == null) continue;
       final peerMean = _mean(peerRatings.values);
-      weightedDeviation += entry.value * (peerRating - peerMean);
-      totalSimilarity += entry.value;
+      for (final peerRating in peerRatings.entries) {
+        final topicSimilarity = RecommendationEngine.topicSimilarity(
+          candidateTopics,
+          topicsBySession[peerRating.key] ?? const <String>{},
+        );
+        if (topicSimilarity == 0) continue;
+        final weight = entry.value * topicSimilarity;
+        weightedDeviation += weight * (peerRating.value - peerMean);
+        totalSimilarity += weight;
+      }
     }
     if (totalSimilarity == 0) return null;
     final personalMean = _mean(personalRatings.values);

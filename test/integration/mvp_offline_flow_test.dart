@@ -12,7 +12,11 @@ import '../helpers/database_test_support.dart';
 void main() {
   test('ينفذ دورة MVP المحلية كاملة دون اتصال', () async {
     final database = await openTestDatabase();
-    final data = LocalAppData.testing(database);
+    var currentTime = DateTime.now().toUtc();
+    final data = LocalAppData.testing(database, clock: () => currentTime);
+    final eventStart = currentTime.add(const Duration(hours: 1));
+    final sessionOneStart = eventStart.add(const Duration(hours: 1));
+    final sessionTwoStart = eventStart.add(const Duration(hours: 3));
     final organizer = User(
       id: 'mvp-organizer',
       name: 'منظم MVP',
@@ -46,29 +50,37 @@ void main() {
       'organizer_id': organizer.id,
       'title': 'فعالية MVP دون اتصال',
       'description': 'اختبار دورة المنتج المحلية كاملة.',
-      'starts_at': '2027-05-01T09:00:00.000Z',
-      'ends_at': '2027-05-01T17:00:00.000Z',
-      'registration_closes_at': '2027-04-30T23:59:00.000Z',
+      'starts_at': eventStart.toIso8601String(),
+      'ends_at': eventStart.add(const Duration(hours: 8)).toIso8601String(),
+      'registration_closes_at': eventStart
+          .subtract(const Duration(minutes: 10))
+          .toIso8601String(),
       'location': 'مختبر Offline-First',
       'capacity': 25,
       'status': 'active',
-      'created_at': '2026-12-01T09:00:00.000Z',
+      'created_at': currentTime
+          .subtract(const Duration(days: 1))
+          .toIso8601String(),
     });
     await database.insert(DatabaseConstants.sessions, {
       'id': 'mvp-session-1',
       'event_id': 'mvp-event',
       'title': 'الجلسة الأساسية',
       'description': 'جلسة قابلة للتقييم بعد الحضور.',
-      'starts_at': '2027-05-01T10:00:00.000Z',
-      'ends_at': '2027-05-01T11:00:00.000Z',
+      'starts_at': sessionOneStart.toIso8601String(),
+      'ends_at': sessionOneStart
+          .add(const Duration(hours: 1))
+          .toIso8601String(),
     });
     await database.insert(DatabaseConstants.sessions, {
       'id': 'mvp-session-2',
       'event_id': 'mvp-event',
       'title': 'جلسة التوصيات',
       'description': 'جلسة مستقبلية تظهر في التوصيات.',
-      'starts_at': '2027-05-01T12:00:00.000Z',
-      'ends_at': '2027-05-01T13:00:00.000Z',
+      'starts_at': sessionTwoStart.toIso8601String(),
+      'ends_at': sessionTwoStart
+          .add(const Duration(hours: 1))
+          .toIso8601String(),
     });
 
     final ticket = await data.registerForEvent(
@@ -94,7 +106,7 @@ void main() {
     final checkIn =
         await QrAttendanceService(
           database,
-          now: () => DateTime.utc(2027, 5, 1, 10, 30),
+          now: () => sessionOneStart.add(const Duration(minutes: 30)),
         ).checkIn(
           rawValue:
               'smart-event://ticket?nonce=${Uri.encodeComponent(ticket.qrNonce)}',
@@ -104,6 +116,7 @@ void main() {
     expect(checkIn.ticketId, ticket.id);
     expect(checkIn.userName, participant.name);
 
+    currentTime = sessionOneStart.add(const Duration(hours: 1, minutes: 5));
     await data.rateSession(
       userId: participant.id,
       sessionId: 'mvp-session-1',
