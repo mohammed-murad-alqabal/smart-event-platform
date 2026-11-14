@@ -36,10 +36,11 @@ packages:
   background_fetch:
     dependency: "direct main"
     description:
-      name: background_fetch
-      sha256: a185b471f6ff93c0074e2da98fbdf1e0c5af5a83adb97dfe924a9ef06c9e0175
-      url: "https://pub.dev"
-    source: hosted
+      path: "."
+      ref: "11d53b8dd8194cd0c8335415976599d3dc8272cd"
+      resolved-ref: "11d53b8dd8194cd0c8335415976599d3dc8272cd"
+      url: "https://github.com/transistorsoft/flutter_background_fetch.git"
+    source: git
     version: "1.7.0"
   barcode:
     dependency: transitive

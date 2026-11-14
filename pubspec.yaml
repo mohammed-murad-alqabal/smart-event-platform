@@ -40,7 +40,12 @@ dependencies:
   crypto: ^3.0.8
   connectivity_plus: ^7.3.1
   firebase_storage: ^14.0.1
-  background_fetch: ^1.7.0
+  # Pub 1.7.0's SPM manifest still says iOS 13 while TSBackgroundFetch 4.2+ requires 15.
+  # Pin upstream's manifest fix until it is released to pub.dev.
+  background_fetch:
+    git:
+      url: https://github.com/transistorsoft/flutter_background_fetch.git
+      ref: 11d53b8dd8194cd0c8335415976599d3dc8272cd
   workmanager: ^0.10.10
 
 dev_dependencies:
