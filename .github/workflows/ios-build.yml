@@ -12,7 +12,7 @@ permissions:
 jobs:
   build-ios:
     name: Build iOS without code signing
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - name: Checkout
@@ -24,6 +24,11 @@ jobs:
           flutter-version: '3.47.0'
           channel: stable
           cache: true
+
+      - name: Show Xcode and Swift versions
+        run: |
+          xcodebuild -version
+          swift --version
 
       - name: Install dependencies
         run: flutter pub get
