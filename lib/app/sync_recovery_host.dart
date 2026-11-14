@@ -34,6 +34,19 @@ final class _SyncRecoveryHostState extends ConsumerState<SyncRecoveryHost>
           .synchronize(initiatedByUser: false),
     );
     unawaited(_coordinator.start());
+    unawaited(_restoreBackgroundSchedule());
+  }
+
+  Future<void> _restoreBackgroundSchedule() async {
+    try {
+      final user = await ref.read(currentUserProvider.future);
+      if (user == null || user.id.startsWith('guest-')) return;
+      await ref
+          .read(backgroundSyncSchedulerProvider)
+          .scheduleIfAllowed(user.id);
+    } on Object {
+      // Scheduling is best-effort and must not interrupt foreground recovery.
+    }
   }
 
   Future<bool> _hasRecoveryConsent() async {

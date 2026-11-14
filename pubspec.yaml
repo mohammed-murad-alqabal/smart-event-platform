@@ -40,6 +40,8 @@ dependencies:
   crypto: ^3.0.8
   connectivity_plus: ^7.3.1
   firebase_storage: ^14.0.1
+  background_fetch: ^1.7.0
+  workmanager: ^0.10.10
 
 dev_dependencies:
   flutter_test:

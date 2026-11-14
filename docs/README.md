@@ -34,6 +34,7 @@
 | 28 | [مطابقة تصاميم الواجهات مع التنفيذ](28-ui-implementation-mapping.md) | ربط الشاشات الخمس والعشرين بكود Flutter |
 | 29 | [خدمات الكاميرا وQR وOCR](29-device-services-camera-qr-ocr.md) | منطق الجهاز والاختبارات وحدود المنصات |
 | 30 | [دليل ربط Firebase Auth وFirestore](firebase-auth-firestore-integration-guide-ar.md) | إعداد Firebase وخريطة تحويل المصادقة المحلية |
+| 31 | [دليل تحقق مزامنة الخلفية — NFR-06](testing/nfr06-background-sync-ar.md) | موافقات الخلفية واختبارات Android/iOS وقيود نظام التشغيل |
 
 ## المخططات القابلة لإعادة الاستخدام
 

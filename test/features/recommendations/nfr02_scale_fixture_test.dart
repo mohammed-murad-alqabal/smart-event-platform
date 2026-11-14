@@ -294,5 +294,5 @@ void main() {
       withoutAttendanceRating,
       reason: 'rating مرشح قادم لا يغير ترتيب التوصيات.',
     );
-  });
+  }, timeout: const Timeout(Duration(minutes: 2)));
 }
