@@ -8,7 +8,7 @@
 
 النشر العام ينشئ مستند `public_events/{eventId}` وسجل ملكية خاصاً `public_event_control/{eventId}` معاً داخل transaction؛ يستطيع المنظم الموثق ذو `users/{uid}.role == organizer` إدارة فعاليته فقط. لا يمكن للمستخدم تغيير دوره بنفسه. يحصل المنظم على العدد والسعة والمقاعد المتبقية فقط، ولا يحصل على roster أو PII.
 
-**مهم:** القواعد الجديدة محلية/اختبارية فقط ولم تُنشر إلى production. تطبيق المشروع افتراضياً يبقي الكتالوج والحجز معطلين؛ لا تفعّل `PUBLIC_EVENT_FIRESTORE_ENABLED` في build حتى تعتمد وتنشر قواعد Firestore المطابقة إلى المشروع المستهدف وتتحقق من role provisioning. لا تتطلب قواعد Firestore نفسها Blaze، لكن نشرها إلى الإنتاج يغيّر قواعد المشروع القائمة ويتطلب موافقة منفصلة. لا تنفذ `firebase deploy` ضمن الاختبارات.
+**حالة النشر (2026-11-10):** نُشرت قواعد `firestore.rules` إلى `smart-event-platform-63433` بعد موافقة مستقلة باستخدام `firebase deploy --only firestore:rules`. شمل ذلك قواعد مزامنة UID والكتالوج والحجز؛ لم تُنشر الفهارس أو Cloud Functions ولم تُرفع بيانات. يبقى `PUBLIC_EVENT_FIRESTORE_ENABLED=false` افتراضياً، فلا تفعّل العلم في build قبل اعتماد منظم عبر مسار موثوق وإجراء اختبار حي من طرف إلى طرف. قواعد Firestore لا تتطلب Blaze، وعمليات الاختبار لا تنفذ `firebase deploy`.
 
 ## وظائف Cloud Functions القديمة/الاختيارية
 

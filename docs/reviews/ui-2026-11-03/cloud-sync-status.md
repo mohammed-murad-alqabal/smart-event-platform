@@ -43,3 +43,9 @@ firebase deploy --only firestore:rules --project smart-event-platform-63433 --no
 بقيت الموافقة داخل التطبيق opt-in وغير مفعلة افتراضياً؛ لذلك نشر القواعد لا يعني أن بيانات مستخدم قد بدأت المزامنة.
 
 بعد نجاح النشر، أُزيلت جلسة Firebase CLI المحلية المؤقتة (`firebase logout`)؛ لم تُغيّر جلسة Google في متصفح المستخدم.
+
+## تحديث لاحق — 2026-11-10: قواعد الكتالوج والحجز
+
+بعد موافقة مستقلة، نُشرت نسخة `firestore.rules` التي تضم قواعد UID-sync وقواعد الكتالوج والحجوزات الذرية إلى `smart-event-platform-63433` بالأمر `firebase deploy --only firestore:rules --project smart-event-platform-63433 --non-interactive`، وانتهى Firebase بـ`Deploy complete!`. SHA-256 للملف المنشور: `4e05beacf11530866132b310621e66a33244a1713e0d9590ec3034a82cae4313`.
+
+اقتصر النشر على Security Rules؛ لم تُنشر الفهارس أو Cloud Functions، ولم تُرفع أو تُستعد بيانات مستخدم، ولم تتغير خطة Spark. بقي `PUBLIC_EVENT_FIRESTORE_ENABLED=false` افتراضياً ولم يحدث اختبار حي للحجز. سبقت النشر 18/18 اختبارات Rules Emulator و167/167 اختبار Flutter مع تحليل ناجح. أظهر Firebase تحذيراً غير مانع عن متغير `eventId` غير المستخدم في القواعد.
