@@ -10,6 +10,7 @@ final class SyncQueueRepository {
   const SyncQueueRepository(this.database);
 
   static int _sequence = 0;
+  static const Duration syncLeaseDuration = Duration(minutes: 15);
 
   final LocalDatabase database;
 
@@ -155,6 +156,143 @@ final class SyncQueueRepository {
     }
   }
 
+  /// Atomically acquires a local per-UID lease across independent SQLite
+  /// connections. Expired or malformed leases can be safely reclaimed.
+  Future<bool> tryAcquireSyncLease({
+    required String ownerUid,
+    required String leaseToken,
+    DateTime? now,
+    Duration duration = syncLeaseDuration,
+  }) async {
+    _validateLeaseArguments(ownerUid, leaseToken, duration);
+    final instant = (now ?? DateTime.now()).toUtc();
+    final key = _syncLeaseKey(ownerUid);
+    for (var attempt = 0; attempt < 4; attempt++) {
+      try {
+        return await database.transaction((tx) async {
+          final current = await _readLease(tx, key);
+          final expiresAt = _leaseExpiry(current);
+          if (expiresAt != null && expiresAt.isAfter(instant)) return false;
+
+          await tx.insert(DatabaseConstants.syncMetadata, {
+            'key': key,
+            'value': jsonEncode({
+              'lease_token': leaseToken,
+              'expires_at': instant.add(duration).toIso8601String(),
+            }),
+            'updated_at': instant.toIso8601String(),
+          }, conflictAlgorithm: ConflictAlgorithm.replace);
+          return true;
+        });
+      } on DatabaseException catch (error) {
+        if (!_isSqliteBusy(error)) rethrow;
+        if (attempt == 3) return false;
+        await Future<void>.delayed(Duration(milliseconds: 10 << attempt));
+      }
+    }
+    return false;
+  }
+
+  bool _isSqliteBusy(DatabaseException error) {
+    final resultCode = error.getResultCode();
+    if (resultCode == null) return false;
+    final primaryCode = resultCode & 0xff;
+    return primaryCode == 5 || primaryCode == 6;
+  }
+
+  /// Extends the lease only if the caller still owns its token.
+  Future<bool> renewSyncLease({
+    required String ownerUid,
+    required String leaseToken,
+    DateTime? now,
+    Duration duration = syncLeaseDuration,
+  }) async {
+    _validateLeaseArguments(ownerUid, leaseToken, duration);
+    final instant = (now ?? DateTime.now()).toUtc();
+    final key = _syncLeaseKey(ownerUid);
+    return database.transaction((tx) async {
+      final current = await _readLease(tx, key);
+      if (current?['lease_token'] != leaseToken) return false;
+      final updated = await tx.update(
+        DatabaseConstants.syncMetadata,
+        {
+          'value': jsonEncode({
+            'lease_token': leaseToken,
+            'expires_at': instant.add(duration).toIso8601String(),
+          }),
+          'updated_at': instant.toIso8601String(),
+        },
+        where: 'key = ?',
+        whereArgs: [key],
+      );
+      return updated == 1;
+    });
+  }
+
+  /// A stale worker cannot release a newer worker's lease.
+  Future<bool> releaseSyncLease({
+    required String ownerUid,
+    required String leaseToken,
+  }) async {
+    _validateLeaseArguments(ownerUid, leaseToken, syncLeaseDuration);
+    final key = _syncLeaseKey(ownerUid);
+    return database.transaction((tx) async {
+      final current = await _readLease(tx, key);
+      if (current?['lease_token'] != leaseToken) return false;
+      final deleted = await tx.delete(
+        DatabaseConstants.syncMetadata,
+        where: 'key = ?',
+        whereArgs: [key],
+      );
+      return deleted == 1;
+    });
+  }
+
+  Future<Map<String, Object?>?> _readLease(
+    Transaction transaction,
+    String key,
+  ) async {
+    final rows = await transaction.query(
+      DatabaseConstants.syncMetadata,
+      columns: const ['value'],
+      where: 'key = ?',
+      whereArgs: [key],
+      limit: 1,
+    );
+    if (rows.isEmpty || rows.first['value'] is! String) return null;
+    try {
+      final decoded = jsonDecode(rows.first['value']! as String);
+      return decoded is Map ? Map<String, Object?>.from(decoded) : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  DateTime? _leaseExpiry(Map<String, Object?>? lease) {
+    final value = lease?['expires_at'];
+    if (value is! String) return null;
+    try {
+      return DateTime.parse(value).toUtc();
+    } on FormatException {
+      return null;
+    }
+  }
+
+  String _syncLeaseKey(String ownerUid) => 'sync-lease:$ownerUid';
+
+  void _validateLeaseArguments(
+    String ownerUid,
+    String leaseToken,
+    Duration duration,
+  ) {
+    if (ownerUid.trim().isEmpty || leaseToken.trim().isEmpty) {
+      throw ArgumentError('يتطلب قفل المزامنة UID ورمز lease غير فارغين.');
+    }
+    if (duration <= Duration.zero) {
+      throw ArgumentError.value(duration, 'duration');
+    }
+  }
+
   Future<void> markInFlight(String id, int attempts) async => database.update(
     DatabaseConstants.syncOperations,
     {
@@ -165,6 +303,32 @@ final class SyncQueueRepository {
     where: 'id = ?',
     whereArgs: [id],
   );
+
+  /// Reverts an unsent row only while this run still owns the lease.
+  Future<bool> releaseUnsent(
+    String id, {
+    required int attempts,
+    required String ownerUid,
+    required String leaseToken,
+  }) async {
+    _validateLeaseArguments(ownerUid, leaseToken, syncLeaseDuration);
+    return database.transaction((tx) async {
+      final lease = await _readLease(tx, _syncLeaseKey(ownerUid));
+      if (lease?['lease_token'] != leaseToken) return false;
+      final updated = await tx.update(
+        DatabaseConstants.syncOperations,
+        {
+          'status': SyncOperationStatus.pending.name,
+          'attempts': attempts,
+          'last_error': null,
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        },
+        where: 'id = ? AND status = ?',
+        whereArgs: [id, SyncOperationStatus.inFlight.storageName],
+      );
+      return updated == 1;
+    });
+  }
 
   Future<void> markFailed(String id, String message) async => database.update(
     DatabaseConstants.syncOperations,

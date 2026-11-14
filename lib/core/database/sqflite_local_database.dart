@@ -12,10 +12,19 @@ import 'sync_schema.dart';
 final class SqfliteLocalDatabase implements LocalDatabase {
   SqfliteLocalDatabase({String? databasePath, String? databaseName})
     : _databasePath = databasePath,
-      _databaseName = _resolveDatabaseName(databasePath, databaseName);
+      _databaseName = _resolveDatabaseName(databasePath, databaseName),
+      _singleInstance = true;
+
+  SqfliteLocalDatabase.testing({
+    required String databasePath,
+    bool singleInstance = true,
+  }) : _databasePath = databasePath,
+       _databaseName = null,
+       _singleInstance = singleInstance;
 
   final String? _databasePath;
   final String? _databaseName;
+  final bool _singleInstance;
   Database? _database;
 
   /// يحول نطاق التخزين إلى اسم ملف ثابت لا يمكنه إنشاء مسار فرعي.
@@ -71,7 +80,11 @@ final class SqfliteLocalDatabase implements LocalDatabase {
     _database = await openDatabase(
       filePath,
       version: DatabaseConstants.databaseVersion,
+      singleInstance: _singleInstance,
       onConfigure: (db) async {
+        // Separate foreground/background SQLite connections must wait for a
+        // short writer transaction instead of failing BEGIN IMMEDIATE as locked.
+        await db.execute('PRAGMA busy_timeout = 5000');
         await db.execute('PRAGMA foreign_keys = ON');
       },
       onCreate: (db, version) => DatabaseSchema.create(db),

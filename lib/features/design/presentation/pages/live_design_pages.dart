@@ -1224,19 +1224,64 @@ class SettingsPage extends ConsumerWidget {
                           error: (_, _) => const ListTile(
                             title: Text('تعذر تحميل إعداد المزامنة السحابية'),
                           ),
-                          data: (enabled) => SwitchListTile(
-                            value: enabled,
-                            onChanged: (value) => _setCloudSyncEnabled(
-                              context,
-                              ref,
-                              user.id,
-                              value,
-                            ),
-                            title: const Text('مزامنة البيانات مع Firebase'),
-                            subtitle: const Text(
-                              'رفع سجلات هذا الحساب الخاصة عند الضغط على «مزامنة الآن». الإيقاف لا يحذف النسخ التي رُفعت سابقاً.',
-                            ),
-                            secondary: const Icon(Icons.cloud_sync_outlined),
+                          data: (enabled) => Column(
+                            children: [
+                              SwitchListTile(
+                                value: enabled,
+                                onChanged: (value) => _setCloudSyncEnabled(
+                                  context,
+                                  ref,
+                                  user.id,
+                                  value,
+                                ),
+                                title: const Text(
+                                  'مزامنة البيانات مع Firebase',
+                                ),
+                                subtitle: const Text(
+                                  'رفع سجلات هذا الحساب الخاصة عند الضغط على «مزامنة الآن». الإيقاف لا يحذف النسخ التي رُفعت سابقاً.',
+                                ),
+                                secondary: const Icon(
+                                  Icons.cloud_sync_outlined,
+                                ),
+                              ),
+                              if (enabled)
+                                ref
+                                    .watch(
+                                      backgroundSyncConsentProvider(user.id),
+                                    )
+                                    .when(
+                                      loading: () => const ListTile(
+                                        title: Text(
+                                          'جاري تحميل موافقة المزامنة الخلفية...',
+                                        ),
+                                      ),
+                                      error: (_, _) => const ListTile(
+                                        title: Text(
+                                          'تعذر تحميل موافقة المزامنة الخلفية',
+                                        ),
+                                      ),
+                                      data: (backgroundEnabled) =>
+                                          SwitchListTile(
+                                            value: backgroundEnabled,
+                                            onChanged: (value) =>
+                                                _setBackgroundSyncConsent(
+                                                  context,
+                                                  ref,
+                                                  user.id,
+                                                  value,
+                                                ),
+                                            title: const Text(
+                                              'محاولات المزامنة في الخلفية',
+                                            ),
+                                            subtitle: const Text(
+                                              'موافقة مستقلة واختيارية. Android يستخدم WorkManager، وiOS يستخدم Background Fetch بتوقيت يحدده النظام؛ قد يتأخر أو لا يعمل بعد إغلاق التطبيق بالقوة.',
+                                            ),
+                                            secondary: const Icon(
+                                              Icons.cloud_queue_outlined,
+                                            ),
+                                          ),
+                                    ),
+                            ],
                           ),
                         );
                   },
@@ -1301,7 +1346,7 @@ class SettingsPage extends ConsumerWidget {
         builder: (context) => AlertDialog(
           title: const Text('الموافقة على رفع البيانات'),
           content: const Text(
-            'سيتم رفع عمليات هذا الحساب المحلية (مثل الفعاليات والجلسات والتسجيلات والتذاكر وجهات الاتصال والتقييمات والحضور) إلى مساحة خاصة بحساب Firebase الحالي. لن يبدأ الرفع حتى تضغط «مزامنة الآن» لأول مرة. بعد ذلك يحاول التطبيق استئناف المزامنة عند عودة الاتصال أو رجوع التطبيق للواجهة ما دامت الموافقة مفعلة. قواعد Firestore تمنع الحسابات الأخرى من قراءة هذه المساحة. تعطيل الخيار يوقف المحاولات التلقائية، ويظل النسخ السحابي السابق محفوظاً.',
+            'سيتم رفع عمليات هذا الحساب المحلية (مثل الفعاليات والجلسات والتسجيلات والتذاكر وجهات الاتصال والتقييمات والحضور) إلى مساحة خاصة بحساب Firebase الحالي. لن يبدأ الرفع حتى تضغط «مزامنة الآن» لأول مرة. بعد ذلك يحاول التطبيق الاستئناف عند عودة الاتصال أو رجوعه للواجهة ما دامت الموافقة مفعلة. تشغيل المهام المجدولة بالخلفية خيار مستقل في الإعدادات ولا تمنحه هذه الموافقة. قواعد Firestore تمنع الحسابات الأخرى من قراءة هذه المساحة. تعطيل الموافقة يمنع بدء طلبات بعيدة جديدة بين صفحات السحب والكتابات؛ وقد يكتمل طلب شبكة بدأ بالفعل. ولا يحذف التعطيل النسخ السحابية السابقة.',
           ),
           actions: [
             TextButton(
@@ -1319,13 +1364,17 @@ class SettingsPage extends ConsumerWidget {
     }
     try {
       await ref.read(cloudSyncPreferencesProvider).saveEnabled(uid, enabled);
+      if (!enabled) {
+        await ref.read(backgroundSyncSchedulerProvider).cancel();
+      }
       ref.invalidate(cloudSyncEnabledProvider(uid));
+      ref.invalidate(backgroundSyncConsentProvider(uid));
       ref.invalidate(syncSnapshotProvider);
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              enabled ? 'تم حفظ الموافقة؛ اضغط «مزامنة الآن» لبدء أول مزامنة.' : 'لن تبدأ مزامنة جديدة أو محاولات تلقائية. قد تكتمل العملية الجارية، والنسخ السابقة باقية في Firebase.',
+              enabled ? 'تم حفظ الموافقة؛ اضغط «مزامنة الآن» لبدء أول مزامنة.' : 'أوقفت المزامنة؛ لن تبدأ طلبات بعيدة جديدة، وقد يكتمل طلب بدأ بالفعل. النسخ السابقة باقية في Firebase.',
             ),
           ),
         );
@@ -1334,6 +1383,68 @@ class SettingsPage extends ConsumerWidget {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('تعذر تحديث موافقة المزامنة: $error')),
+        );
+      }
+    }
+  }
+
+  Future<void> _setBackgroundSyncConsent(
+    BuildContext context,
+    WidgetRef ref,
+    String uid,
+    bool enabled,
+  ) async {
+    if (enabled) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('الموافقة على محاولات المزامنة بالخلفية'),
+          content: const Text(
+            'هذا خيار مستقل. بعد أول محاولة «مزامنة الآن»، قد يجدول Android محاولة عبر WorkManager كل 6 ساعات، بينما يحدد iOS موعد Background Fetch وقد يؤخره كثيراً أو لا يشغله بعد إغلاق التطبيق بالقوة. التوقيت غير مضمون. تستخدم المهام مزامنة Firestore الخاصة بـUID الحالي فقط، ولا ترفع المرفقات إلى Storage. إيقاف هذا الخيار يلغي الجدولة؛ وقد تكتمل محاولة بدأت بالفعل.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('ليس الآن'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('أوافق على محاولات الخلفية'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
+    }
+
+    try {
+      final preferences = ref.read(cloudSyncPreferencesProvider);
+      await preferences.saveBackgroundSyncConsent(uid, enabled);
+      var scheduled = false;
+      if (enabled) {
+        scheduled = await ref
+            .read(backgroundSyncSchedulerProvider)
+            .scheduleIfAllowed(uid);
+      } else {
+        await ref.read(backgroundSyncSchedulerProvider).cancel();
+      }
+      ref.invalidate(backgroundSyncConsentProvider(uid));
+      final recoveryReady = await preferences.readAutomaticRecoveryEnabled(uid);
+      if (context.mounted) {
+        final message = !enabled
+            ? 'أوقفت محاولات الخلفية؛ يظل الاسترداد عند عودة الاتصال أو رجوع التطبيق متاحاً وفق موافقة المزامنة.'
+            : scheduled
+            ? 'تم حفظ الموافقة وجدولة المحاولات وفق ما يسمح به نظام التشغيل؛ التوقيت غير مضمون.'
+            : recoveryReady
+            ? 'حُفظت الموافقة لكن تعذرت جدولة مهمة النظام؛ يظل الاسترداد foreground متاحاً.'
+            : 'حُفظت الموافقة؛ ستبدأ الجدولة بعد أول محاولة «مزامنة الآن».';
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(message)));
+      }
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذر تحديث موافقة مهام الخلفية: $error')),
         );
       }
     }
@@ -1362,6 +1473,7 @@ class SettingsPage extends ConsumerWidget {
     if (confirmed != true) return;
     try {
       await ref.read(authControllerProvider.notifier).signOut();
+      await ref.read(backgroundSyncSchedulerProvider).cancel();
       if (context.mounted) {
         Navigator.of(context)
             .pushNamedAndRemoveUntil(AppRoutes.splash, (_) => false);

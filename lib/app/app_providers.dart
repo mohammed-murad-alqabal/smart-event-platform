@@ -8,6 +8,7 @@ import '../core/notifications/notification_plan.dart';
 import '../core/notifications/notification_preferences.dart';
 import '../core/notifications/push_notification_service.dart';
 import '../core/security/secure_session.dart';
+import '../core/sync/background_sync_service.dart';
 import '../core/sync/cloud_sync_preferences.dart';
 import '../core/sync/firestore_sync_adapter.dart';
 import '../core/sync/remote_sync_record.dart';
@@ -76,8 +77,17 @@ final cloudSyncPreferencesProvider = Provider<CloudSyncPreferences>(
   (ref) => const CloudSyncPreferences(),
 );
 
+final backgroundSyncSchedulerProvider = Provider<BackgroundSyncScheduler>(
+  (ref) => BackgroundSyncScheduler.instance,
+);
+
 final cloudSyncEnabledProvider = FutureProvider.family<bool, String>(
   (ref, uid) => ref.watch(cloudSyncPreferencesProvider).readEnabled(uid),
+);
+
+final backgroundSyncConsentProvider = FutureProvider.family<bool, String>(
+  (ref, uid) =>
+      ref.watch(cloudSyncPreferencesProvider).readBackgroundSyncConsent(uid),
 );
 
 final firestoreSyncAdapterProvider = Provider<RemoteSyncAdapter>((ref) {
@@ -1103,13 +1113,23 @@ class SyncController extends AsyncNotifier<SyncSnapshot> {
       }
       if (initiatedByUser) {
         await preferences.markManualSyncStarted(user.id);
+        await ref
+            .read(backgroundSyncSchedulerProvider)
+            .scheduleIfAllowed(user.id);
       } else if (!await preferences.readAutomaticRecoveryEnabled(user.id)) {
         throw StateError(
           'ابدأ المزامنة يدوياً مرة واحدة لتفعيل الاسترداد التلقائي.',
         );
       }
       final data = await ref.read(localAppDataProvider.future);
-      final snapshot = await data.syncManager.synchronize(ownerUid: user.id);
+      final snapshot = await data.syncManager.synchronize(
+        ownerUid: user.id,
+        shouldContinue: () async {
+          final activeUser = await ref.read(currentUserProvider.future);
+          return activeUser?.id == user.id &&
+              await preferences.readAutomaticRecoveryEnabled(user.id);
+        },
+      );
       ref.invalidate(syncSnapshotProvider);
       ref.invalidate(organizerOperationalSummaryProvider);
       ref.invalidate(organizerEventReportProvider);
