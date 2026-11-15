@@ -84,7 +84,9 @@ final class SqfliteLocalDatabase implements LocalDatabase {
       onConfigure: (db) async {
         // Separate foreground/background SQLite connections must wait for a
         // short writer transaction instead of failing BEGIN IMMEDIATE as locked.
-        await db.execute('PRAGMA busy_timeout = 5000');
+        // PRAGMA busy_timeout returns a row containing the configured timeout,
+        // which Android's native SQLiteDatabase requires executing via rawQuery.
+        await db.rawQuery('PRAGMA busy_timeout = 5000');
         await db.execute('PRAGMA foreign_keys = ON');
       },
       onCreate: (db, version) => DatabaseSchema.create(db),
