@@ -35,6 +35,7 @@
 | 29 | [خدمات الكاميرا وQR وOCR](29-device-services-camera-qr-ocr.md) | منطق الجهاز والاختبارات وحدود المنصات |
 | 30 | [دليل ربط Firebase Auth وFirestore](firebase-auth-firestore-integration-guide-ar.md) | إعداد Firebase وخريطة تحويل المصادقة المحلية |
 | 31 | [دليل تحقق مزامنة الخلفية — NFR-06](testing/nfr06-background-sync-ar.md) | موافقات الخلفية واختبارات Android/iOS وقيود نظام التشغيل |
+| 32 | [تقرير الفحص الميداني الأولي — Android](testing/physical-device-test-report-20261115-ar.md) | تسجيل smoke test محدود لإقلاع Android/SQLite وحدود قبوله |
 
 ## المخططات القابلة لإعادة الاستخدام
 
