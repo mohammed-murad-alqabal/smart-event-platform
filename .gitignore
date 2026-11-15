@@ -40,3 +40,6 @@ secrets/
 
 # Flutter golden test artifacts generated only on failure
 test/**/failures/*.png
+
+# Firebase Emulator local logs
+test/firestore/firestore-debug.log
