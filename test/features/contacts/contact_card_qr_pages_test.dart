@@ -81,6 +81,12 @@ void main() {
     await tester.pumpWidget(_app(const MyContactCardPage()));
     await _pumpFrames(tester);
     expect(find.byKey(const Key('my-contact-card-qr')), findsNothing);
+    expect(find.text(_participant.email), findsNothing);
+    expect(find.text(_participant.phone), findsNothing);
+    expect(
+      find.text('لن يُضمَّن في رمز QR إلا عند اختياره والموافقة.'),
+      findsNWidgets(2),
+    );
 
     final shareButton = tester.widget<FilledButton>(
       find.byKey(const Key('create-contact-card-qr')),
@@ -129,7 +135,8 @@ void main() {
     expect(payload.phone, isEmpty);
     expect(find.textContaining('ينتهي الرمز عند'), findsOneWidget);
     expect(find.text(_participant.name), findsOneWidget);
-    expect(find.text(_participant.email), findsOneWidget);
+    expect(find.text(_participant.email), findsNothing);
+    expect(find.text(_participant.phone), findsNothing);
   });
 
   testWidgets('لا يحفظ QR الوارد قبل تأكيد المستلم ويحفظه بعد القبول', (
