@@ -218,8 +218,10 @@ fi
 if (( RUN_FLUTTER )); then
   if (( FLUTTER_READY )); then
     run_phase "تحليل Dart/Flutter (flutter analyze)" flutter analyze || true
+    # Run serially without coverage collection: Flutter tester/coverage subprocesses
+    # can crash or hang around golden tests on some local Linux environments.
     run_phase "مجموعة Flutter الكاملة (كل test/ بما فيها UI/golden)" \
-      flutter test --dart-define=use_arabic=true --coverage || true
+      flutter test --dart-define=use_arabic=true --concurrency=1 || true
   else
     skip_phase "Flutter analyze والاختبارات" "تعذر تجهيز Flutter dependencies"
   fi

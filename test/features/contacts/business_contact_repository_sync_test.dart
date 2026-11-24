@@ -104,6 +104,42 @@ void main() {
     expect(await queue.pending(ownerUid: 'other-owner'), isEmpty);
   });
 
+  test(
+    'يرفض حفظ جهة QR عبر المسار المتزامن ولا يكتب إلى قاعدة البيانات',
+    () async {
+      final database = await openTestDatabase();
+      await database.insert('users', userValues(id: 'qr-save-owner'));
+      final repository = BusinessContactRepositoryImpl(
+        database,
+        localOwnerId: 'qr-save-owner',
+      );
+      final now = DateTime.utc(2026, 11, 10, 12);
+      final contact = BusinessContactModel(
+        id: 'qr-save-contact',
+        ownerId: 'qr-save-owner',
+        name: 'جهة واردة بالـ QR',
+        company: '',
+        email: 'private@example.test',
+        phone: '',
+        source: 'qr',
+        consentedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      );
+
+      await expectLater(
+        repository.save(contact),
+        throwsA(isA<ArgumentError>()),
+      );
+
+      expect(await repository.listForOwner('qr-save-owner'), isEmpty);
+      expect(
+        await SyncQueueRepository(database).pending(ownerUid: 'qr-save-owner'),
+        isEmpty,
+      );
+    },
+  );
+
   test('يحفظ بطاقة QR محلياً بلا outbox ويرفض رقم الهاتف المكرر', () async {
     final database = await openTestDatabase();
     await database.insert('users', userValues(id: 'qr-contact-owner'));
