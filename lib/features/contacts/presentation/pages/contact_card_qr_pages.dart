@@ -23,6 +23,28 @@ typedef ContactCardSaveHandler = Future<void> Function(
   ContactCardQrPayload payload,
 );
 
+class ContactCardQrDisplay extends StatelessWidget {
+  const ContactCardQrDisplay({super.key, required this.encodedPayload});
+
+  final String encodedPayload;
+
+  @override
+  Widget build(BuildContext context) => QrImageView(
+    data: encodedPayload,
+    version: QrVersions.auto,
+    size: 240,
+    backgroundColor: Colors.white,
+    eyeStyle: const QrEyeStyle(
+      eyeShape: QrEyeShape.square,
+      color: AppColors.brand,
+    ),
+    dataModuleStyle: const QrDataModuleStyle(
+      dataModuleShape: QrDataModuleShape.square,
+      color: AppColors.brand,
+    ),
+  );
+}
+
 class MyContactCardPage extends ConsumerStatefulWidget {
   const MyContactCardPage({super.key});
 
@@ -226,20 +248,9 @@ class _MyContactCardPageState extends ConsumerState<MyContactCardPage>
             ),
             child: Padding(
               padding: const EdgeInsets.all(12),
-              child: QrImageView(
+              child: ContactCardQrDisplay(
                 key: const Key('my-contact-card-qr'),
-                data: encoded,
-                version: QrVersions.auto,
-                size: 240,
-                backgroundColor: Colors.white,
-                eyeStyle: const QrEyeStyle(
-                  eyeShape: QrEyeShape.square,
-                  color: AppColors.brand,
-                ),
-                dataModuleStyle: const QrDataModuleStyle(
-                  dataModuleShape: QrDataModuleShape.square,
-                  color: AppColors.brand,
-                ),
+                encodedPayload: encoded,
               ),
             ),
           ),
