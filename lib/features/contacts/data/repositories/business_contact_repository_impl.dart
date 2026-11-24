@@ -31,6 +31,9 @@ final class BusinessContactRepositoryImpl {
   }
 
   Future<void> save(BusinessContactModel contact) async {
+    if (contact.source == 'qr') {
+      throw ArgumentError('جهات QR تُحفظ محلياً عبر مسار الاستيراد المخصص.');
+    }
     _requireLocalOwner(contact.ownerId);
     await database.transaction((tx) async {
       await tx.insert(DatabaseConstants.businessContacts, contact.toMap());
