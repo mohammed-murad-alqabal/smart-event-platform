@@ -193,7 +193,9 @@ class _MyContactCardPageState extends ConsumerState<MyContactCardPage>
               }),
         title: const Text('مشاركة البريد الإلكتروني'),
         subtitle: Text(
-          user.email.isEmpty ? 'لا يوجد بريد في الملف.' : user.email,
+          user.email.trim().isEmpty
+              ? 'لا يوجد بريد في الملف.'
+              : 'لن يُضمَّن في رمز QR إلا عند اختياره والموافقة.',
         ),
         controlAffinity: ListTileControlAffinity.leading,
       ),
@@ -207,7 +209,9 @@ class _MyContactCardPageState extends ConsumerState<MyContactCardPage>
               }),
         title: const Text('مشاركة رقم الهاتف'),
         subtitle: Text(
-          user.phone.isEmpty ? 'لا يوجد هاتف في الملف.' : user.phone,
+          user.phone.trim().isEmpty
+              ? 'لا يوجد هاتف في الملف.'
+              : 'لن يُضمَّن في رمز QR إلا عند اختياره والموافقة.',
         ),
         controlAffinity: ListTileControlAffinity.leading,
       ),
