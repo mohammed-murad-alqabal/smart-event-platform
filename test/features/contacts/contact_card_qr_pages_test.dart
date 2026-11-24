@@ -121,6 +121,12 @@ void main() {
     await tester.pump();
 
     expect(find.byType(QrImageView), findsOneWidget);
+    final qr = tester.widget<ContactCardQrDisplay>(
+      find.byKey(const Key('my-contact-card-qr')),
+    );
+    final payload = ContactCardQrCodec.decode(qr.encodedPayload);
+    expect(payload.email, _participant.email);
+    expect(payload.phone, isEmpty);
     expect(find.textContaining('ينتهي الرمز عند'), findsOneWidget);
     expect(find.text(_participant.name), findsOneWidget);
     expect(find.text(_participant.email), findsOneWidget);
