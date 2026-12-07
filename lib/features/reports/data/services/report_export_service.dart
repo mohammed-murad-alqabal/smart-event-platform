@@ -55,7 +55,10 @@ final class ReportExportService {
               ['Registrations', '${report.registrationCount}'],
               ['Attended participants', '${report.attendedParticipantCount}'],
               ['Check-ins', '${report.attendanceCheckInCount}'],
-              ['Attendance rate', '${(report.attendanceRate * 100).toStringAsFixed(1)}%'],
+              [
+                'Attendance rate',
+                '${(report.attendanceRate * 100).toStringAsFixed(1)}%',
+              ],
               ['Average rating', report.averageRating.toStringAsFixed(2)],
               ['Rating count', '${report.ratingCount}'],
               ['Remaining capacity', '${report.remainingCapacity}'],
@@ -69,12 +72,14 @@ final class ReportExportService {
             pw.TableHelper.fromTextArray(
               headers: const ['Name', 'Email', 'Ticket', 'Sessions'],
               data: report.attendees
-                  .map((item) => [
-                        item.name,
-                        item.email,
-                        item.ticketStatus,
-                        '${item.attendedSessions}',
-                      ])
+                  .map(
+                    (item) => [
+                      item.name,
+                      item.email,
+                      item.ticketStatus,
+                      '${item.attendedSessions}',
+                    ],
+                  )
                   .toList(),
             ),
         ],
@@ -87,17 +92,28 @@ final class ReportExportService {
   String _csv(LocalEventReport report) {
     final rows = <List<String>>[
       ['metric', 'value'],
-      ...report.summaryMap().entries.map((entry) => [entry.key, '${entry.value}']),
+      ...report.summaryMap().entries.map(
+        (entry) => [entry.key, '${entry.value}'],
+      ),
       [],
-      ['name', 'email', 'event', 'registered_at', 'ticket_status', 'attended_sessions'],
-      ...report.attendees.map((item) => [
-            item.name,
-            item.email,
-            item.eventTitle,
-            item.registeredAt.toIso8601String(),
-            item.ticketStatus,
-            '${item.attendedSessions}',
-          ]),
+      [
+        'name',
+        'email',
+        'event',
+        'registered_at',
+        'ticket_status',
+        'attended_sessions',
+      ],
+      ...report.attendees.map(
+        (item) => [
+          item.name,
+          item.email,
+          item.eventTitle,
+          item.registeredAt.toIso8601String(),
+          item.ticketStatus,
+          '${item.attendedSessions}',
+        ],
+      ),
     ];
     return rows.map((row) => row.map(_escape).join(',')).join('\n');
   }

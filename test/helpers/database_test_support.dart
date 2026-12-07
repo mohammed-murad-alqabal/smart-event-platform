@@ -46,5 +46,6 @@ Map<String, Object?> eventValues({
   'city': '',
   'capacity': 100,
   'status': 'active',
+  'is_published': 1,
   'created_at': '2026-01-01T09:00:00.000Z',
 };

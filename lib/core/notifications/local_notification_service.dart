@@ -95,32 +95,6 @@ final class LocalNotificationService {
     return true;
   }
 
-  Future<void> showPushNotification({
-    required int id,
-    required String title,
-    required String body,
-    String? eventId,
-  }) async {
-    await initialize();
-    await _plugin.show(
-      id,
-      title,
-      body,
-      const NotificationDetails(
-        android: AndroidNotificationDetails(
-          'event_updates',
-          'تحديثات الفعاليات',
-          channelDescription: 'إشعارات التغييرات والتحديثات في الفعاليات',
-          importance: Importance.high,
-          priority: Priority.high,
-        ),
-        iOS: DarwinNotificationDetails(),
-        macOS: DarwinNotificationDetails(),
-      ),
-      payload: eventId,
-    );
-  }
-
   Future<void> cancelForEvent(List<int> ids) async {
     await initialize();
     for (final id in ids) {
@@ -145,14 +119,6 @@ final class LocalNotificationService {
         'event_reminders',
         'تذكيرات الفعاليات',
         description: 'تنبيهات مواعيد الفعاليات والجلسات',
-        importance: Importance.high,
-      ),
-    );
-    await android.createNotificationChannel(
-      const AndroidNotificationChannel(
-        'event_updates',
-        'تحديثات الفعاليات',
-        description: 'إشعارات التغييرات والتحديثات في الفعاليات',
         importance: Importance.high,
       ),
     );

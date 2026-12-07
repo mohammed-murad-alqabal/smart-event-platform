@@ -124,7 +124,7 @@ class _BusinessCardOcrPageState extends ConsumerState<BusinessCardOcrPage> {
         builder: (context) => AlertDialog(
           title: const Text('تأكيد حفظ جهة الاتصال'),
           content: const Text(
-            'ستُحفظ البيانات محلياً، ولا تُزامن إلى Firebase إلا بعد تفعيل المزامنة صراحةً. هل تريد المتابعة؟',
+            'ستُحفظ بيانات جهة الاتصال في قاعدة هذا الجهاز فقط، ولن تُرسل إلى خدمة خارجية. هل تريد المتابعة؟',
           ),
           actions: [
             TextButton(

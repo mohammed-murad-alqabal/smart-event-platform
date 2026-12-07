@@ -8,7 +8,10 @@ import '../../helpers/database_test_support.dart';
 void main() {
   test('يحفظ مستودع الفعاليات ويسترجعها ويحدثها ويحذفها', () async {
     final database = await openTestDatabase();
-    await database.insert(DatabaseConstants.users, userValues(role: 'organizer'));
+    await database.insert(
+      DatabaseConstants.users,
+      userValues(role: 'organizer'),
+    );
     final repository = EventRepositoryImpl(database);
     final event = EventModel.fromMap(eventValues());
 

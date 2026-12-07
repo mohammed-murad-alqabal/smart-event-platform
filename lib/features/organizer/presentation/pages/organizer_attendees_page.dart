@@ -8,7 +8,6 @@ import 'package:path_provider/path_provider.dart';
 import '../../../../app/app_providers.dart';
 import '../../../../app/app_theme.dart';
 import '../../../../app/router/app_routes.dart';
-import '../../../events/data/repositories/public_event_gateway.dart';
 import '../../../events/domain/entities/event.dart';
 import '../../../tickets/data/services/ticket_pdf_service.dart';
 import '../../../../shared/widgets/design_system.dart';
@@ -114,11 +113,6 @@ class _OrganizerAttendeesPageState
           final attendeesAsync = ref.watch(
             organizerAttendeesProvider(validSelection),
           );
-          final cloudPublishedSelection =
-              validSelection != null &&
-              events.any(
-                (event) => event.id == validSelection && event.isPublished,
-              );
           return Column(
             children: [
               Padding(
@@ -152,155 +146,123 @@ class _OrganizerAttendeesPageState
                       ),
                     ),
                     IconButton(
-                      tooltip: 'تحديث المشاركين',
-                      onPressed: () {
-                        ref.invalidate(
-                          organizerAttendeesProvider(validSelection),
-                        );
-                        if (cloudPublishedSelection) {
-                          ref.invalidate(
-                            organizerPublicEventSummaryProvider(validSelection),
-                          );
-                        }
-                      },
+                      tooltip: 'تحديث قائمة المشاركين المحلية',
+                      onPressed: () => ref.invalidate(
+                        organizerAttendeesProvider(validSelection),
+                      ),
                       icon: const Icon(Icons.refresh),
                     ),
                   ],
                 ),
               ),
-              if (!cloudPublishedSelection)
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
-                  ),
-                  child: TextField(
-                    controller: searchController,
-                    textInputAction: TextInputAction.search,
-                    decoration: const InputDecoration(
-                      prefixIcon: Icon(Icons.search),
-                      hintText: 'ابحث عن مشارك...',
-                      suffixIcon: Icon(Icons.manage_search),
-                    ),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                child: TextField(
+                  controller: searchController,
+                  textInputAction: TextInputAction.search,
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search),
+                    hintText: 'ابحث عن مشارك...',
+                    suffixIcon: Icon(Icons.manage_search),
                   ),
                 ),
-              if (!cloudPublishedSelection)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: SegmentedButton<String>(
-                    segments: const [
-                      ButtonSegment(value: 'all', label: Text('الكل')),
-                      ButtonSegment(value: 'attended', label: Text('حضر')),
-                      ButtonSegment(value: 'pending', label: Text('لم يحضر')),
-                    ],
-                    selected: {filter},
-                    onSelectionChanged: (value) =>
-                        setState(() => filter = value.first),
-                  ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(value: 'all', label: Text('الكل')),
+                    ButtonSegment(value: 'attended', label: Text('حضر')),
+                    ButtonSegment(value: 'pending', label: Text('لم يحضر')),
+                  ],
+                  selected: {filter},
+                  onSelectionChanged: (value) =>
+                      setState(() => filter = value.first),
                 ),
+              ),
               const SizedBox(height: 8),
               Expanded(
-                child: cloudPublishedSelection
-                    ? _PublicAggregateOnly(
-                        eventId: validSelection,
-                        summary: ref.watch(
-                          organizerPublicEventSummaryProvider(validSelection),
-                        ),
-                        onRetry: () => ref.invalidate(
-                          organizerPublicEventSummaryProvider(validSelection),
-                        ),
-                      )
-                    : attendeesAsync.when(
-                        loading: () => const LoadingView(
-                          message: 'جاري قراءة المشاركين من SQLite...',
-                        ),
-                        error: (error, _) => ErrorView(
-                          message: _message(error),
-                          onRetry: () => ref.invalidate(
-                            organizerAttendeesProvider(validSelection),
+                child: attendeesAsync.when(
+                  loading: () => const LoadingView(
+                    message: 'جاري قراءة المشاركين من SQLite...',
+                  ),
+                  error: (error, _) => ErrorView(
+                    message: _message(error),
+                    onRetry: () => ref.invalidate(
+                      organizerAttendeesProvider(validSelection),
+                    ),
+                  ),
+                  data: (attendees) {
+                    final filtered = _filtered(attendees);
+                    final selectedEvent = validSelection == null
+                        ? null
+                        : events.firstWhere(
+                            (event) => event.id == validSelection,
+                          );
+                    return Column(
+                      children: [
+                        _AttendeeSummary(attendees: filtered),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  if (selectedEvent != null)
+                                    OutlinedButton.icon(
+                                      onPressed: _exportingBadges
+                                          ? null
+                                          : () => _exportBadges(selectedEvent),
+                                      icon: _exportingBadges
+                                          ? const SizedBox.square(
+                                              dimension: 18,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                              ),
+                                            )
+                                          : const Icon(
+                                              Icons.qr_code_2_outlined,
+                                            ),
+                                      label: Text(
+                                        _exportingBadges
+                                            ? 'جارٍ إنشاء PDF…'
+                                            : 'PDF بطاقات التذاكر',
+                                      ),
+                                    ),
+                                  OutlinedButton.icon(
+                                    onPressed: filtered.isEmpty
+                                        ? null
+                                        : () => _exportCsv(filtered),
+                                    icon: const Icon(Icons.download_outlined),
+                                    label: const Text('تصدير CSV المحلي'),
+                                  ),
+                                ],
+                              ),
+                              if (selectedEvent != null)
+                                const Padding(
+                                  padding: EdgeInsets.only(top: 6),
+                                  child: Text(
+                                    'يعرض هذا التقرير التسجيلات والتذاكر الموجودة في قاعدة SQLite المشتركة على هذا الجهاز فقط.',
+                                    style: TextStyle(
+                                      color: AppColors.muted,
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
-                        data: (attendees) {
-                          final filtered = _filtered(attendees);
-                          final selectedEvent = validSelection == null
-                              ? null
-                              : events.firstWhere(
-                                  (event) => event.id == validSelection,
-                                );
-                          return Column(
-                            children: [
-                              _AttendeeSummary(attendees: filtered),
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  16,
-                                  8,
-                                  16,
-                                  4,
-                                ),
-                                child: Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    Wrap(
-                                      spacing: 8,
-                                      runSpacing: 8,
-                                      children: [
-                                        if (selectedEvent != null)
-                                          OutlinedButton.icon(
-                                            onPressed: _exportingBadges
-                                                ? null
-                                                : () => _exportBadges(
-                                                    selectedEvent,
-                                                  ),
-                                            icon: _exportingBadges
-                                                ? const SizedBox.square(
-                                                    dimension: 18,
-                                                    child:
-                                                        CircularProgressIndicator(
-                                                          strokeWidth: 2,
-                                                        ),
-                                                  )
-                                                : const Icon(
-                                                    Icons.qr_code_2_outlined,
-                                                  ),
-                                            label: Text(
-                                              _exportingBadges
-                                                  ? 'جارٍ إنشاء PDF…'
-                                                  : 'PDF بطاقات التذاكر',
-                                            ),
-                                          ),
-                                        OutlinedButton.icon(
-                                          onPressed: filtered.isEmpty
-                                              ? null
-                                              : () => _exportCsv(filtered),
-                                          icon: const Icon(
-                                            Icons.download_outlined,
-                                          ),
-                                          label: const Text('تصدير CSV المحلي'),
-                                        ),
-                                      ],
-                                    ),
-                                    if (selectedEvent != null)
-                                      const Padding(
-                                        padding: EdgeInsets.only(top: 6),
-                                        child: Text(
-                                          'يشمل التذاكر الصادرة الموجودة محلياً لهذا الحساب فقط؛ لا تتاح قائمة المشاركين السحابية هنا.',
-                                          style: TextStyle(
-                                            color: AppColors.muted,
-                                            fontSize: 11,
-                                          ),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                              Expanded(
-                                child: _AttendeeList(attendees: filtered),
-                              ),
-                            ],
-                          );
-                        },
-                      ),
+                        Expanded(child: _AttendeeList(attendees: filtered)),
+                      ],
+                    );
+                  },
+                ),
               ),
             ],
           );
@@ -451,70 +413,6 @@ class _OrganizerAttendeesPageState
       value.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
   static String _message(Object error) =>
       error.toString().replaceFirst('Bad state: ', '');
-}
-
-class _PublicAggregateOnly extends StatelessWidget {
-  const _PublicAggregateOnly({
-    required this.eventId,
-    required this.summary,
-    required this.onRetry,
-  });
-
-  final String eventId;
-  final AsyncValue<OrganizerEventSummary> summary;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) => summary.when(
-    loading: () => const LoadingView(message: 'جاري جلب الإجمالي السحابي...'),
-    error: (error, _) => ErrorView(
-      message: error.toString().replaceFirst('Bad state: ', ''),
-      onRetry: onRetry,
-    ),
-    data: (value) => Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: Row(
-            children: [
-              _SummaryCard(
-                label: 'إجمالي المسجلين',
-                value: '${value.registeredCount}',
-                color: AppColors.brand,
-              ),
-              const SizedBox(width: 8),
-              _SummaryCard(
-                label: 'المقاعد المتبقية',
-                value: '${value.remainingCapacity}',
-                color: AppColors.success,
-              ),
-              const SizedBox(width: 8),
-              _SummaryCard(
-                label: 'السعة',
-                value: '${value.capacity}',
-                color: AppColors.accent,
-              ),
-            ],
-          ),
-        ),
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 20, vertical: 6),
-          child: Text(
-            'تعرض هذه الصفحة العدد الإجمالي فقط وفق سياسة الخصوصية؛ لا تُتاح أسماء المشاركين أو معلوماتهم ولا تصدير roster للفعاليات المنشورة.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.5),
-          ),
-        ),
-        Expanded(
-          child: EmptyStateView(
-            title: 'قائمة الأفراد غير متاحة',
-            message: 'رقم الفعالية: $eventId',
-            icon: Icons.privacy_tip_outlined,
-          ),
-        ),
-      ],
-    ),
-  );
 }
 
 class _AttendeeSummary extends StatelessWidget {

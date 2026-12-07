@@ -1,7 +1,5 @@
 import '../../../../core/database/database_constants.dart';
 import '../../../../core/database/local_database.dart';
-import '../../../../core/sync/sync_operation.dart';
-import '../../../../core/sync/sync_queue_repository.dart';
 import '../models/business_contact_model.dart';
 
 final class DuplicateBusinessContactException implements Exception {
@@ -12,12 +10,10 @@ final class DuplicateBusinessContactException implements Exception {
 }
 
 final class BusinessContactRepositoryImpl {
-  BusinessContactRepositoryImpl(this.database, {required this.localOwnerId})
-    : _syncQueue = SyncQueueRepository(database);
+  BusinessContactRepositoryImpl(this.database, {required this.localOwnerId});
 
   final LocalDatabase database;
   final String localOwnerId;
-  final SyncQueueRepository _syncQueue;
 
   Future<List<BusinessContactModel>> listForOwner(String ownerId) async {
     if (ownerId != localOwnerId) return const [];
@@ -37,14 +33,6 @@ final class BusinessContactRepositoryImpl {
     _requireLocalOwner(contact.ownerId);
     await database.transaction((tx) async {
       await tx.insert(DatabaseConstants.businessContacts, contact.toMap());
-      await _syncQueue.enqueueInTransaction(
-        tx,
-        ownerUid: contact.ownerId,
-        entityType: 'contact',
-        entityId: contact.id,
-        operation: SyncOperationType.create,
-        payload: contact.toMap(),
-      );
     });
   }
 
@@ -100,14 +88,6 @@ final class BusinessContactRepositoryImpl {
         whereArgs: [contact.id, localOwnerId],
       );
       if (changed == 0 || source == 'qr') return;
-      await _syncQueue.enqueueInTransaction(
-        tx,
-        ownerUid: localOwnerId,
-        entityType: 'contact',
-        entityId: contact.id,
-        operation: SyncOperationType.update,
-        payload: values,
-      );
     });
   }
 
@@ -128,14 +108,6 @@ final class BusinessContactRepositoryImpl {
         whereArgs: [id, localOwnerId],
       );
       if (isLocalOnlyQr) return;
-      await _syncQueue.enqueueInTransaction(
-        tx,
-        ownerUid: localOwnerId,
-        entityType: 'contact',
-        entityId: id,
-        operation: SyncOperationType.delete,
-        payload: rows.first,
-      );
     });
   }
 

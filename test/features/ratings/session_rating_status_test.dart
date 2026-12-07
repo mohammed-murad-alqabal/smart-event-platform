@@ -3,7 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../../lib/app/local_app_data.dart';
 import '../../../lib/core/database/database_constants.dart';
 import '../../../lib/core/database/sqflite_local_database.dart';
-import '../../../lib/core/sync/sync_queue_repository.dart';
 import '../../../lib/features/ratings/domain/session_rating_failure.dart';
 import '../../helpers/database_test_support.dart';
 
@@ -32,12 +31,6 @@ void main() {
     expect(after.rating?.ratedAt.isUtc, isTrue);
     final rows = await fixture.database.query(DatabaseConstants.sessionRatings);
     expect(rows, hasLength(1));
-    final participantOutbox = await SyncQueueRepository(fixture.database)
-        .pending(ownerUid: 'participant-1');
-    expect(
-      participantOutbox.where((operation) => operation.entityType == 'rating'),
-      hasLength(1),
-    );
   });
 
   test('يرفض درجة صالحة قبل حضور التذكرة للجلسة ولا يكتب شيئاً', () async {
@@ -61,12 +54,9 @@ void main() {
       await fixture.database.query(DatabaseConstants.sessionRatings),
       isEmpty,
     );
-    final outbox = await SyncQueueRepository(fixture.database)
-        .pending(ownerUid: 'participant-1');
-    expect(outbox.where((item) => item.entityType == 'rating'), isEmpty);
   });
 
-  test('يرفض التقييم الثاني ولا يضاعف الصف أو عملية outbox', () async {
+  test('يرفض التقييم الثاني ولا يضاعف صف التقييم المحلي', () async {
     final fixture = await _ratingFixture(attended: true);
     await fixture.data.rateSession(
       userId: 'participant-1',
@@ -85,9 +75,6 @@ void main() {
     final rows = await fixture.database.query(DatabaseConstants.sessionRatings);
     expect(rows, hasLength(1));
     expect(rows.single['stars'], 3);
-    final outbox = await SyncQueueRepository(fixture.database)
-        .pending(ownerUid: 'participant-1');
-    expect(outbox.where((item) => item.entityType == 'rating'), hasLength(1));
   });
 
   test('يرفض الدرجات خارج النطاق من 1 إلى 5', () async {

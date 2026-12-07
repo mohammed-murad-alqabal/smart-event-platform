@@ -1,37 +1,23 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart' as firebase_auth;
-import 'package:firebase_storage/firebase_storage.dart';
+import 'dart:math';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/notifications/local_notification_service.dart';
 import '../core/notifications/notification_plan.dart';
 import '../core/notifications/notification_preferences.dart';
-import '../core/notifications/push_notification_service.dart';
+import '../core/security/password_hasher.dart';
 import '../core/security/secure_session.dart';
-import '../core/sync/background_sync_service.dart';
-import '../core/sync/cloud_sync_preferences.dart';
-import '../core/sync/firestore_sync_adapter.dart';
-import '../core/sync/remote_sync_record.dart';
-import '../core/sync/sync_manager.dart';
-import '../core/sync/sync_operation.dart';
 import '../features/admin/domain/admin_management_service.dart';
 import '../features/auth/domain/entities/user.dart';
-import '../features/auth/data/repositories/firebase_auth_repository.dart';
-import '../features/auth/domain/repositories/cloud_auth_repository.dart';
 import '../features/contacts/data/models/business_contact_model.dart';
 import '../features/events/domain/entities/event.dart';
-import '../features/events/data/repositories/public_event_gateway.dart';
 import '../features/program/domain/entities/room.dart';
 import '../features/program/domain/entities/session.dart';
 import '../features/program/domain/entities/speaker.dart';
-import '../features/program/domain/entities/cloud_session_attachment.dart';
 import '../features/program/data/repositories/session_attachment_repository_impl.dart';
-import '../features/program/data/services/firebase_session_attachment_cloud_gateway.dart';
 import '../features/program/data/services/session_attachment_file_store.dart';
 import '../features/program/data/services/session_attachment_picker.dart';
-import '../features/program/data/services/session_attachment_cloud_service.dart';
 import '../features/program/domain/entities/session_attachment.dart';
-import '../features/program/domain/repositories/session_attachment_cloud_gateway.dart';
 import '../features/program/domain/repositories/session_attachment_repository.dart';
 import '../features/organizer/domain/organizer_management_service.dart';
 import '../features/organizer/domain/organizer_report_service.dart';
@@ -46,91 +32,6 @@ final secureSessionProvider = Provider<SecureSession>(
 );
 
 final appNowProvider = Provider<DateTime>((ref) => DateTime.now().toUtc());
-
-final firebaseAuthProvider = Provider<firebase_auth.FirebaseAuth>(
-  (ref) => firebase_auth.FirebaseAuth.instance,
-);
-
-final firestoreProvider = Provider<FirebaseFirestore>(
-  (ref) => FirebaseFirestore.instance,
-);
-
-final firebaseStorageProvider = Provider<FirebaseStorage>(
-  (ref) => FirebaseStorage.instance,
-);
-
-// Opt in only after the matching client-write Firestore Rules are deployed.
-final publicCatalogBackendEnabledProvider = Provider<bool>(
-  (ref) => const bool.fromEnvironment(
-    'PUBLIC_EVENT_FIRESTORE_ENABLED',
-    defaultValue: false,
-  ),
-);
-final publicEventGatewayProvider = Provider<PublicEventGateway>((ref) {
-  return FirebasePublicEventGateway(
-    firestore: ref.watch(firestoreProvider),
-    auth: ref.watch(firebaseAuthProvider),
-  );
-});
-
-final cloudSyncPreferencesProvider = Provider<CloudSyncPreferences>(
-  (ref) => const CloudSyncPreferences(),
-);
-
-final backgroundSyncSchedulerProvider = Provider<BackgroundSyncScheduler>(
-  (ref) => BackgroundSyncScheduler.instance,
-);
-
-final cloudSyncEnabledProvider = FutureProvider.family<bool, String>(
-  (ref, uid) => ref.watch(cloudSyncPreferencesProvider).readEnabled(uid),
-);
-
-final backgroundSyncConsentProvider = FutureProvider.family<bool, String>(
-  (ref, uid) =>
-      ref.watch(cloudSyncPreferencesProvider).readBackgroundSyncConsent(uid),
-);
-
-final firestoreSyncAdapterProvider = Provider<RemoteSyncAdapter>((ref) {
-  // Defer Firebase plugin access until the user explicitly starts a sync.
-  return _LazyFirestoreSyncAdapter(
-    () => FirestoreRemoteSyncAdapter(
-      auth: ref.read(firebaseAuthProvider),
-      firestore: ref.read(firestoreProvider),
-    ),
-  );
-});
-
-final class _LazyFirestoreSyncAdapter
-    implements RemoteSyncAdapter, RemotePullAdapter {
-  const _LazyFirestoreSyncAdapter(this._create);
-
-  final FirestoreRemoteSyncAdapter Function() _create;
-
-  @override
-  Future<void> push(SyncOperation operation) => _create().push(operation);
-
-  @override
-  Future<RemoteSyncPage> pullPage({
-    required String ownerUid,
-    String? afterDocumentId,
-    int limit = 100,
-  }) => _create().pullPage(
-    ownerUid: ownerUid,
-    afterDocumentId: afterDocumentId,
-    limit: limit,
-  );
-}
-
-final cloudAuthRepositoryProvider = Provider<CloudAuthRepository>((ref) {
-  return FirebaseAuthRepository(
-    auth: ref.watch(firebaseAuthProvider),
-    firestore: ref.watch(firestoreProvider),
-  );
-});
-
-final cloudAuthStateProvider = StreamProvider<User?>((ref) {
-  return ref.watch(cloudAuthRepositoryProvider).watchAuthState();
-});
 
 final localNotificationServiceProvider = Provider<LocalNotificationService>(
   (ref) => LocalNotificationService.instance,
@@ -180,64 +81,11 @@ final notificationsEnabledProvider =
       NotificationPreferencesController.new,
     );
 
-final pushNotificationServiceProvider = Provider<PushNotificationService>(
-  (ref) => PushNotificationService.instance,
-);
-
-class PushNotificationsController extends AsyncNotifier<bool> {
-  @override
-  Future<bool> build() async {
-    final preferences = ref.read(notificationPreferencesProvider);
-    final enabled = await preferences.readPushEnabled();
-    if (!enabled) return false;
-    final permitted = await ref
-        .read(pushNotificationServiceProvider)
-        .hasNotificationPermission();
-    if (!permitted) await preferences.savePushEnabled(false);
-    return permitted;
-  }
-
-  Future<bool> setEnabled(bool enabled) async {
-    state = const AsyncLoading();
-    state = await AsyncValue.guard(() async {
-      final preferences = ref.read(notificationPreferencesProvider);
-      if (enabled) {
-        final granted = await ref
-            .read(pushNotificationServiceProvider)
-            .enable();
-        await preferences.savePushEnabled(granted);
-        return granted;
-      }
-
-      await preferences.savePushEnabled(false);
-      await ref.read(pushNotificationServiceProvider).disable();
-      return false;
-    });
-    if (state.hasError) throw state.error!;
-    return state.requireValue;
-  }
-}
-
-final pushNotificationsEnabledProvider =
-    AsyncNotifierProvider<PushNotificationsController, bool>(
-      PushNotificationsController.new,
-    );
-
 final localAppDataProvider = FutureProvider<LocalAppData>((ref) async {
-  // Watch auth state so an account switch recreates the repository against a
-  // different SQLite file. Prefer FirebaseAuth.currentUser during the brief
-  // interval before the StreamProvider emits its new value.
-  final authState = await ref.watch(cloudAuthStateProvider.future);
   final localSessionUid = await ref.read(secureSessionProvider).readUserId();
-  final scopeUid =
-      ref.read(firebaseAuthProvider).currentUser?.uid ??
-      authState?.id ??
-      localSessionUid;
-  final isGuest = scopeUid?.startsWith('guest-') == true;
   final data = await LocalAppData.open(
-    scopeUid: scopeUid,
-    seedDemo: isGuest,
-    remoteAdapter: ref.watch(firestoreSyncAdapterProvider),
+    scopeUid: localSessionUid,
+    seedDemo: localSessionUid?.startsWith('guest-') == true,
   );
   ref.onDispose(() {
     data.database.close();
@@ -248,13 +96,10 @@ final localAppDataProvider = FutureProvider<LocalAppData>((ref) async {
 final sessionAttachmentRepositoryProvider =
     FutureProvider<SessionAttachmentRepository>((ref) async {
       final data = await ref.watch(localAppDataProvider.future);
-      final user = await ref.watch(currentUserProvider.future);
       return SessionAttachmentRepositoryImpl(
         database: data.database,
         picker: const FilePickerSessionAttachmentPicker(),
-        fileStore: LocalSessionAttachmentFileStore(
-          scopeId: user?.id ?? 'guest',
-        ),
+        fileStore: LocalSessionAttachmentFileStore(scopeId: 'device'),
       );
     });
 
@@ -269,71 +114,14 @@ final sessionAttachmentsProvider =
       return repository.listForSession(sessionId);
     });
 
-final sessionAttachmentCloudGatewayProvider =
-    Provider<SessionAttachmentCloudGateway>(
-      (ref) => FirebaseSessionAttachmentCloudGateway(
-        auth: ref.watch(firebaseAuthProvider),
-        firestore: ref.watch(firestoreProvider),
-        storage: ref.watch(firebaseStorageProvider),
-      ),
-    );
-
-final sessionAttachmentCloudServiceProvider =
-    FutureProvider<SessionAttachmentCloudService>((ref) async {
-      final data = await ref.watch(localAppDataProvider.future);
-      final user = await ref.watch(currentUserProvider.future);
-      final repository = await ref.watch(
-        sessionAttachmentRepositoryProvider.future,
-      );
-      final uid = ref.read(firebaseAuthProvider).currentUser?.uid ?? user?.id;
-      return SessionAttachmentCloudService(
-        database: data.database,
-        localRepository: repository,
-        fileStore: LocalSessionAttachmentFileStore(
-          scopeId: user?.id ?? 'guest',
-        ),
-        gateway: ref.watch(sessionAttachmentCloudGatewayProvider),
-        userId: uid,
-      );
-    });
-
-final sessionAttachmentCloudConsentProvider =
-    FutureProvider.family<AttachmentCloudConsent, String>((ref, eventId) async {
-      final service = await ref.watch(
-        sessionAttachmentCloudServiceProvider.future,
-      );
-      return service.consentForOwner(eventId);
-    });
-
-final cloudSessionAttachmentsProvider =
-    FutureProvider.family<List<CloudSessionAttachment>, (String, String)>((
-      ref,
-      scope,
-    ) async {
-      final service = await ref.watch(
-        sessionAttachmentCloudServiceProvider.future,
-      );
-      return service.listForSession(eventId: scope.$1, sessionId: scope.$2);
-    });
+final passwordHasherProvider = Provider<PasswordHasher>(
+  (ref) => const PasswordHasher(),
+);
 
 final currentUserProvider = FutureProvider<User?>((ref) async {
-  final cloudUser = await ref.watch(cloudAuthStateProvider.future);
-  final data = await ref.watch(localAppDataProvider.future);
-  if (cloudUser != null) {
-    final emailConflict = await data.findUserByEmail(
-      cloudUser.email.trim().toLowerCase(),
-    );
-    if (emailConflict != null && emailConflict.id != cloudUser.id) {
-      throw StateError(
-        'يوجد حساب محلي قديم يستخدم هذا البريد. استخدم بريداً آخر أو أزل بيانات الحساب القديم من هذا الجهاز.',
-      );
-    }
-    await data.auth.saveUser(cloudUser);
-    return cloudUser;
-  }
-
   final userId = await ref.watch(secureSessionProvider).readUserId();
-  if (userId == null || !userId.startsWith('guest-')) return null;
+  if (userId == null) return null;
+  final data = await ref.watch(localAppDataProvider.future);
   return data.findUserById(userId);
 });
 
@@ -344,27 +132,33 @@ class AuthController extends AsyncNotifier<User?> {
   Future<User> signIn({required String email, required String password}) async {
     state = const AsyncLoading();
     state = await AsyncValue.guard(() async {
-      final user = await ref
-          .read(cloudAuthRepositoryProvider)
-          .signIn(email: email, password: password);
-      try {
-        await _cacheCloudUser(user);
-      } catch (_) {
-        try {
-          await ref.read(cloudAuthRepositoryProvider).signOut();
-        } catch (_) {}
-        ref.invalidate(cloudAuthStateProvider);
-        ref.invalidate(currentUserProvider);
-        rethrow;
+      final data = await ref.read(localAppDataProvider.future);
+      final user = await data.auth.findByEmail(email);
+      if (user == null)
+        throw StateError('البريد الإلكتروني أو كلمة المرور غير صحيحة.');
+      final credential = await data.auth.findCredentialByUserId(user.id);
+      if (credential == null) {
+        throw StateError(
+          'هذا ملف حساب محلي قديم بلا كلمة مرور على الجهاز. لا يمكن إثبات ملكيته بالبريد وحده، ولا يوفر التطبيق استعادة آمنة تلقائية. بياناته محفوظة دون تعديل؛ يلزم تحقق موثق من مالك الجهاز قبل أي إجراء يدوي.',
+        );
       }
-      await ref.read(secureSessionProvider).clear();
-      ref.invalidate(cloudAuthStateProvider);
+      final valid = await ref
+          .read(passwordHasherProvider)
+          .verify(
+            password: password,
+            salt: credential.salt,
+            expectedHash: credential.passwordHash,
+          );
+      if (!valid)
+        throw StateError('البريد الإلكتروني أو كلمة المرور غير صحيحة.');
+      await ref.read(secureSessionProvider).saveUserId(user.id);
+      ref.invalidate(localAppDataProvider);
       ref.invalidate(currentUserProvider);
       return user;
     });
     if (state.hasError) throw state.error!;
     final user = state.requireValue;
-    if (user == null) throw StateError('تعذر إنشاء جلسة الحساب.');
+    if (user == null) throw StateError('تعذر إنشاء جلسة الحساب المحلية.');
     return user;
   }
 
@@ -380,45 +174,50 @@ class AuthController extends AsyncNotifier<User?> {
       if (role == AppRole.admin) {
         throw StateError('لا يمكن إنشاء حساب مدير من شاشة التسجيل.');
       }
-      final user = await ref
-          .read(cloudAuthRepositoryProvider)
-          .register(
-            name: name,
-            email: email,
-            phone: phone,
-            password: password,
-            requestedRole: role.storageValue,
+      final data = await ref.read(localAppDataProvider.future);
+      final normalizedEmail = email.trim().toLowerCase();
+      final existing = await data.auth.findByEmail(normalizedEmail);
+      if (existing != null) {
+        final credential = await data.auth.findCredentialByUserId(existing.id);
+        if (credential == null) {
+          throw StateError(
+            'هذا البريد مرتبط بملف حساب قديم بلا كلمة مرور محلية. لا يمكن ربطه تلقائياً؛ بيانات الحساب محفوظة ولم تتغير.',
           );
-      try {
-        await _cacheCloudUser(user);
-      } catch (_) {
-        try {
-          await ref.read(cloudAuthRepositoryProvider).signOut();
-        } catch (_) {}
-        ref.invalidate(cloudAuthStateProvider);
-        ref.invalidate(currentUserProvider);
-        rethrow;
+        }
+        throw StateError('يوجد حساب محلي بهذا البريد الإلكتروني بالفعل.');
       }
-      await ref.read(secureSessionProvider).clear();
-      ref.invalidate(cloudAuthStateProvider);
+      final digest = await ref.read(passwordHasherProvider).hash(password);
+      final now = DateTime.now().toUtc();
+      final user = User(
+        id: _newLocalUserId(),
+        name: name.trim(),
+        email: normalizedEmail,
+        role: role.storageValue,
+        phone: phone.trim(),
+        createdAt: now,
+      );
+      await data.auth.registerWithPassword(
+        user: user,
+        salt: digest.salt,
+        passwordHash: digest.hash,
+      );
+      await ref.read(secureSessionProvider).saveUserId(user.id);
+      ref.invalidate(localAppDataProvider);
       ref.invalidate(currentUserProvider);
       return user;
     });
     if (state.hasError) throw state.error!;
     final user = state.requireValue;
-    if (user == null) throw StateError('تعذر إنشاء حساب Firebase.');
+    if (user == null) throw StateError('تعذر إنشاء الحساب المحلي.');
     return user;
   }
-
-  Future<void> sendPasswordResetEmail(String email) =>
-      ref.read(cloudAuthRepositoryProvider).sendPasswordResetEmail(email);
 
   Future<User> signInAsGuest() async {
     state = const AsyncLoading();
     state = await AsyncValue.guard(() async {
-      await ref.read(cloudAuthRepositoryProvider).signOut();
+      final data = await ref.read(localAppDataProvider.future);
       final now = DateTime.now().toUtc();
-      final id = 'guest-${now.microsecondsSinceEpoch}';
+      final id = _newLocalUserId(prefix: 'guest');
       final user = User(
         id: id,
         name: 'زائر',
@@ -426,44 +225,33 @@ class AuthController extends AsyncNotifier<User?> {
         role: AppRole.participant.storageValue,
         createdAt: now,
       );
-      await ref.read(secureSessionProvider).saveUserId(user.id);
-      ref.invalidate(cloudAuthStateProvider);
-      ref.invalidate(localAppDataProvider);
-      final data = await ref.read(localAppDataProvider.future);
       await data.auth.saveUser(user);
+      await ref.read(secureSessionProvider).saveUserId(user.id);
+      ref.invalidate(localAppDataProvider);
       ref.invalidate(currentUserProvider);
       return user;
     });
     if (state.hasError) throw state.error!;
     final user = state.requireValue;
-    if (user == null) throw StateError('تعذر بدء جلسة الزائر.');
+    if (user == null) throw StateError('تعذر بدء جلسة الزائر المحلية.');
     return user;
   }
 
   Future<void> signOut() async {
-    await ref.read(cloudAuthRepositoryProvider).signOut();
     await ref.read(secureSessionProvider).clear();
-    ref.invalidate(cloudAuthStateProvider);
     ref.invalidate(localAppDataProvider);
     ref.invalidate(currentUserProvider);
     state = const AsyncData(null);
   }
+}
 
-  Future<void> _cacheCloudUser(User user) async {
-    // Re-evaluate the scope after FirebaseAuth has switched identities. This
-    // prevents caching a cloud profile in a guest or previous account DB.
-    ref.invalidate(localAppDataProvider);
-    final data = await ref.read(localAppDataProvider.future);
-    final emailConflict = await data.findUserByEmail(
-      user.email.trim().toLowerCase(),
-    );
-    if (emailConflict != null && emailConflict.id != user.id) {
-      throw StateError(
-        'يوجد حساب محلي قديم يستخدم هذا البريد. استخدم بريداً آخر أو أزل بيانات الحساب القديم من هذا الجهاز.',
-      );
-    }
-    await data.auth.saveUser(user);
-  }
+String _newLocalUserId({String prefix = 'local'}) {
+  final random = Random.secure();
+  final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+  final suffix = bytes
+      .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+      .join();
+  return '$prefix-$suffix';
 }
 
 final authControllerProvider = AsyncNotifierProvider<AuthController, User?>(
@@ -478,21 +266,17 @@ Future<User> requireCurrentUser(Ref ref) async {
 
 final eventsProvider = FutureProvider<List<Event>>((ref) async {
   final user = await ref.watch(currentUserProvider.future);
+  if (user == null) return const [];
   final data = await ref.watch(localAppDataProvider.future);
-  if (ref.watch(publicCatalogBackendEnabledProvider) && user != null) {
-    final cloudUser = ref.read(firebaseAuthProvider).currentUser;
-    if (cloudUser?.uid == user.id) {
-      try {
-        final published = await ref
-            .read(publicEventGatewayProvider)
-            .listPublishedEvents();
-        await data.cachePublicEvents(published);
-      } on Object {
-        // Keep the last SQLite catalog snapshot when the service is unavailable.
-      }
-    }
+  final events = await data.listEvents();
+  if (user.role == AppRole.admin.storageValue) return events;
+  if (user.role == AppRole.organizer.storageValue) {
+    return events.where((event) => event.organizerId == user.id).toList();
   }
-  return data.listEvents();
+  if (user.role == AppRole.participant.storageValue) {
+    return events.where((event) => event.isPublished).toList();
+  }
+  return const [];
 });
 
 final contactsProvider = FutureProvider<List<BusinessContactModel>>((
@@ -565,21 +349,38 @@ final organizerEventReportProvider =
       );
     });
 
+final class OrganizerEventSummary {
+  const OrganizerEventSummary({
+    required this.eventId,
+    required this.capacity,
+    required this.registeredCount,
+    required this.remainingCapacity,
+  });
+
+  final String eventId;
+  final int capacity;
+  final int registeredCount;
+  final int remainingCapacity;
+}
+
 final organizerPublicEventSummaryProvider =
     FutureProvider.family<OrganizerEventSummary, String>((ref, eventId) async {
       final user = await requireCurrentUser(ref);
-      if (!ref.watch(publicCatalogBackendEnabledProvider)) {
-        throw StateError('الإجمالي السحابي غير متاح في هذه النسخة.');
-      }
       final data = await ref.watch(localAppDataProvider.future);
       final event = await data.events.findById(eventId);
-      if (event == null || !event.isPublished) {
-        throw StateError('لا يوجد نشر سحابي مؤكد لهذه الفعالية.');
+      if (event == null || event.organizerId != user.id) {
+        throw StateError('الفعالية غير متاحة ضمن حساب المنظم الحالي.');
       }
-      if (ref.read(firebaseAuthProvider).currentUser?.uid != user.id) {
-        throw StateError('سجّل الدخول إلى حساب المنظم السحابي لعرض الإجمالي.');
-      }
-      return ref.read(publicEventGatewayProvider).organizerSummary(eventId);
+      final registeredCount = await data.activeRegistrationCount(eventId);
+      return OrganizerEventSummary(
+        eventId: eventId,
+        capacity: event.capacity,
+        registeredCount: registeredCount,
+        remainingCapacity: (event.capacity - registeredCount).clamp(
+          0,
+          event.capacity,
+        ),
+      );
     });
 
 final organizerOperationalSummaryProvider =
@@ -620,18 +421,11 @@ class OrganizerEventController extends AsyncNotifier<void> {
       final user = await requireCurrentUser(ref);
       final data = await ref.read(localAppDataProvider.future);
       if (event.isPublished && event.status != 'active') {
-        throw StateError('فعّل الفعالية قبل نشرها في كتالوج المشاركين.');
+        throw StateError('فعّل الفعالية قبل إتاحتها للمشاركين على هذا الجهاز.');
       }
       final previous = await data.events.findById(event.id);
-      final previousPublished = previous?.isPublished ?? false;
-      if ((event.isPublished || previousPublished) &&
-          !ref.read(publicCatalogBackendEnabledProvider)) {
-        throw StateError(
-          'النشر السحابي غير متاح في هذه النسخة؛ لم تُحفظ التغييرات على الفعالية المنشورة.',
-        );
-      }
       final localEvent = event.copyWith(
-        isPublished: previousPublished,
+        isPublished: event.isPublished,
         registeredCount: previous?.registeredCount ?? 0,
       );
       if (update) {
@@ -643,28 +437,6 @@ class OrganizerEventController extends AsyncNotifier<void> {
         await data.organizerManagement.createEvent(
           actor: user,
           event: localEvent,
-        );
-      }
-      ref.invalidate(organizerEventsProvider);
-      ref.invalidate(eventsProvider);
-      ref.invalidate(eventProvider(event.id));
-      try {
-        if (event.isPublished || previousPublished) {
-          if (ref.read(firebaseAuthProvider).currentUser?.uid != user.id) {
-            throw StateError('سجّل الدخول إلى حساب Firebase لنشر الفعالية.');
-          }
-          await ref
-              .read(publicEventGatewayProvider)
-              .publish(event, published: event.isPublished);
-          await data.setEventPublished(
-            eventId: event.id,
-            ownerUid: user.id,
-            published: event.isPublished,
-          );
-        }
-      } catch (error) {
-        throw StateError(
-          'حُفظت التغييرات محلياً، لكن تعذر ${event.isPublished ? 'نشر' : 'إلغاء نشر'} الفعالية: $error',
         );
       }
       ref.invalidate(organizerEventsProvider);
@@ -680,19 +452,15 @@ class OrganizerEventController extends AsyncNotifier<void> {
     state = await AsyncValue.guard(() async {
       final user = await requireCurrentUser(ref);
       final data = await ref.read(localAppDataProvider.future);
-      final event = await data.events.findById(eventId);
-      if (event?.isPublished == true) {
-        if (!ref.read(publicCatalogBackendEnabledProvider)) {
-          throw StateError('تعذر التحقق من النشر السحابي؛ لم تُحذف الفعالية.');
-        }
-        if (ref.read(firebaseAuthProvider).currentUser?.uid != user.id) {
-          throw StateError('تعذر إلغاء نشر الفعالية دون جلسة Firebase للمنظم.');
-        }
-        await ref
-            .read(publicEventGatewayProvider)
-            .publish(event!, published: false);
-      }
       await data.organizerManagement.deleteEvent(actor: user, eventId: eventId);
+      try {
+        final attachments = await ref.read(
+          sessionAttachmentRepositoryProvider.future,
+        );
+        await attachments.reconcileOrphanFiles();
+      } on Object {
+        // The SQLite delete cascades metadata; later listing retries file cleanup.
+      }
       ref.invalidate(organizerEventsProvider);
       ref.invalidate(organizerOperationalSummaryProvider);
       ref.invalidate(organizerEventReportProvider);
@@ -767,21 +535,19 @@ final eventProvider = FutureProvider.family<Event?, String>((
   ref,
   eventId,
 ) async {
-  final user = await ref.watch(currentUserProvider.future);
   final data = await ref.watch(localAppDataProvider.future);
-  final local = await data.events.findById(eventId);
-  if (local != null) return local;
-  if (!ref.watch(publicCatalogBackendEnabledProvider)) return null;
-  if (user == null ||
-      ref.read(firebaseAuthProvider).currentUser?.uid != user.id) {
-    return null;
-  }
-  final event = await ref
-      .read(publicEventGatewayProvider)
-      .findPublishedEvent(eventId);
+  final event = await data.events.findById(eventId);
   if (event == null) return null;
-  await data.cachePublicEvents([event]);
-  return data.events.findById(eventId);
+  final user = await ref.watch(currentUserProvider.future);
+  if (user == null) return null;
+  if (user.role == AppRole.admin.storageValue) return event;
+  if (user.role == AppRole.organizer.storageValue) {
+    return event.organizerId == user.id ? event : null;
+  }
+  if (user.role == AppRole.participant.storageValue) {
+    return event.isPublished ? event : null;
+  }
+  return null;
 });
 
 final eventRegistrationCountProvider = FutureProvider.family<int, String>((
@@ -789,24 +555,6 @@ final eventRegistrationCountProvider = FutureProvider.family<int, String>((
   eventId,
 ) async {
   final data = await ref.watch(localAppDataProvider.future);
-  final event = await data.events.findById(eventId);
-  if (event?.isPublicCatalogEvent == true) {
-    if (!ref.watch(publicCatalogBackendEnabledProvider)) {
-      return event!.registeredCount;
-    }
-    try {
-      final count = await ref
-          .read(publicEventGatewayProvider)
-          .registeredCount(eventId);
-      await data.updateCachedPublicEventCount(
-        eventId: eventId,
-        registeredCount: count,
-      );
-      return count;
-    } on Object {
-      return event!.registeredCount;
-    }
-  }
   return data.activeRegistrationCount(eventId);
 });
 
@@ -815,8 +563,28 @@ final sessionsProvider = FutureProvider.family<List<Session>, String>((
   eventId,
 ) async {
   final data = await ref.watch(localAppDataProvider.future);
+  final event = await data.events.findById(eventId);
+  if (event == null || !event.isPublished) return const [];
+  final user = await ref.watch(currentUserProvider.future);
+  if (user == null || user.role != AppRole.participant.storageValue) {
+    return const [];
+  }
   return data.listSessions(eventId);
 });
+
+final participantSessionDetailProvider =
+    FutureProvider.family<Session?, String>((ref, sessionId) async {
+      final user = await ref.watch(currentUserProvider.future);
+      if (user == null || user.role != AppRole.participant.storageValue) {
+        return null;
+      }
+      final data = await ref.watch(localAppDataProvider.future);
+      final session = await data.sessions.findById(sessionId);
+      if (session == null) return null;
+      final event = await data.events.findById(session.eventId);
+      if (event == null || !event.isPublished) return null;
+      return session;
+    });
 
 final sessionRatingStatusProvider =
     FutureProvider.family<SessionRatingStatus, String>((ref, sessionId) async {
@@ -827,6 +595,7 @@ final sessionRatingStatusProvider =
 
 final recommendationsProvider = FutureProvider<List<Session>>((ref) async {
   final user = await requireCurrentUser(ref);
+  if (user.role != AppRole.participant.storageValue) return const [];
   final data = await ref.watch(localAppDataProvider.future);
   return data.recommendationsForUser(user.id);
 });
@@ -842,18 +611,16 @@ final savedSessionsProvider = FutureProvider<List<SavedSessionListItem>>((
   ref,
 ) async {
   final user = await requireCurrentUser(ref);
+  if (user.role != AppRole.participant.storageValue) return const [];
   final data = await ref.watch(localAppDataProvider.future);
   final saved = await data.savedSessions.listForUser(user.id);
   final items = <SavedSessionListItem>[];
   for (final savedSession in saved) {
     final session = await data.sessions.findById(savedSession.sessionId);
     if (session == null) continue;
-    items.add(
-      SavedSessionListItem(
-        session: session,
-        event: await data.events.findById(session.eventId),
-      ),
-    );
+    final event = await data.events.findById(session.eventId);
+    if (event == null || !event.isPublished) continue;
+    items.add(SavedSessionListItem(session: session, event: event));
   }
   return items;
 });
@@ -894,33 +661,10 @@ class RegistrationController extends FamilyAsyncNotifier<TicketModel?, String> {
     final user = await requireCurrentUser(ref);
     final data = await ref.watch(localAppDataProvider.future);
     final registration = await data.registrations.findForUser(eventId, user.id);
-    final localTicket = registration == null
+    final ticket = registration == null
         ? null
         : await data.tickets.findByRegistration(registration.id);
-    if (localTicket != null && localTicket.status != 'cancelled') {
-      return localTicket;
-    }
-    final event = await data.events.findById(eventId);
-    if (event?.isPublicCatalogEvent != true ||
-        !ref.read(publicCatalogBackendEnabledProvider) ||
-        ref.read(firebaseAuthProvider).currentUser?.uid != user.id) {
-      return localTicket;
-    }
-    try {
-      final remote = await ref
-          .read(publicEventGatewayProvider)
-          .myRegistration(eventId: eventId, userId: user.id);
-      if (remote == null || !remote.isActive) return localTicket;
-      return await data.restorePublicRegistration(
-        eventId: eventId,
-        userId: user.id,
-        qrNonce: remote.qrNonce,
-        createdAt: remote.createdAt,
-      );
-    } on Object {
-      // Preserve the local ticket if the account is temporarily offline.
-      return localTicket;
-    }
+    return ticket;
   }
 
   Future<void> register() async {
@@ -930,38 +674,10 @@ class RegistrationController extends FamilyAsyncNotifier<TicketModel?, String> {
       final data = await ref.read(localAppDataProvider.future);
       final event = await data.events.findById(_eventId);
       if (event == null) throw StateError('الفعالية غير متوفرة محلياً.');
-      final TicketModel ticket;
-      if (event.isPublicCatalogEvent) {
-        if (!ref.read(publicCatalogBackendEnabledProvider)) {
-          throw StateError(
-            'الحجز العام غير متاح في هذه النسخة؛ لم يتم تأكيد أي مقعد.',
-          );
-        }
-        if (ref.read(firebaseAuthProvider).currentUser?.uid != user.id) {
-          throw StateError('اتصل بالإنترنت وسجّل الدخول لتأكيد المقعد.');
-        }
-        final reservation = await ref
-            .read(publicEventGatewayProvider)
-            .register(_eventId);
-        if (!reservation.isActive) {
-          throw StateError('لم تؤكد معاملة Firestore حجز المقعد.');
-        }
-        ticket = await data.registerForEvent(
-          eventId: _eventId,
-          userId: user.id,
-          qrNonce: reservation.qrNonce,
-          remoteConfirmed: true,
-        );
-        await data.updateCachedPublicEventCount(
-          eventId: _eventId,
-          registeredCount: reservation.registeredCount,
-        );
-      } else {
-        ticket = await data.registerForEvent(
-          eventId: _eventId,
-          userId: user.id,
-        );
-      }
+      final ticket = await data.registerForEvent(
+        eventId: _eventId,
+        userId: user.id,
+      );
       final notificationsEnabled = await ref.read(
         notificationsEnabledProvider.future,
       );
@@ -989,28 +705,6 @@ class RegistrationController extends FamilyAsyncNotifier<TicketModel?, String> {
     state = await AsyncValue.guard(() async {
       final user = await requireCurrentUser(ref);
       final data = await ref.read(localAppDataProvider.future);
-      final event = await data.events.findById(_eventId);
-      if (event?.isPublicCatalogEvent == true) {
-        if (!ref.read(publicCatalogBackendEnabledProvider)) {
-          throw StateError(
-            'إلغاء مقعد الكتالوج غير متاح في هذه النسخة؛ لم يُرسل أي تغيير.',
-          );
-        }
-        if (ref.read(firebaseAuthProvider).currentUser?.uid != user.id) {
-          throw StateError('اتصل بالإنترنت لإلغاء المقعد في الكتالوج.');
-        }
-        await data.validateCanCancelRegistration(
-          eventId: _eventId,
-          userId: user.id,
-        );
-        final count = await ref
-            .read(publicEventGatewayProvider)
-            .cancel(_eventId);
-        await data.updateCachedPublicEventCount(
-          eventId: _eventId,
-          registeredCount: count,
-        );
-      }
       await data.cancelRegistration(eventId: _eventId, userId: user.id);
       final sessions = await data.sessions.listByEvent(_eventId);
       await ref
@@ -1084,64 +778,6 @@ final savedSessionControllerProvider =
     AsyncNotifierProviderFamily<SavedSessionController, bool, String>(
       SavedSessionController.new,
     );
-
-final syncSnapshotProvider = FutureProvider<SyncSnapshot>((ref) async {
-  final user = await ref.watch(currentUserProvider.future);
-  final data = await ref.watch(localAppDataProvider.future);
-  return data.syncManager.snapshot(ownerUid: user?.id);
-});
-
-class SyncController extends AsyncNotifier<SyncSnapshot> {
-  @override
-  Future<SyncSnapshot> build() async {
-    final user = await ref.watch(currentUserProvider.future);
-    final data = await ref.watch(localAppDataProvider.future);
-    return data.syncManager.snapshot(ownerUid: user?.id);
-  }
-
-  Future<void> synchronize({bool initiatedByUser = true}) async {
-    state = const AsyncLoading();
-    state = await AsyncValue.guard(() async {
-      final user = await requireCurrentUser(ref);
-      if (user.id.startsWith('guest-')) {
-        throw StateError('المزامنة السحابية تتطلب حساب Firebase مسجلاً.');
-      }
-      final preferences = ref.read(cloudSyncPreferencesProvider);
-      final enabled = await preferences.readEnabled(user.id);
-      if (!enabled) {
-        throw StateError('فعّل موافقة المزامنة السحابية من الإعدادات أولاً.');
-      }
-      if (initiatedByUser) {
-        await preferences.markManualSyncStarted(user.id);
-        await ref
-            .read(backgroundSyncSchedulerProvider)
-            .scheduleIfAllowed(user.id);
-      } else if (!await preferences.readAutomaticRecoveryEnabled(user.id)) {
-        throw StateError(
-          'ابدأ المزامنة يدوياً مرة واحدة لتفعيل الاسترداد التلقائي.',
-        );
-      }
-      final data = await ref.read(localAppDataProvider.future);
-      final snapshot = await data.syncManager.synchronize(
-        ownerUid: user.id,
-        shouldContinue: () async {
-          final activeUser = await ref.read(currentUserProvider.future);
-          return activeUser?.id == user.id &&
-              await preferences.readAutomaticRecoveryEnabled(user.id);
-        },
-      );
-      ref.invalidate(syncSnapshotProvider);
-      ref.invalidate(organizerOperationalSummaryProvider);
-      ref.invalidate(organizerEventReportProvider);
-      ref.invalidate(organizerAttendeesProvider);
-      ref.invalidate(organizerAttendanceLogProvider);
-      return snapshot;
-    });
-  }
-}
-
-final syncControllerProvider =
-    AsyncNotifierProvider<SyncController, SyncSnapshot>(SyncController.new);
 
 class RateSessionController extends AsyncNotifier<void> {
   @override

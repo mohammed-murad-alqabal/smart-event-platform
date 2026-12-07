@@ -7,7 +7,6 @@ import 'app_models.dart';
 import 'app_providers.dart';
 import 'app_theme.dart';
 import 'local_data_scope.dart';
-import 'sync_recovery_host.dart';
 import 'router/app_routes.dart';
 import '../features/attendance/presentation/pages/qr_scanner_page.dart'
     as attendance_pages;
@@ -65,10 +64,8 @@ class SmartEventApp extends ConsumerWidget {
         ],
         home: _BootstrapError(message: error.toString()),
       ),
-      data: (localData) => LocalDataScope(
-        data: localData,
-        child: SyncRecoveryHost(child: _materialApp()),
-      ),
+      data: (localData) =>
+          LocalDataScope(data: localData, child: _materialApp()),
     );
   }
 

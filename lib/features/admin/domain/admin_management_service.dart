@@ -46,10 +46,14 @@ final class AdminManagementService {
   Future<User> updateUser({required User actor, required User user}) async {
     _requireAdmin(actor);
     if (user.id == actor.id && user.role != 'admin') {
-      throw const AdminManagementFailure('لا يمكنك إزالة صلاحية المدير من حسابك الحالي.');
+      throw const AdminManagementFailure(
+        'لا يمكنك إزالة صلاحية المدير من حسابك الحالي.',
+      );
     }
     if (user.name.trim().isEmpty || user.email.trim().isEmpty) {
-      throw const AdminManagementFailure('اسم المستخدم والبريد الإلكتروني مطلوبان.');
+      throw const AdminManagementFailure(
+        'اسم المستخدم والبريد الإلكتروني مطلوبان.',
+      );
     }
     if (!{'participant', 'organizer', 'admin'}.contains(user.role)) {
       throw const AdminManagementFailure('الدور المحدد غير صالح.');
@@ -127,7 +131,10 @@ final class AdminManagementService {
     return updated;
   }
 
-  Future<void> deleteEvent({required User actor, required String eventId}) async {
+  Future<void> deleteEvent({
+    required User actor,
+    required String eventId,
+  }) async {
     _requireAdmin(actor);
     final deleted = await database.delete(
       DatabaseConstants.events,

@@ -143,7 +143,7 @@ void main() {
     expect(controller.wasUpdate, isTrue);
   });
 
-  testWidgets('يعطّل النشر السحابي في النسخة الافتراضية ويشرح الحفظ المحلي', (
+  testWidgets('يتيح إظهار الفعالية للمشاركين على الجهاز المحلي', (
     tester,
   ) async {
     final controller = _FakeOrganizerEventController();
@@ -152,15 +152,18 @@ void main() {
 
     expect(
       find.textContaining(
-        'الكتالوج السحابي غير مفعّل حتى تُنشر قواعد Firestore',
+        'تظهر الفعالية للمشاركين المسجلين على هذا الجهاز فقط',
       ),
       findsOneWidget,
     );
-    final catalogSwitch = find.ancestor(
-      of: find.text('نشر في كتالوج المشاركين'),
+    final localAvailabilitySwitch = find.ancestor(
+      of: find.text('إتاحة للمشاركين على هذا الجهاز'),
       matching: find.byType(SwitchListTile),
     );
-    expect(tester.widget<SwitchListTile>(catalogSwitch).onChanged, isNull);
+    expect(
+      tester.widget<SwitchListTile>(localAvailabilitySwitch).onChanged,
+      isNotNull,
+    );
   });
 
   testWidgets('يعرض خطأ controller ولا يغلق الصفحة عند فشل الحفظ', (
@@ -179,7 +182,7 @@ void main() {
     expect(find.text('تعذر الحفظ التجريبي.'), findsOneWidget);
     expect(find.text('تعديل الفعالية'), findsOneWidget);
     expect(
-      find.textContaining('تُحفظ التغييرات محلياً أولاً.'),
+      find.textContaining('تُحفظ التغييرات على هذا الجهاز.'),
       findsOneWidget,
     );
   });

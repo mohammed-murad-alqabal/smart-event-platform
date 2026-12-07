@@ -7,7 +7,6 @@ import 'package:smart_event_platform/app/app_theme.dart';
 import 'package:smart_event_platform/features/auth/domain/entities/user.dart';
 import 'package:smart_event_platform/features/events/domain/entities/event.dart';
 import 'package:smart_event_platform/features/events/presentation/pages/home_page.dart';
-import 'package:smart_event_platform/core/sync/sync_manager.dart';
 
 import '../helpers/load_app_fonts.dart';
 
@@ -45,12 +44,6 @@ void main() {
                 email: 'fixture-05@local.test',
                 role: 'participant',
                 createdAt: now.subtract(const Duration(days: 30)),
-              ),
-            ),
-            syncSnapshotProvider.overrideWith(
-              (ref) async => const SyncSnapshot(
-                availability: SyncAvailability.localOnly,
-                pendingCount: 0,
               ),
             ),
           ],
@@ -91,6 +84,7 @@ List<Event> _homeFixtures(DateTime now) => [
     location: 'جامعة صنعاء - صنعاء',
     capacity: 300,
     status: 'active',
+    isPublished: true,
     createdAt: now.subtract(const Duration(days: 10)),
   ),
   Event(
@@ -103,6 +97,7 @@ List<Event> _homeFixtures(DateTime now) => [
     location: 'جامعة صنعاء - صنعاء',
     capacity: 180,
     status: 'active',
+    isPublished: true,
     createdAt: now.subtract(const Duration(days: 8)),
   ),
   Event(
@@ -115,6 +110,7 @@ List<Event> _homeFixtures(DateTime now) => [
     location: 'جامعة صنعاء - صنعاء',
     capacity: 120,
     status: 'active',
+    isPublished: true,
     createdAt: now.subtract(const Duration(days: 6)),
   ),
   Event(
@@ -127,6 +123,7 @@ List<Event> _homeFixtures(DateTime now) => [
     location: 'جامعة صنعاء - صنعاء',
     capacity: 250,
     status: 'active',
+    isPublished: true,
     createdAt: now.subtract(const Duration(days: 2)),
   ),
 ];

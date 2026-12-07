@@ -4,13 +4,13 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../../lib/app/app_providers.dart';
 import '../../../lib/app/app_theme.dart';
+import '../../../lib/features/auth/domain/entities/user.dart';
 import '../../../lib/features/events/domain/entities/event.dart';
-import '../../../lib/features/events/data/repositories/public_event_gateway.dart';
 import '../../../lib/features/organizer/domain/organizer_management_service.dart';
 import '../../../lib/features/organizer/presentation/pages/organizer_attendees_page.dart';
 
 void main() {
-  testWidgets('published event shows only aggregate registration counts', (
+  testWidgets('يعرض للمُنظّم المشاركين المحليين وخيارات التصدير', (
     tester,
   ) async {
     final start = DateTime.utc(2030, 5, 1, 10);
@@ -18,7 +18,7 @@ void main() {
       id: 'published-event',
       organizerId: 'organizer-owner',
       title: 'فعالية منشورة',
-      description: 'اختبار الخصوصية',
+      description: 'اختبار القائمة المحلية',
       startsAt: start,
       endsAt: start.add(const Duration(hours: 2)),
       location: 'القاعة',
@@ -28,30 +28,30 @@ void main() {
       createdAt: DateTime.utc(2026, 1, 1),
     );
     final attendee = OrganizerAttendee(
-      userId: 'private-user',
-      name: 'اسم خاص لا يجب أن يظهر',
-      email: 'private@example.test',
-      eventId: 'published-event',
-      eventTitle: 'فعالية منشورة',
+      userId: 'local-participant',
+      name: 'مشارك محلي',
+      email: 'participant@example.test',
+      eventId: event.id,
+      eventTitle: event.title,
       registeredAt: DateTime.utc(2026, 1, 1),
       ticketStatus: 'issued',
       attendedSessions: 0,
+    );
+    final organizer = User(
+      id: event.organizerId,
+      name: 'منظم محلي',
+      email: 'organizer@example.test',
+      role: 'organizer',
+      createdAt: DateTime.utc(2026, 1, 1),
     );
 
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          currentUserProvider.overrideWith((ref) async => organizer),
           organizerEventsProvider.overrideWith((ref) async => [event]),
           organizerAttendeesProvider(event.id)
               .overrideWith((ref) async => [attendee]),
-          organizerPublicEventSummaryProvider(event.id).overrideWith(
-            (ref) async => const OrganizerEventSummary(
-              eventId: 'published-event',
-              capacity: 30,
-              registeredCount: 12,
-              remainingCapacity: 18,
-            ),
-          ),
         ],
         child: MaterialApp(
           theme: AppTheme.light(),
@@ -64,16 +64,12 @@ void main() {
         ),
       ),
     );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pumpAndSettle();
 
-    expect(find.text('إجمالي المسجلين'), findsOneWidget);
-    expect(find.text('12'), findsOneWidget);
-    expect(find.text('المقاعد المتبقية'), findsOneWidget);
-    expect(find.text('18'), findsOneWidget);
-    expect(find.text('اسم خاص لا يجب أن يظهر'), findsNothing);
-    expect(find.text('private@example.test'), findsNothing);
-    expect(find.text('تصدير CSV المحلي'), findsNothing);
-    expect(find.text('PDF بطاقات التذاكر'), findsNothing);
+    expect(find.text('مشارك محلي'), findsOneWidget);
+    expect(find.textContaining('participant@example.test'), findsOneWidget);
+    expect(find.text('تصدير CSV المحلي'), findsOneWidget);
+    expect(find.text('PDF بطاقات التذاكر'), findsOneWidget);
+    expect(find.text('عمليات محلية قيد المعالجة'), findsNothing);
   });
 }

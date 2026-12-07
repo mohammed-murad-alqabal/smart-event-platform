@@ -16,8 +16,18 @@ void main() {
     final database = await openTestDatabase();
     service = AdminManagementService(database);
     admin = _user('admin-1', 'مدير', 'admin@example.test', 'admin');
-    organizer = _user('organizer-1', 'منظم', 'organizer@example.test', 'organizer');
-    participant = _user('participant-1', 'مشارك', 'participant@example.test', 'participant');
+    organizer = _user(
+      'organizer-1',
+      'منظم',
+      'organizer@example.test',
+      'organizer',
+    );
+    participant = _user(
+      'participant-1',
+      'مشارك',
+      'participant@example.test',
+      'participant',
+    );
     for (final user in [admin, organizer, participant]) {
       await database.insert('users', {
         'id': user.id,
@@ -54,7 +64,10 @@ void main() {
 
     expect(updated.role, 'organizer');
     final users = await service.listUsers(actor: admin);
-    expect(users.singleWhere((user) => user.id == participant.id).role, 'organizer');
+    expect(
+      users.singleWhere((user) => user.id == participant.id).role,
+      'organizer',
+    );
   });
 
   test('يغيّر المدير حالة فعالية ويحمي حذف منظم يملك فعالية', () async {
@@ -72,23 +85,23 @@ void main() {
 }
 
 User _user(String id, String name, String email, String role) => User(
-      id: id,
-      name: name,
-      email: email,
-      role: role,
-      createdAt: DateTime.utc(2026, 1, 1),
-    );
+  id: id,
+  name: name,
+  email: email,
+  role: role,
+  createdAt: DateTime.utc(2026, 1, 1),
+);
 
 Event _event(String id, String organizerId) => Event(
-      id: id,
-      organizerId: organizerId,
-      title: 'فعالية إدارية',
-      description: 'اختبار',
-      startsAt: DateTime.utc(2026, 10, 18, 9),
-      endsAt: DateTime.utc(2026, 10, 18, 17),
-      registrationClosesAt: DateTime.utc(2026, 10, 17, 23),
-      location: 'القاعة الرئيسية',
-      capacity: 100,
-      status: 'active',
-      createdAt: DateTime.utc(2026, 1, 1),
-    );
+  id: id,
+  organizerId: organizerId,
+  title: 'فعالية إدارية',
+  description: 'اختبار',
+  startsAt: DateTime.utc(2026, 10, 18, 9),
+  endsAt: DateTime.utc(2026, 10, 18, 17),
+  registrationClosesAt: DateTime.utc(2026, 10, 17, 23),
+  location: 'القاعة الرئيسية',
+  capacity: 100,
+  status: 'active',
+  createdAt: DateTime.utc(2026, 1, 1),
+);

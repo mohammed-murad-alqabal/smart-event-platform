@@ -27,9 +27,6 @@ class _HomePageState extends ConsumerState<HomePage> {
   @override
   Widget build(BuildContext context) {
     final titles = ['الرئيسية', 'التوصيات', 'جهات الاتصال', 'الملف الشخصي'];
-    final catalogBackendEnabled = ref.watch(
-      publicCatalogBackendEnabledProvider,
-    );
     return Scaffold(
       body: SafeArea(
         child: Column(
@@ -48,8 +45,6 @@ class _HomePageState extends ConsumerState<HomePage> {
                 ],
               ),
             const OfflineBanner(),
-            if (index == 0 && !catalogBackendEnabled)
-              const _LocalCatalogNotice(),
             Expanded(
               child: switch (index) {
                 0 => const _HomeContent(),
@@ -188,13 +183,13 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
 
   bool _isUpcoming(Event event, DateTime now) {
     return event.status == 'active' &&
-        (!event.isPublicCatalogEvent || event.isPublished) &&
+        event.isPublished &&
         event.startsAt.isAfter(now);
   }
 
   bool _isActive(Event event, DateTime now) {
     return event.status == 'active' &&
-        (!event.isPublicCatalogEvent || event.isPublished) &&
+        event.isPublished &&
         event.startsAt.isBefore(now) &&
         event.endsAt.isAfter(now);
   }
@@ -617,30 +612,6 @@ class _ProfileContent extends ConsumerWidget {
           );
         },
       );
-}
-
-class _LocalCatalogNotice extends StatelessWidget {
-  const _LocalCatalogNotice();
-
-  @override
-  Widget build(BuildContext context) => Container(
-    width: double.infinity,
-    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
-    color: const Color(0xFFFFF4E8),
-    child: const Row(
-      children: [
-        Icon(Icons.cloud_off_outlined, color: AppColors.accent, size: 16),
-        SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            'الكتالوج والحجز السحابي معطّلان حتى تفعيل قواعد Firestore المراجعة.',
-            textAlign: TextAlign.right,
-            style: TextStyle(fontSize: 12, height: 1.2),
-          ),
-        ),
-      ],
-    ),
-  );
 }
 
 String _shortDate(DateTime value) {

@@ -3,7 +3,6 @@ class Event {
   static const defaultRoomCount = 1;
   static const defaultQrEnabled = true;
   static const defaultPublicRegistrationEnabled = true;
-  static const publicCatalogOrganizerId = '__public_event_catalog__';
 
   const Event({
     required this.id,
@@ -62,8 +61,6 @@ class Event {
   final bool isPublished;
   final String status;
   final DateTime createdAt;
-
-  bool get isPublicCatalogEvent => organizerId == publicCatalogOrganizerId;
 
   String get displayLocation => [location, city, country]
       .map((part) => part.trim())

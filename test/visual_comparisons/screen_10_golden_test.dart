@@ -29,7 +29,8 @@ final _event = Event(
   endsAt: DateTime.utc(2026, 11, 25, 17),
   location: 'قاعة 201',
   capacity: 300,
-  status: 'published',
+  status: 'active',
+  isPublished: true,
   createdAt: DateTime.utc(2026, 1, 1),
 );
 
@@ -40,6 +41,8 @@ class _FakeSavedSessionController extends SavedSessionController {
 
 Widget _testApp() => ProviderScope(
   overrides: [
+    participantSessionDetailProvider(_session.id)
+        .overrideWith((ref) async => _session),
     eventProvider(_session.eventId).overrideWith((ref) async => _event),
     sessionRatingStatusProvider(
       _session.id,

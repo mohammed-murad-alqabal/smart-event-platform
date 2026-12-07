@@ -1,15 +1,12 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
-import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:path/path.dart' as p;
 
 import '../../../../core/database/database_constants.dart';
 import '../../../../core/database/local_database.dart';
-import '../../domain/entities/cloud_session_attachment.dart';
 import '../../domain/entities/session_attachment.dart';
 import '../../domain/repositories/session_attachment_repository.dart';
 import '../models/session_attachment_model.dart';
@@ -47,8 +44,6 @@ final class SessionAttachmentRepositoryImpl
   static const allowedExtensions = <String>{'pdf', 'ppt', 'pptx'};
   static const _active = 'active';
   static const _pendingDelete = 'pending_delete';
-  final Map<(String, String), Future<SessionAttachment>> _inFlightDownloads =
-      {};
   Future<void> _mutationTail = Future<void>.value();
 
   @override
@@ -158,188 +153,6 @@ final class SessionAttachmentRepositoryImpl
   }
 
   @override
-  Future<SessionAttachment> addDownloaded(
-    CloudSessionAttachment remote,
-    Uint8List bytes,
-  ) {
-    final key = (remote.sessionId, remote.sha256);
-    final active = _inFlightDownloads[key];
-    if (active != null) return active;
-
-    late final Future<SessionAttachment> task;
-    task = _withMutationLock(() => _addDownloaded(remote, bytes))
-        .whenComplete(() {
-          if (identical(_inFlightDownloads[key], task)) {
-            _inFlightDownloads.remove(key);
-          }
-        });
-    _inFlightDownloads[key] = task;
-    return task;
-  }
-
-  Future<SessionAttachment> _addDownloaded(
-    CloudSessionAttachment remote,
-    Uint8List bytes,
-  ) async {
-    if (!allowedExtensions.contains(remote.extension) ||
-        !RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(remote.id) ||
-        !RegExp(r'^[a-f0-9]{64}$').hasMatch(remote.sha256) ||
-        remote.sizeBytes < 1 ||
-        remote.sizeBytes > maxFileSizeBytes ||
-        bytes.length != remote.sizeBytes ||
-        crypto.sha256.convert(bytes).toString() != remote.sha256) {
-      throw const SessionAttachmentFailure('بيانات الملف السحابي غير صالحة.');
-    }
-    final session = await database.findById(
-      DatabaseConstants.sessions,
-      remote.sessionId,
-    );
-    if (session == null || session['event_id'] != remote.eventId) {
-      throw const SessionAttachmentFailure('الجلسة لا تتبع هذه الفعالية.');
-    }
-
-    final fileName = _safeDisplayName(remote.fileName);
-    if (fileName.isEmpty ||
-        p.extension(fileName).replaceFirst('.', '').toLowerCase() !=
-            remote.extension) {
-      throw const SessionAttachmentFailure('اسم الملف أو امتداده غير صالح.');
-    }
-    final localId =
-        'cloud-${crypto.sha256.convert(utf8.encode('${remote.sessionId}:${remote.sha256}')).toString()}';
-
-    final duplicate = await database.query(
-      DatabaseConstants.sessionAttachments,
-      columns: ['id', 'status'],
-      where: 'session_id = ? AND sha256 = ?',
-      whereArgs: [remote.sessionId, remote.sha256],
-      limit: 1,
-    );
-    if (duplicate.isNotEmpty) {
-      if (duplicate.single['status'] == _active) {
-        final existing = await database.findById(
-          DatabaseConstants.sessionAttachments,
-          duplicate.single['id']! as String,
-        );
-        if (existing != null) {
-          final existingPath = existing['relative_path']! as String;
-          var existingBytesMatch = false;
-          try {
-            final existingBytes = await fileStore.readBytes(existingPath);
-            existingBytesMatch =
-                existingBytes.length == remote.sizeBytes &&
-                crypto.sha256.convert(existingBytes).toString() ==
-                    remote.sha256;
-          } on Object {
-            // A missing or unreadable local copy is repairable from the
-            // authorized cloud object below; metadata alone is not availability.
-          }
-          if (existingBytesMatch) {
-            return SessionAttachmentModel.fromMap(existing, isAvailable: true);
-          }
-
-          await fileStore.delete(existingPath);
-          final repairedFile = await _storeDownloadedFile(
-            remote: remote,
-            bytes: bytes,
-            localId: localId,
-          );
-          final repairedModel = SessionAttachmentModel(
-            id: existing['id']! as String,
-            sessionId: remote.sessionId,
-            fileName: fileName,
-            extension: remote.extension,
-            mimeType: remote.mimeType,
-            sizeBytes: repairedFile.sizeBytes,
-            sha256: repairedFile.sha256,
-            createdAt: remote.uploadedAt.toUtc(),
-          );
-          try {
-            await database.update(
-              DatabaseConstants.sessionAttachments,
-              {
-                ...repairedModel.toMap(),
-                'relative_path': repairedFile.relativePath,
-              },
-              where: 'id = ?',
-              whereArgs: [repairedModel.id],
-            );
-          } catch (error) {
-            try {
-              await fileStore.delete(repairedFile.relativePath);
-            } on Object {
-              // Reconciliation removes an orphaned copy after an update failure.
-            }
-            throw SessionAttachmentFailure(_message(error));
-          }
-          return repairedModel;
-        }
-      }
-      throw const SessionAttachmentFailure(
-        'يوجد ملف مطابق محلياً؛ لم تُكرر نسخة التنزيل.',
-      );
-    }
-
-    StoredSessionAttachmentFile? stored;
-    try {
-      stored = await _storeDownloadedFile(
-        remote: remote,
-        bytes: bytes,
-        localId: localId,
-      );
-      final model = SessionAttachmentModel(
-        id: localId,
-        sessionId: remote.sessionId,
-        fileName: fileName,
-        extension: remote.extension,
-        mimeType: remote.mimeType,
-        sizeBytes: stored.sizeBytes,
-        sha256: stored.sha256,
-        createdAt: remote.uploadedAt.toUtc(),
-      );
-      await database.insert(DatabaseConstants.sessionAttachments, {
-        ...model.toMap(),
-        'relative_path': stored.relativePath,
-      });
-      return model;
-    } catch (error) {
-      if (stored != null) {
-        try {
-          await fileStore.delete(stored.relativePath);
-        } on Object {
-          // Reconciliation removes bytes with no corresponding SQLite row.
-        }
-      }
-      if (error is SessionAttachmentFailure) rethrow;
-      throw SessionAttachmentFailure(_message(error));
-    }
-  }
-
-  Future<StoredSessionAttachmentFile> _storeDownloadedFile({
-    required CloudSessionAttachment remote,
-    required Uint8List bytes,
-    required String localId,
-  }) async {
-    final stored = await fileStore.save(
-      sessionId: remote.sessionId,
-      attachmentId: localId,
-      extension: remote.extension,
-      expectedSizeBytes: remote.sizeBytes,
-      contents: Stream<List<int>>.value(bytes),
-    );
-    if (stored.sha256 != remote.sha256) {
-      try {
-        await fileStore.delete(stored.relativePath);
-      } on Object {
-        // Reconciliation removes any orphaned copy on a later pass.
-      }
-      throw const SessionAttachmentFailure(
-        'لم يطابق الملف المنزّل بصمة SHA-256 المعلنة.',
-      );
-    }
-    return stored;
-  }
-
-  @override
   Future<void> open(String attachmentId) async {
     final row = await database.findById(
       DatabaseConstants.sessionAttachments,
@@ -354,7 +167,7 @@ final class SessionAttachmentRepositoryImpl
       final digest = crypto.sha256.convert(bytes).toString();
       if (bytes.length != row['size_bytes'] || digest != row['sha256']) {
         throw const SessionAttachmentFailure(
-          'النسخة المحلية غير مكتملة أو تالفة؛ أعد تنزيلها أو استورد الملف مجدداً.',
+          'النسخة المحلية غير مكتملة أو تالفة؛ أعد استيراد الملف من الجهاز.',
         );
       }
       await fileStore.open(relativePath);

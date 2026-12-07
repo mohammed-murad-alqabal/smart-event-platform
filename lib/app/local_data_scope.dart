@@ -7,8 +7,10 @@ class LocalDataScope extends InheritedWidget {
 
   final LocalAppData data;
 
-  static LocalAppData of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<LocalDataScope>()!.data;
+  static LocalAppData of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<LocalDataScope>()!.data;
 
   @override
-  bool updateShouldNotify(LocalDataScope oldWidget) => !identical(data, oldWidget.data);
+  bool updateShouldNotify(LocalDataScope oldWidget) =>
+      !identical(data, oldWidget.data);
 }

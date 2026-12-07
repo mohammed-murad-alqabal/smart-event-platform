@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:path/path.dart' as path;
 import 'package:sqflite/sqflite.dart';
@@ -10,19 +11,25 @@ import 'sync_schema.dart';
 
 /// تنفيذ SQLite المحلي. لا ينفذ أي قراءة أو كتابة عبر الشبكة.
 final class SqfliteLocalDatabase implements LocalDatabase {
-  SqfliteLocalDatabase({String? databasePath, String? databaseName})
-    : _databasePath = databasePath,
-      _databaseName = _resolveDatabaseName(databasePath, databaseName),
-      _singleInstance = true;
+  SqfliteLocalDatabase({
+    String? databasePath,
+    String? databaseName,
+    Directory? legacyImportDirectory,
+  }) : _databasePath = databasePath,
+       _legacyImportDirectory = legacyImportDirectory,
+       _databaseName = _resolveDatabaseName(databasePath, databaseName),
+       _singleInstance = true;
 
   SqfliteLocalDatabase.testing({
     required String databasePath,
     bool singleInstance = true,
   }) : _databasePath = databasePath,
+       _legacyImportDirectory = null,
        _databaseName = null,
        _singleInstance = singleInstance;
 
   final String? _databasePath;
+  final Directory? _legacyImportDirectory;
   final String? _databaseName;
   final bool _singleInstance;
   Database? _database;
@@ -94,6 +101,175 @@ final class SqfliteLocalDatabase implements LocalDatabase {
         await DatabaseMigrations.run(db, oldVersion, newVersion);
       },
     );
+    final importDirectory = _legacyImportDirectory;
+    if (importDirectory != null ||
+        (_databasePath == null &&
+            databaseName == DatabaseConstants.databaseName)) {
+      await _importLegacyScopedDatabases(
+        filePath,
+        sourceDirectory: importDirectory,
+      );
+    }
+  }
+
+  static const _legacyImportOrder = <String>[
+    DatabaseConstants.users,
+    DatabaseConstants.localCredentials,
+    DatabaseConstants.events,
+    DatabaseConstants.rooms,
+    DatabaseConstants.speakers,
+    DatabaseConstants.sessions,
+    DatabaseConstants.sessionAttachments,
+    DatabaseConstants.registrations,
+    DatabaseConstants.tickets,
+    DatabaseConstants.attendance,
+    DatabaseConstants.savedSessions,
+    DatabaseConstants.sessionRatings,
+    DatabaseConstants.businessContacts,
+  ];
+
+  Future<void> _importLegacyScopedDatabases(
+    String targetPath, {
+    Directory? sourceDirectory,
+  }) async {
+    final directory = sourceDirectory ?? Directory(await getDatabasesPath());
+    if (!await directory.exists()) return;
+    final sources = await directory
+        .list(followLinks: false)
+        .where(
+          (entry) =>
+              entry is File &&
+              entry.path != targetPath &&
+              RegExp(r'smart_event_platform_scope_.+\.sqlite$')
+                  .hasMatch(path.basename(entry.path)),
+        )
+        .cast<File>()
+        .toList();
+    sources.sort((a, b) => a.path.compareTo(b.path));
+
+    for (final sourceFile in sources) {
+      final sourceName = path.basename(sourceFile.path);
+      final importMarkers = await _db.query(
+        DatabaseConstants.deviceDatabaseImports,
+        columns: ['status'],
+        where: 'source_name = ?',
+        whereArgs: [sourceName],
+        limit: 1,
+      );
+      if (importMarkers.isNotEmpty &&
+          importMarkers.single['status'] == 'imported') {
+        continue;
+      }
+
+      Database? source;
+      try {
+        source = await openDatabase(
+          sourceFile.path,
+          readOnly: true,
+          singleInstance: false,
+        );
+        final sourceTables = (await source.rawQuery(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+        )).map((row) => row['name'] as String).toSet();
+        final rowsByTable = <String, List<Map<String, Object?>>>{};
+        for (final table in _legacyImportOrder) {
+          if (sourceTables.contains(table)) {
+            rowsByTable[table] = await source.query(table);
+          }
+        }
+
+        await _db.transaction((transaction) async {
+          for (final table in _legacyImportOrder) {
+            final rows = rowsByTable[table];
+            if (rows == null || rows.isEmpty) continue;
+            final escapedTable = '"${table.replaceAll('"', '""')}"';
+            final columns = await transaction.rawQuery(
+              'PRAGMA table_info($escapedTable)',
+            );
+            final primaryKeys =
+                columns
+                    .where((column) => (column['pk'] as int? ?? 0) > 0)
+                    .toList()
+                  ..sort(
+                    (left, right) =>
+                        (left['pk'] as int).compareTo(right['pk'] as int),
+                  );
+            if (primaryKeys.length != 1) {
+              throw FormatException('Unsupported primary key in $table');
+            }
+            final primaryKey = primaryKeys.single['name'] as String;
+            final targetColumns = columns
+                .map((column) => column['name'] as String)
+                .toSet();
+
+            for (final sourceRow in rows) {
+              if (!targetColumns.containsAll(sourceRow.keys)) {
+                throw FormatException('Incompatible columns in $table');
+              }
+              final existing = await transaction.query(
+                table,
+                where: '"$primaryKey" = ?',
+                whereArgs: [sourceRow[primaryKey]],
+                limit: 1,
+              );
+              if (existing.isNotEmpty) {
+                final targetRow = existing.single;
+                final identical = sourceRow.entries.every(
+                  (entry) => targetRow[entry.key] == entry.value,
+                );
+                if (!identical) {
+                  throw FormatException('Conflicting records in $table');
+                }
+                continue;
+              }
+              await transaction.insert(table, sourceRow);
+            }
+          }
+          final importedAt = DateTime.now().toUtc().toIso8601String();
+          if (importMarkers.isEmpty) {
+            await transaction.insert(DatabaseConstants.deviceDatabaseImports, {
+              'source_name': sourceName,
+              'status': 'imported',
+              'details': '',
+              'imported_at': importedAt,
+            });
+          } else {
+            await transaction.update(
+              DatabaseConstants.deviceDatabaseImports,
+              {'status': 'imported', 'details': '', 'imported_at': importedAt},
+              where: 'source_name = ?',
+              whereArgs: [sourceName],
+            );
+          }
+        });
+      } catch (error) {
+        final details = error is FormatException
+            ? error.message
+            : error.runtimeType.toString();
+        final importedAt = DateTime.now().toUtc().toIso8601String();
+        if (importMarkers.isEmpty) {
+          await _db.insert(DatabaseConstants.deviceDatabaseImports, {
+            'source_name': sourceName,
+            'status': 'needs_review',
+            'details': details,
+            'imported_at': importedAt,
+          }, conflictAlgorithm: ConflictAlgorithm.ignore);
+        } else {
+          await _db.update(
+            DatabaseConstants.deviceDatabaseImports,
+            {
+              'status': 'needs_review',
+              'details': details,
+              'imported_at': importedAt,
+            },
+            where: 'source_name = ?',
+            whereArgs: [sourceName],
+          );
+        }
+      } finally {
+        await source?.close();
+      }
+    }
   }
 
   @override
@@ -231,6 +407,9 @@ abstract final class DatabaseMigrations {
           break;
         case 8:
           await DatabaseSchema.createScaleIndexes(db);
+          break;
+        case 9:
+          await DatabaseSchema.createDeviceDatabaseImports(db);
           break;
       }
     }

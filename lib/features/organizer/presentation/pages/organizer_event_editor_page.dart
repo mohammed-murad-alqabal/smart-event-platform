@@ -258,7 +258,7 @@ class _OrganizerEventEditorPageState
         SnackBar(
           content: Text(
             publishToCatalog
-                ? 'حُفظت الفعالية ونُشرت في كتالوج المشاركين.'
+                ? 'حُفظت الفعالية وأصبحت متاحة للمشاركين على هذا الجهاز.'
                 : 'تم حفظ الفعالية على هذا الجهاز.',
           ),
         ),
@@ -307,9 +307,6 @@ class _OrganizerEventEditorPageState
 
   @override
   Widget build(BuildContext context) {
-    final catalogBackendEnabled = ref.watch(
-      publicCatalogBackendEnabledProvider,
-    );
     final operation = ref.watch(organizerEventControllerProvider);
     final busy = saving || operation.isLoading;
     return Directionality(
@@ -724,9 +721,9 @@ class _OrganizerEventEditorPageState
                                 ),
                               ),
                               _EditorSwitch(
-                                title: 'نشر في كتالوج المشاركين',
+                                title: 'إتاحة للمشاركين على هذا الجهاز',
                                 value: publishToCatalog,
-                                enabled: !busy && catalogBackendEnabled,
+                                enabled: !busy,
                                 onChanged: (value) =>
                                     setState(() => publishToCatalog = value),
                               ),
@@ -737,9 +734,7 @@ class _OrganizerEventEditorPageState
                                   bottom: 6,
                                 ),
                                 child: Text(
-                                  catalogBackendEnabled
-                                      ? 'يتطلب اتصالاً وقواعد Firestore المنشورة وحساب منظم معتمداً. تظهر بيانات الفعالية والعدد الإجمالي فقط؛ لا تظهر هويات المشاركين.'
-                                      : 'الكتالوج السحابي غير مفعّل حتى تُنشر قواعد Firestore المراجعة ويُفعّل البناء. يمكنك حفظ الفعالية محلياً فقط؛ لا يمكن نشرها أو تأكيد حجوزات عبر الإنترنت.',
+                                  'تظهر الفعالية للمشاركين المسجلين على هذا الجهاز فقط؛ لا تُرسل إلى خادم ولا تتاح على أجهزة أخرى.',
                                   textAlign: TextAlign.right,
                                   style: TextStyle(
                                     color: AppColors.muted,
@@ -1071,7 +1066,7 @@ class _LocalSaveNotice extends StatelessWidget {
         SizedBox(width: 6),
         Expanded(
           child: Text(
-            'تُحفظ التغييرات محلياً أولاً. النشر العام يتطلب اتصالاً وموافقة النشر أعلاه؛ وهو منفصل عن مزامنة بيانات الحساب الخاصة.',
+            'تُحفظ التغييرات على هذا الجهاز. يتيح خيار النشر الفعالية للمشاركين على الجهاز نفسه فقط؛ لا تُشارك تلقائياً عبر الإنترنت أو الأجهزة الأخرى.',
             textAlign: TextAlign.center,
             style: TextStyle(color: AppColors.brand, fontSize: 11),
           ),

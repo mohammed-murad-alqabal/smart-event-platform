@@ -56,7 +56,8 @@ class ReportEventRow {
   final int attendedParticipants;
   final int checkIns;
 
-  double get attendanceRate => registrations == 0 ? 0 : attendedParticipants / registrations;
+  double get attendanceRate =>
+      registrations == 0 ? 0 : attendedParticipants / registrations;
   int get remainingCapacity => capacity - registrations;
 }
 
@@ -88,24 +89,25 @@ class LocalEventReport {
   final int ratingCount;
   final List<ReportAttendee> attendees;
 
-  double get attendanceRate => registrationCount == 0 ? 0 : attendedParticipantCount / registrationCount;
+  double get attendanceRate =>
+      registrationCount == 0 ? 0 : attendedParticipantCount / registrationCount;
   int get remainingCapacity => capacity - registrationCount;
 
   Map<String, Object?> summaryMap() => {
-        'event_id': eventId,
-        'event_title': eventTitle,
-        'status': status,
-        'starts_at': startsAt.toIso8601String(),
-        'capacity': capacity,
-        'sessions': sessionCount,
-        'registrations': registrationCount,
-        'attended_participants': attendedParticipantCount,
-        'attendance_check_ins': attendanceCheckInCount,
-        'attendance_rate': attendanceRate,
-        'average_rating': averageRating,
-        'rating_count': ratingCount,
-        'remaining_capacity': remainingCapacity,
-      };
+    'event_id': eventId,
+    'event_title': eventTitle,
+    'status': status,
+    'starts_at': startsAt.toIso8601String(),
+    'capacity': capacity,
+    'sessions': sessionCount,
+    'registrations': registrationCount,
+    'attended_participants': attendedParticipantCount,
+    'attendance_check_ins': attendanceCheckInCount,
+    'attendance_rate': attendanceRate,
+    'average_rating': averageRating,
+    'rating_count': ratingCount,
+    'remaining_capacity': remainingCapacity,
+  };
 }
 
 class LocalReportsSummary {
@@ -114,8 +116,12 @@ class LocalReportsSummary {
   final DateTime generatedAt;
 
   int get totalEvents => events.length;
-  int get totalRegistrations => events.fold(0, (sum, event) => sum + event.registrations);
-  int get totalAttendedParticipants => events.fold(0, (sum, event) => sum + event.attendedParticipants);
+  int get totalRegistrations =>
+      events.fold(0, (sum, event) => sum + event.registrations);
+  int get totalAttendedParticipants =>
+      events.fold(0, (sum, event) => sum + event.attendedParticipants);
   int get totalCheckIns => events.fold(0, (sum, event) => sum + event.checkIns);
-  double get attendanceRate => totalRegistrations == 0 ? 0 : totalAttendedParticipants / totalRegistrations;
+  double get attendanceRate => totalRegistrations == 0
+      ? 0
+      : totalAttendedParticipants / totalRegistrations;
 }

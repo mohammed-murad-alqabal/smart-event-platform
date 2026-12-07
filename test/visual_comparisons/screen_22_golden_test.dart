@@ -5,8 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../lib/app/app_providers.dart';
 import '../../lib/app/app_theme.dart';
-import '../../lib/core/sync/sync_manager.dart';
 import '../../lib/features/auth/domain/entities/user.dart';
+import '../../lib/features/events/domain/entities/event.dart';
 import '../../lib/features/design/presentation/pages/live_design_pages.dart';
 import '../helpers/load_app_fonts.dart';
 
@@ -22,14 +22,7 @@ Widget _screen22Fixture() {
   return ProviderScope(
     overrides: [
       currentUserProvider.overrideWith((ref) async => _offlineFixtureUser),
-      syncSnapshotProvider.overrideWith(
-        (ref) async => const SyncSnapshot(
-          availability: SyncAvailability.localOnly,
-          pendingCount: 3,
-          lastError: null,
-          lastAttemptAt: null,
-        ),
-      ),
+      eventsProvider.overrideWith((ref) async => const <Event>[]),
     ],
     child: MaterialApp(
       debugShowCheckedModeBanner: false,
@@ -67,8 +60,13 @@ void main() {
 
     expect(find.byType(OfflineStatusPage), findsOneWidget);
     expect(find.text('حالة البيانات المحلية'), findsOneWidget);
-    expect(find.text('عمليات محلية قيد المعالجة'), findsOneWidget);
-    expect(find.text('3'), findsOneWidget);
+    expect(find.text('محلي بالكامل على هذا الجهاز'), findsOneWidget);
+    expect(
+      find.textContaining('SQLite هي مصدر البيانات الوحيد'),
+      findsOneWidget,
+    );
+    expect(find.text('الفعاليات المتاحة لهذا الحساب'), findsOneWidget);
+    expect(find.text('0'), findsOneWidget);
 
     await expectLater(
       find.byType(OfflineStatusPage),

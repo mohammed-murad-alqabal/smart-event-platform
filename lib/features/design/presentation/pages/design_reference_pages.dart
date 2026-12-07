@@ -731,13 +731,15 @@ class OfflineStatusPage extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 14),
-        const DesignSectionTitle('المزامنة'),
+        const DesignSectionTitle('التخزين المحلي'),
         const SizedBox(height: 10),
         const DesignCard(
           child: ListTile(
-            leading: Icon(Icons.cloud_queue, color: AppColors.muted),
-            title: Text('المزامنة السحابية مؤجلة'),
-            subtitle: Text('ستضاف في مرحلة مستقلة بعد اعتماد الأساس المحلي.'),
+            leading: Icon(Icons.storage_outlined, color: AppColors.brand),
+            title: Text('قاعدة SQLite على هذا الجهاز'),
+            subtitle: Text(
+              'لا تُشارك البيانات تلقائياً بين الأجهزة؛ يلزم نقل محلي موثوق عند تغيير الجهاز.',
+            ),
           ),
         ),
       ],

@@ -60,8 +60,13 @@ final class LocalSessionAttachmentFileStore
   String get _scopeSegment =>
       base64Url.encode(utf8.encode(_scopeId)).replaceAll('=', '');
 
-  String _scopePath(Directory root) =>
-      p.join(root.path, 'session_materials', _scopeSegment);
+  String _scopePath(Directory root) => _scopeId == 'device'
+      ? p.join(root.path, 'session_materials')
+      : p.join(root.path, 'session_materials', _scopeSegment);
+
+  String _writePath(Directory root) => _scopeId == 'device'
+      ? p.join(root.path, 'session_materials', _scopeSegment)
+      : _scopePath(root);
 
   Future<Directory> get _root async => _rootFuture ??= _supportDirectory();
 
@@ -81,7 +86,7 @@ final class LocalSessionAttachmentFileStore
     final sessionSegment = base64Url
         .encode(utf8.encode(sessionId))
         .replaceAll('=', '');
-    final directory = Directory(p.join(_scopePath(root), sessionSegment));
+    final directory = Directory(p.join(_writePath(root), sessionSegment));
     await directory.create(recursive: true);
 
     final normalizedExtension = extension.toLowerCase();
@@ -189,7 +194,7 @@ final class LocalSessionAttachmentFileStore
     }
     final size = await file.length();
     if (size < 1 || size > maxFileSizeBytes) {
-      throw const FileSystemException('حجم الملف المحلي غير صالح للرفع.');
+      throw const FileSystemException('حجم الملف المحلي غير صالح للقراءة.');
     }
     return file.readAsBytes();
   }
@@ -222,7 +227,9 @@ final class LocalSessionAttachmentFileStore
   @override
   Future<void> removeUnreferenced(Set<String> referencedRelativePaths) async {
     final root = await _root;
-    final materials = Directory(_scopePath(root));
+    // Legacy files remain under their original account directories. Cleanup
+    // touches only the device-owned directory created by this version.
+    final materials = Directory(_writePath(root));
     if (!await materials.exists()) return;
 
     await for (final entity in materials.list(
