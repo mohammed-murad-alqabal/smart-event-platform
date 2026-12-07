@@ -60,31 +60,21 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   }
 
   Future<void> _resetPassword() async {
-    final email = emailController.text.trim();
-    final validationMessage = InputValidators.email(email);
-    if (validationMessage != null) {
-      setState(() => errorMessage = validationMessage);
-      return;
-    }
-    setState(() {
-      loading = true;
-      errorMessage = null;
-    });
-    try {
-      await ref
-          .read(authControllerProvider.notifier)
-          .sendPasswordResetEmail(email);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('إذا كان البريد مسجلاً فستصلك تعليمات إعادة التعيين.'),
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('استعادة كلمة المرور المحلية'),
+        content: const Text(
+          'لا يرسل التطبيق بريداً ولا يوفر إعادة تعيين تلقائية. إذا كان الحساب مستورداً من نسخة قديمة بلا كلمة مرور محلية، فلن يربطه التطبيق بالبريد وحده؛ يجب على مالك الجهاز التحقق من نسخة موثوقة قبل أي إجراء يدوي. كلمة المرور المحلية المنسية لا يمكن استعادتها عبر البريد، ولا تُحذف بيانات الحساب عند فشل الدخول.',
         ),
-      );
-    } catch (error) {
-      if (mounted) setState(() => errorMessage = _message(error));
-    } finally {
-      if (mounted) setState(() => loading = false);
-    }
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('حسناً'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _continueAsGuest() async {
@@ -400,7 +390,7 @@ class _LoginCard extends StatelessWidget {
               ),
               const SizedBox(height: 4),
               const Text(
-                'الحسابات تُدار عبر Firebase، بينما تبقى بيانات الفعاليات محلية على هذا الجهاز.',
+                'الحسابات والفعاليات محفوظة محلياً على هذا الجهاز فقط.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: AppColors.muted, fontSize: 11),
               ),

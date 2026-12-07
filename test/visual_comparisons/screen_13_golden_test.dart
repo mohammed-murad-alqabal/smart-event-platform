@@ -4,7 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../lib/app/app_providers.dart';
 import '../../lib/app/app_theme.dart';
-import '../../lib/core/sync/sync_manager.dart';
 import '../../lib/features/events/domain/entities/event.dart';
 import '../../lib/features/organizer/domain/organizer_report_service.dart';
 import '../../lib/features/organizer/presentation/pages/organizer_dashboard_page.dart';
@@ -81,12 +80,6 @@ Widget _fixturePage() => ProviderScope(
   overrides: [
     organizerOperationalSummaryProvider.overrideWith(
       (ref) async => _fixtureSummary,
-    ),
-    syncSnapshotProvider.overrideWith(
-      (ref) async => const SyncSnapshot(
-        availability: SyncAvailability.localOnly,
-        pendingCount: 0,
-      ),
     ),
     notificationsEnabledProvider.overrideWith(
       () => _FixtureNotificationsController(),

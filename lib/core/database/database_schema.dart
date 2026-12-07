@@ -1,7 +1,6 @@
 import 'package:sqflite/sqflite.dart';
 
 import 'database_constants.dart';
-import 'sync_schema.dart';
 
 abstract final class DatabaseSchema {
   static Future<void> create(DatabaseExecutor db) async {
@@ -175,8 +174,18 @@ abstract final class DatabaseSchema {
     ''');
 
     await _createIndexes(db);
-    await SyncSchema.create(db);
+    await createDeviceDatabaseImports(db);
   }
+
+  static Future<void> createDeviceDatabaseImports(DatabaseExecutor db) =>
+      db.execute('''
+        CREATE TABLE ${DatabaseConstants.deviceDatabaseImports} (
+          source_name TEXT PRIMARY KEY,
+          status TEXT NOT NULL CHECK (status IN ('imported', 'needs_review')),
+          details TEXT NOT NULL DEFAULT '',
+          imported_at TEXT NOT NULL
+        )
+      ''');
 
   static Future<void> createSessionAttachments(DatabaseExecutor db) async {
     await db.execute('''

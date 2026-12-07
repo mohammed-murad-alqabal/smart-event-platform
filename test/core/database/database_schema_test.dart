@@ -39,10 +39,11 @@ void main() {
         DatabaseConstants.sessionRatings,
         DatabaseConstants.sessionAttachments,
         DatabaseConstants.businessContacts,
-        DatabaseConstants.syncOperations,
-        DatabaseConstants.syncMetadata,
+        DatabaseConstants.deviceDatabaseImports,
       ]),
     );
+    expect(names, isNot(contains(DatabaseConstants.syncOperations)));
+    expect(names, isNot(contains(DatabaseConstants.syncMetadata)));
   });
 
   test('تربط المرفقات بالجلسة وتفرض النوع والحجم وتحذفها مع الجلسة', () async {

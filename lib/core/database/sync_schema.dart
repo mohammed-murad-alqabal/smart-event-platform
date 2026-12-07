@@ -23,7 +23,11 @@ abstract final class SyncSchema {
         updated_at TEXT NOT NULL
       )
     ''');
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_sync_operations_status_created ON sync_operations(status, created_at)');
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_sync_operations_entity ON sync_operations(entity_type, entity_id)');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_sync_operations_status_created ON sync_operations(status, created_at)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_sync_operations_entity ON sync_operations(entity_type, entity_id)',
+    );
   }
 }

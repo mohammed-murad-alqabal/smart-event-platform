@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../app/app_providers.dart';
 import '../../app/app_theme.dart';
 import '../../features/events/domain/entities/event.dart';
 
@@ -106,35 +104,22 @@ class _EventMeta extends StatelessWidget {
   );
 }
 
-class OfflineBanner extends ConsumerWidget {
+class OfflineBanner extends StatelessWidget {
   const OfflineBanner({super.key});
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) => ref
-      .watch(syncSnapshotProvider)
-      .when(
-        loading: () => const _SyncBanner(
-          text: 'جارٍ قراءة حالة التخزين المحلي...',
-          icon: Icons.storage_outlined,
-        ),
-        error: (_, __) => const _SyncBanner(
-          text: 'التخزين المحلي متاح، تعذر قراءة طابور المزامنة',
-          icon: Icons.warning_amber_outlined,
-        ),
-        data: (snapshot) => _SyncBanner(
-          text: snapshot.pendingCount == 0
-              ? 'البيانات محفوظة محلياً — لا توجد عمليات معلقة'
-              : '${snapshot.pendingCount} عملية محلية بانتظار المزامنة',
-          icon: snapshot.pendingCount == 0
-              ? Icons.wifi_off
-              : Icons.sync_problem_outlined,
-        ),
-      );
+  Widget build(BuildContext context) => const _LocalDataBanner(
+    text: 'البيانات محفوظة محلياً على هذا الجهاز',
+    icon: Icons.phone_android,
+  );
 }
 
-class _SyncBanner extends StatelessWidget {
-  const _SyncBanner({required this.text, required this.icon});
+class _LocalDataBanner extends StatelessWidget {
+  const _LocalDataBanner({required this.text, required this.icon});
+
   final String text;
   final IconData icon;
+
   @override
   Widget build(BuildContext context) => Container(
     width: double.infinity,

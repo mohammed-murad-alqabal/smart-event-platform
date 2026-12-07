@@ -1,8 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../lib/core/database/database_constants.dart';
-import '../../../lib/core/sync/sync_operation.dart';
-import '../../../lib/core/sync/sync_queue_repository.dart';
 import '../../../lib/features/auth/domain/entities/user.dart';
 import '../../../lib/features/events/data/models/event_model.dart';
 import '../../../lib/features/events/domain/entities/event.dart';
@@ -70,18 +68,6 @@ void main() {
 
     await service.deleteEvent(actor: organizer, eventId: updated.id);
     expect(await service.listEvents(organizer), isEmpty);
-
-    final pending = await SyncQueueRepository(service.database)
-        .pending(ownerUid: organizer.id);
-    final eventOperations = pending
-        .where((operation) => operation.entityType == 'event')
-        .map((operation) => operation.operation)
-        .toSet();
-    expect(eventOperations, {
-      SyncOperationType.create,
-      SyncOperationType.update,
-      SyncOperationType.delete,
-    });
   });
 
   test('يحفظ metadata للفعالية ويرفض إحداثيات GPS غير الصحيحة', () async {
@@ -239,6 +225,53 @@ void main() {
     final unchanged = (await service.listEvents(organizer)).single;
     expect(unchanged.capacity, 100);
     expect(unchanged.endsAt.hour, 17);
+  });
+
+  test('يرفض خفض سعة الفعالية عن التسجيلات النشطة دون تعديلها', () async {
+    final database = await openTestDatabase();
+    await database.insert(
+      DatabaseConstants.users,
+      userValues(id: organizer.id, role: organizer.role),
+    );
+    await database.insert(
+      DatabaseConstants.users,
+      userValues(id: 'participant-a'),
+    );
+    await database.insert(
+      DatabaseConstants.users,
+      userValues(id: 'participant-b'),
+    );
+    final service = OrganizerManagementService(database);
+    await service.createEvent(actor: organizer, event: event(capacity: 10));
+
+    for (final suffix in ['a', 'b']) {
+      final registrationId = 'registration-$suffix';
+      await database.insert(DatabaseConstants.registrations, {
+        'id': registrationId,
+        'event_id': 'event-owned',
+        'user_id': 'participant-$suffix',
+        'created_at': '2026-01-01T00:00:00.000Z',
+      });
+      await database.insert(DatabaseConstants.tickets, {
+        'id': 'ticket-$suffix',
+        'registration_id': registrationId,
+        'qr_nonce': 'nonce-$suffix',
+        'issued_at': '2026-01-01T00:00:00.000Z',
+        'status': 'issued',
+      });
+    }
+
+    await expectLater(
+      service.updateEvent(actor: organizer, event: event(capacity: 1)),
+      throwsA(
+        isA<OrganizerCrudFailure>().having(
+          (failure) => failure.message,
+          'message',
+          contains('التسجيلات النشطة'),
+        ),
+      ),
+    );
+    expect((await service.listEvents(organizer)).single.capacity, 10);
   });
 
   test('يرفض سعة جلسة أكبر من القاعة ويحمي القاعة عند خفض سعتها', () async {

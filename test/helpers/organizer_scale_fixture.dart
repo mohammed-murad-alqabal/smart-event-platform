@@ -105,6 +105,7 @@ final class OrganizerScaleFixture {
         'capacity': participantCount + 50,
         'registered_count': participantCount,
         'status': 'active',
+        'is_published': 1,
         'created_at': organizer.createdAt.toIso8601String(),
       });
       if (historicalSessionCount > 0) {
@@ -122,6 +123,7 @@ final class OrganizerScaleFixture {
           'capacity': participantCount + 50,
           'registered_count': participantCount,
           'status': 'completed',
+          'is_published': 1,
           'created_at': organizer.createdAt.toIso8601String(),
         });
       }

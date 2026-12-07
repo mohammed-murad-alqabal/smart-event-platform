@@ -1,9 +1,6 @@
-import 'dart:convert';
-
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../lib/core/database/database_constants.dart';
-import '../../../lib/core/sync/sync_queue_repository.dart';
 import '../../../lib/features/attendance/data/services/qr_attendance_service.dart';
 import '../../../lib/features/auth/domain/entities/user.dart';
 import '../../helpers/database_test_support.dart';
@@ -89,14 +86,6 @@ void main() {
     expect(preview.sessionTitle, 'جلسة اختبار');
     expect(preview.ticketId, 'ticket-1');
     expect(await database.query(DatabaseConstants.attendance), isEmpty);
-    final pendingBeforeConfirmation = await SyncQueueRepository(database)
-        .pending(ownerUid: organizer.id);
-    expect(
-      pendingBeforeConfirmation.where(
-        (operation) => operation.entityType == 'attendance',
-      ),
-      isEmpty,
-    );
 
     final result = await service.checkIn(
       rawValue: 'nonce-123456',
@@ -106,25 +95,6 @@ void main() {
     expect(result.userName, 'مستخدم اختبار');
     expect(result.eventId, 'event-1');
     expect(await database.query(DatabaseConstants.attendance), hasLength(1));
-    final organizerOutbox = await SyncQueueRepository(database)
-        .pending(ownerUid: organizer.id);
-    expect(
-      organizerOutbox.where(
-        (operation) => operation.entityType == 'attendance',
-      ),
-      hasLength(1),
-    );
-    final attendanceOperation = organizerOutbox.singleWhere(
-      (operation) => operation.entityType == 'attendance',
-    );
-    final remotePayload =
-        jsonDecode(attendanceOperation.payloadJson) as Map<String, dynamic>;
-    expect(remotePayload['ticket_id'], startsWith('restored-ticket-'));
-    expect(remotePayload['public_event_snapshot'], isA<Map>());
-    expect(remotePayload['public_session_snapshot'], isA<Map>());
-    expect(remotePayload['restore_attendee_snapshot'], isA<Map>());
-    expect(attendanceOperation.payloadJson, isNot(contains(participant.id)));
-    expect(attendanceOperation.payloadJson, isNot(contains('nonce-123456')));
     await expectLater(
       service.checkIn(
         rawValue: 'nonce-123456',

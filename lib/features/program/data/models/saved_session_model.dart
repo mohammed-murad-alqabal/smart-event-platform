@@ -25,9 +25,9 @@ final class SavedSessionModel extends SavedSession {
       );
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'user_id': userId,
-        'session_id': sessionId,
-        'saved_at': savedAt.toIso8601String(),
-      };
+    'id': id,
+    'user_id': userId,
+    'session_id': sessionId,
+    'saved_at': savedAt.toIso8601String(),
+  };
 }

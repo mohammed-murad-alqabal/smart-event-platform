@@ -12,18 +12,9 @@ import '../helpers/load_app_fonts.dart';
 /// Explicit, local-only fixture values. No device permissions, camera, or
 /// Firebase/network state is used by this visual comparison.
 const _localNotificationsFixture = false;
-const _pushNotificationsFixture = false;
 
 class _FixedNotificationsNotifier extends NotificationPreferencesController {
   _FixedNotificationsNotifier(this.value);
-  final bool value;
-
-  @override
-  Future<bool> build() async => value;
-}
-
-class _FixedPushNotifier extends PushNotificationsController {
-  _FixedPushNotifier(this.value);
   final bool value;
 
   @override
@@ -52,9 +43,6 @@ void main() {
         overrides: [
           notificationsEnabledProvider.overrideWith(
             () => _FixedNotificationsNotifier(_localNotificationsFixture),
-          ),
-          pushNotificationsEnabledProvider.overrideWith(
-            () => _FixedPushNotifier(_pushNotificationsFixture),
           ),
           currentUserProvider.overrideWith((ref) async => null),
           authControllerProvider.overrideWith(_FixedAuthNotifier.new),

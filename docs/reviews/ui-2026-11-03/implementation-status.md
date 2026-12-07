@@ -60,7 +60,7 @@
 - الحد الحالي: full scan paginated حتى 20,000 سجل، لا incremental cursor مستمر ولا شاشة حل conflict يدوية. الـUID الجديد يحتاج opt-in على جهازه.
 - نُشرت قواعد Firestore الخاصة بمزامنة UID فقط إلى `smart-event-platform-63433` باستخدام `--only firestore:rules` بعد موافقة المستخدم في المرحلة السابقة. قواعد الكتالوج الجديدة غير منشورة. لم يُنشر التطبيق أو الفهارس ولم تحدث مزامنة بيانات حية. قاعدة SQLite العامة القديمة لم تُستورد تلقائياً لأن مالك كل سجل فيها غير محسوم.
 
-التفاصيل في [cloud-sync-status.md](cloud-sync-status.md) و[README المزامنة](../../../lib/core/sync/README.md).
+هذا التقرير يوثق مرحلة سابقة؛ القرار التشغيلي الحالي موضح في [ADR-0007](../../adr/0007-local-only-single-device.md) و[README المشروع](../../../README.md).
 
 ## نتائج التحقق
 

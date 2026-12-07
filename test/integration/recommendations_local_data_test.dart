@@ -122,20 +122,13 @@ void main() {
       await rating('participant-opposite', 'rated-data', 5);
       await rating('participant-opposite', 'rated-design', 2);
 
-      final queuedBefore = await database.query(
-        DatabaseConstants.syncOperations,
-      );
       final recommendations = await data.recommendationsForUser(
         'participant-me',
-      );
-      final queuedAfter = await database.query(
-        DatabaseConstants.syncOperations,
       );
 
       expect(recommendations, hasLength(2));
       final baselineIds = recommendations.map((session) => session.id).toList();
       expect(baselineIds, containsAll(['candidate-ai', 'candidate-other']));
-      expect(queuedAfter, hasLength(queuedBefore.length));
 
       final unattendedHistoryStart = now.subtract(const Duration(days: 2));
       await database.insert(DatabaseConstants.sessions, {
@@ -160,10 +153,6 @@ void main() {
         afterInvalidRows.map((session) => session.id),
         baselineIds,
         reason: 'لا يغير صف تاريخي بلا حضور أو rating مباشر لمرشح قادم ترتيب التوصيات.',
-      );
-      expect(
-        await database.query(DatabaseConstants.syncOperations),
-        hasLength(queuedBefore.length),
       );
     },
   );

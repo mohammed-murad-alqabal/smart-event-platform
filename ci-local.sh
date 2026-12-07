@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the repository's CI checks locally. This script never deploys to Firebase.
+# Runs local-only Flutter, documentation, platform-build, and device checks.
 set -uo pipefail
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -23,7 +23,6 @@ elif ! command -v flutter >/dev/null 2>&1; then
 fi
 
 RUN_FLUTTER=1
-RUN_FIREBASE=1
 RUN_DOCS=1
 RUN_ANDROID=1
 RUN_IOS=1
@@ -31,7 +30,6 @@ RUN_DEVICE_BENCHMARKS=0
 ONLY_WAS_SET=0
 REQUIRE_MOBILE_BUILDS=0
 NO_PUB_GET=0
-NO_NPM_CI=0
 DEVICE_ID=""
 DEVICE_MODEL=""
 CONFIRM_PHYSICAL_DEVICE=0
@@ -40,27 +38,23 @@ PASSED=()
 FAILED=()
 SKIPPED=()
 FLUTTER_READY=0
-FIREBASE_READY=0
 
 usage() {
   cat <<'EOF'
 الاستخدام: ./ci-local.sh [خيارات]
 
-بلا خيارات، ينفذ ما يمكن تشغيله على هذا الحاسوب من فحوص CI:
-Flutter analyze/tests، Firebase Emulator tests، فحص الوثائق، وبناءات Android/iOS
-إذا كانت أدوات المنصة متاحة. لا ينشر إلى Firebase ولا يرفع APK أو بيانات.
+بلا خيارات، ينفذ ما يمكن تشغيله على هذا الحاسوب من الفحوص المحلية:
+Flutter analyze/tests، فحص الوثائق، وبناءات Android/iOS إذا كانت أدوات المنصة متاحة.
 
 الخيارات:
   --only GROUP             تشغيل مجموعة محددة؛ يمكن تكرارها. GROUP أحد:
-                           flutter, firebase, docs, android, ios, devices, all
+                           flutter, docs, android, ios, devices, all
   --skip-flutter           تخطي analyze واختبارات Flutter
-  --skip-firebase          تخطي اختبارات Firebase Emulator
   --skip-docs              تخطي فحص الملفات وروابط Markdown المحلية
   --skip-android            تخطي بناء Android Debug وRelease
   --skip-ios                تخطي بناء iOS دون توقيع
   --require-mobile-builds  اعتبر غياب Android SDK أو Xcode فشلاً بدلاً من تخطي البناء
   --no-pub-get             استخدم حزم Flutter الموجودة؛ يتطلب .dart_tool/package_config.json
-  --no-npm-ci              لا تشغّل npm ci؛ استخدم dependencies الموجودة محلياً
   --device-benchmarks      شغّل harnessَي NFR-02 وNFR-05 على هاتف فعلي متصل
   --device-id ID           معرّف الجهاز كما يظهر في flutter devices
   --device-model TEXT      وصف يدوي للموديل/النظام/الذاكرة في تقرير القياس
@@ -89,7 +83,6 @@ select_only() {
   local group="$1"
   if (( ONLY_WAS_SET == 0 )); then
     RUN_FLUTTER=0
-    RUN_FIREBASE=0
     RUN_DOCS=0
     RUN_ANDROID=0
     RUN_IOS=0
@@ -98,14 +91,12 @@ select_only() {
   fi
   case "$group" in
     flutter)  RUN_FLUTTER=1 ;;
-    firebase) RUN_FIREBASE=1 ;;
     docs)     RUN_DOCS=1 ;;
     android)  RUN_ANDROID=1 ;;
     ios)      RUN_IOS=1 ;;
     devices)  RUN_DEVICE_BENCHMARKS=1 ;;
     all)
       RUN_FLUTTER=1
-      RUN_FIREBASE=1
       RUN_DOCS=1
       RUN_ANDROID=1
       RUN_IOS=1
@@ -122,13 +113,11 @@ while (($#)); do
       shift 2
       ;;
     --skip-flutter) RUN_FLUTTER=0; shift ;;
-    --skip-firebase) RUN_FIREBASE=0; shift ;;
     --skip-docs) RUN_DOCS=0; shift ;;
     --skip-android) RUN_ANDROID=0; shift ;;
     --skip-ios) RUN_IOS=0; shift ;;
     --require-mobile-builds) REQUIRE_MOBILE_BUILDS=1; shift ;;
     --no-pub-get) NO_PUB_GET=1; shift ;;
-    --no-npm-ci) NO_NPM_CI=1; shift ;;
     --device-benchmarks) RUN_DEVICE_BENCHMARKS=1; shift ;;
     --device-id)
       (($# >= 2)) || usage_error "يتطلب --device-id قيمة"
@@ -280,59 +269,6 @@ if (( RUN_DOCS )); then
   else
     printf 'FAIL: فحص الوثائق يتطلب python3 وgit.\n' >&2
     record_fail "فحص الوثائق — python3/git غير متاح"
-  fi
-fi
-
-if (( RUN_FIREBASE )); then
-  firebase_prerequisites_ok=1
-  if ! command -v node >/dev/null 2>&1; then
-    printf 'FAIL: Node.js غير موجود في PATH.\n' >&2
-    record_fail "Firebase prerequisites — Node.js"
-    firebase_prerequisites_ok=0
-  else
-    printf 'Node: %s\n' "$(node --version)"
-  fi
-  if ! command -v npm >/dev/null 2>&1; then
-    printf 'FAIL: npm غير موجود في PATH.\n' >&2
-    record_fail "Firebase prerequisites — npm"
-    firebase_prerequisites_ok=0
-  fi
-  if ! command -v java >/dev/null 2>&1; then
-    printf 'FAIL: Java غير موجود في PATH؛ Firebase Emulator يحتاج Java.\n' >&2
-    record_fail "Firebase prerequisites — Java"
-    firebase_prerequisites_ok=0
-  else
-    java_output="$(java -version 2>&1 | head -n 1)"
-    java_major="$(printf '%s\n' "$java_output" | sed -E 's/.*version "([0-9]+).*/\1/; t; s/.* ([0-9]+)\..*/\1/')"
-    printf 'Java: %s\n' "$java_output"
-    if [[ ! "$java_major" =~ ^[0-9]+$ ]] || (( java_major < 17 )); then
-      printf 'FAIL: يتطلب Firebase Emulator Java 17+ (CI يستخدم Java 21).\n' >&2
-      record_fail "Firebase prerequisites — Java 17+"
-      firebase_prerequisites_ok=0
-    fi
-  fi
-
-  if (( firebase_prerequisites_ok )); then
-    if (( NO_NPM_CI )); then
-      printf 'SKIP: npm ci — --no-npm-ci مستخدم؛ سيُختبر وجود الحزم عند استدعاء أوامر npm.\n'
-      record_skip "npm ci" "--no-npm-ci"
-      FIREBASE_READY=1
-    else
-      firestore_install_ok=0
-      functions_install_ok=0
-      if run_phase "تثبيت تبعيات اختبارات Firebase" npm ci --prefix test/firestore; then firestore_install_ok=1; fi
-      if run_phase "تثبيت تبعيات Cloud Functions" npm ci --prefix functions; then functions_install_ok=1; fi
-      if (( firestore_install_ok && functions_install_ok )); then FIREBASE_READY=1; fi
-    fi
-  fi
-
-  if (( FIREBASE_READY )); then
-    run_phase "اختبارات Firestore Rules على Emulator التجريبي" npm run test:rules --prefix test/firestore || true
-    run_phase "اختبارات Firestore وStorage Rules على Emulator" npm run test:storage-rules --prefix test/firestore || true
-    run_phase "اختبارات Cloud Functions على Emulator" npm run test:functions --prefix test/firestore || true
-    run_phase "اختبار الاحتفاظ/تنظيف المرفقات" npm test --prefix functions || true
-  else
-    skip_phase "Firebase Emulator tests" "تعذر تثبيت dependencies أو تهيئة المتطلبات"
   fi
 fi
 

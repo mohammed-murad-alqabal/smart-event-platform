@@ -1,6 +1,6 @@
-# فهرس وثائق ما قبل التطوير
+# فهرس وثائق المشروع
 
-تجمع هذه الوثائق متطلبات النظام وقراراته ومراجعاته. يحتوي المستودع على تطبيق Flutter يستخدم Firebase للمصادقة وملف الحساب، مع بقاء بيانات الفعاليات محلية في SQLite؛ لذلك تبقى بعض الوثائق مواصفات مرجعية، بينما تسجل الخريطة والتقارير ما هو منفذ فعلياً وما بقي قبل الإصدار.
+تجمع هذه الوثائق متطلبات النظام وقراراته ومراجعاته. القرار التشغيلي الحالي هو تطبيق Flutter محلي على جهاز واحد، وقاعدة SQLite مشتركة كمصدر الحقيقة، دون اتصال بخدمات سحابية. الوثائق التي تصف Firebase أو المزامنة أو كتالوج الإنترنت محفوظة كسجل تاريخي للقرارات السابقة ولا تمثل البنية أو تعليمات التشغيل الحالية؛ راجع [ADR-0007](adr/0007-local-only-single-device.md) و[دليل المعمارية الحالي](11-architecture-and-technology-decisions.md).
 
 | الرقم | الوثيقة | الغرض |
 |---|---|---|
@@ -33,8 +33,8 @@
 | 27 | [نموذج التشغيل والتحليل](27-product-operating-model-and-swot.md) | Personas وSWOT والسيناريوهات |
 | 28 | [مطابقة تصاميم الواجهات مع التنفيذ](28-ui-implementation-mapping.md) | ربط الشاشات الخمس والعشرين بكود Flutter |
 | 29 | [خدمات الكاميرا وQR وOCR](29-device-services-camera-qr-ocr.md) | منطق الجهاز والاختبارات وحدود المنصات |
-| 30 | [دليل ربط Firebase Auth وFirestore](firebase-auth-firestore-integration-guide-ar.md) | إعداد Firebase وخريطة تحويل المصادقة المحلية |
-| 31 | [دليل تحقق مزامنة الخلفية — NFR-06](testing/nfr06-background-sync-ar.md) | موافقات الخلفية واختبارات Android/iOS وقيود نظام التشغيل |
+| 30 | [دليل Firebase Auth وFirestore — تاريخي وغير مستخدم](firebase-auth-firestore-integration-guide-ar.md) | سجل إعداد سابق؛ ليس جزءاً من تشغيل التطبيق الحالي |
+| 31 | [مواصفة مزامنة الخلفية NFR-06 — تاريخية وغير مستخدمة](testing/nfr06-background-sync-ar.md) | مواصفة قديمة؛ التطبيق الحالي لا يشغل مزامنة خلفية |
 | 32 | [تقرير الفحص الميداني الأولي — Android](testing/physical-device-test-report-20261115-ar.md) | تسجيل smoke test محدود لإقلاع Android/SQLite وحدود قبوله |
 
 ## المخططات القابلة لإعادة الاستخدام
@@ -50,7 +50,8 @@
 - [ADR-0002: الصلاحيات حسب الدور](adr/0002-role-based-access-control.md)
 - [ADR-0003: تحقق تذكرة QR والحضور](adr/0003-qr-ticket-and-attendance-validation.md)
 - [ADR-0004: OCR المحلي وجهات الاتصال](adr/0004-local-ocr-contact-management.md)
-- [ADR-0005: تأجيل المزامنة السحابية](adr/0005-cloud-sync-deferred-to-final-phase.md)
+- [ADR-0005: تأجيل المزامنة — تاريخي](adr/0005-cloud-sync-deferred-to-final-phase.md)
+- [ADR-0007: تشغيل محلي على جهاز واحد — القرار الحالي](adr/0007-local-only-single-device.md)
 
 ## تقارير المراجعة
 - [تقرير التدقيق الشامل — 30 سبتمبر 2026](reviews/2026-09-30-comprehensive-audit-ar.md) | نتائج التحقق، المخاطر، وخطة الجاهزية التالية

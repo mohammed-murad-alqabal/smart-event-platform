@@ -57,6 +57,7 @@ void main() {
           .toIso8601String(),
       'location': 'مختبر Offline-First',
       'capacity': 25,
+      'is_published': 1,
       'status': 'active',
       'created_at': currentTime
           .subtract(const Duration(days: 1))
@@ -148,13 +149,9 @@ void main() {
     expect(report.ratingCount, 1);
     expect(report.averageRating, 5);
 
-    final offlineSnapshot = await data.syncManager.synchronize(
-      ownerUid: participant.id,
-    );
-    expect(offlineSnapshot.availability.name, 'failed');
-    expect(offlineSnapshot.pendingCount, greaterThan(0));
     expect(await data.currentTicket(participant.id), isNotNull);
     expect(await database.query(DatabaseConstants.attendance), hasLength(1));
+    expect(await database.query(DatabaseConstants.registrations), hasLength(1));
     expect(
       (await data.recommendationsForUser(participant.id))
           .map((session) => session.id),

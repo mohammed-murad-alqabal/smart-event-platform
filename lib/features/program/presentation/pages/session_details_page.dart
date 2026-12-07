@@ -18,9 +18,54 @@ class SessionDetailsPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final eventState = ref.watch(eventProvider(session.eventId));
-    final ratingState = ref.watch(sessionRatingStatusProvider(session.id));
-    final savedState = ref.watch(savedSessionControllerProvider(session.id));
+    final storedSessionState = ref.watch(
+      participantSessionDetailProvider(session.id),
+    );
+    if (storedSessionState.isLoading) {
+      return _gatedView(
+        context,
+        loading: true,
+        message: '',
+        onRetry: () =>
+            ref.invalidate(participantSessionDetailProvider(session.id)),
+      );
+    }
+    final activeSession = storedSessionState.asData?.value;
+    if (storedSessionState.hasError ||
+        activeSession == null ||
+        activeSession.eventId != session.eventId) {
+      return _gatedView(
+        context,
+        message: 'هذه الجلسة غير متاحة للمشاركين على هذا الجهاز.',
+        onRetry: () =>
+            ref.invalidate(participantSessionDetailProvider(session.id)),
+      );
+    }
+
+    final eventState = ref.watch(eventProvider(activeSession.eventId));
+    if (eventState.isLoading) {
+      return _gatedView(
+        context,
+        loading: true,
+        message: '',
+        onRetry: () => ref.invalidate(eventProvider(activeSession.eventId)),
+      );
+    }
+    final event = eventState.asData?.value;
+    if (eventState.hasError || event == null || !event.isPublished) {
+      return _gatedView(
+        context,
+        message: 'هذه الجلسة غير متاحة للمشاركين على هذا الجهاز.',
+        onRetry: () => ref.invalidate(eventProvider(activeSession.eventId)),
+      );
+    }
+
+    final ratingState = ref.watch(
+      sessionRatingStatusProvider(activeSession.id),
+    );
+    final savedState = ref.watch(
+      savedSessionControllerProvider(activeSession.id),
+    );
     return Scaffold(
       body: SafeArea(
         child: Column(
@@ -31,21 +76,22 @@ class SessionDetailsPage extends ConsumerWidget {
                 padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
                 children: [
                   _SessionCard(
-                    session: session,
+                    session: activeSession,
                     eventState: eventState,
                     onRetryEvent: () =>
-                        ref.invalidate(eventProvider(session.eventId)),
+                        ref.invalidate(eventProvider(activeSession.eventId)),
                   ),
                   const SizedBox(height: 14),
                   _RatingCard(
                     state: ratingState,
-                    onRetry: () =>
-                        ref.invalidate(sessionRatingStatusProvider(session.id)),
+                    onRetry: () => ref.invalidate(
+                      sessionRatingStatusProvider(activeSession.id),
+                    ),
                     onRate: () => showRateSessionDialog(
                       context,
                       ref,
-                      sessionId: session.id,
-                      sessionTitle: session.title,
+                      sessionId: activeSession.id,
+                      sessionTitle: activeSession.title,
                     ),
                   ),
                   const SizedBox(height: 14),
@@ -54,12 +100,13 @@ class SessionDetailsPage extends ConsumerWidget {
                     onPressed: () async {
                       await ref
                           .read(
-                            savedSessionControllerProvider(session.id).notifier,
+                            savedSessionControllerProvider(activeSession.id)
+                                .notifier,
                           )
                           .toggle();
                       if (!context.mounted) return;
                       final result = ref.read(
-                        savedSessionControllerProvider(session.id),
+                        savedSessionControllerProvider(activeSession.id),
                       );
                       final message = result.hasError
                           ? 'تعذر تحديث جدولك المحلي: ${_safeMessage(result.error!)}'
@@ -72,8 +119,8 @@ class SessionDetailsPage extends ConsumerWidget {
                   ),
                   const SizedBox(height: 14),
                   SessionAttachmentsSection(
-                    eventId: session.eventId,
-                    sessionId: session.id,
+                    eventId: activeSession.eventId,
+                    sessionId: activeSession.id,
                   ),
                 ],
               ),
@@ -87,6 +134,45 @@ class SessionDetailsPage extends ConsumerWidget {
       ),
     );
   }
+
+  Widget _gatedView(
+    BuildContext context, {
+    required String message,
+    required VoidCallback onRetry,
+    bool loading = false,
+  }) => Scaffold(
+    body: SafeArea(
+      child: Column(
+        children: [
+          _SessionHeader(onBack: () => Navigator.of(context).maybePop()),
+          Expanded(
+            child: Center(
+              child: loading
+                  ? const CircularProgressIndicator()
+                  : Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(message, textAlign: TextAlign.center),
+                          const SizedBox(height: 12),
+                          TextButton(
+                            onPressed: onRetry,
+                            child: const Text('إعادة المحاولة'),
+                          ),
+                        ],
+                      ),
+                    ),
+            ),
+          ),
+          DesignBottomNav(
+            selectedIndex: 0,
+            onTap: (index) => _navigate(context, index),
+          ),
+        ],
+      ),
+    ),
+  );
 
   void _navigate(BuildContext context, int index) {
     final route = switch (index) {

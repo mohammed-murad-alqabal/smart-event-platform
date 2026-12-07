@@ -19,9 +19,6 @@ class EventDetailsPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final catalogBackendEnabled = ref.watch(
-      publicCatalogBackendEnabledProvider,
-    );
     final eventState = ref.watch(eventProvider(eventId));
     final sessionsState = ref.watch(sessionsProvider(eventId));
     final registrationCount = ref.watch(
@@ -33,7 +30,7 @@ class EventDetailsPage extends ConsumerWidget {
         child: eventState.when(
           loading: () => const LoadingView(message: 'جارٍ تحميل الفعالية...'),
           error: (_, __) => ErrorView(
-            message: 'تعذر قراءة الفعالية المحلية أو من الكتالوج السحابي.',
+            message: 'تعذر قراءة الفعالية المحلية على هذا الجهاز.',
             onRetry: () => ref.invalidate(eventProvider(eventId)),
           ),
           data: (event) => event == null
@@ -43,7 +40,6 @@ class EventDetailsPage extends ConsumerWidget {
                 )
               : _EventDetailsBody(
                   event: event,
-                  catalogBackendEnabled: catalogBackendEnabled,
                   sessionsState: sessionsState,
                   registrationCount: registrationCount,
                   registration: registration,
@@ -101,12 +97,6 @@ class EventDetailsPage extends ConsumerWidget {
       final result = ref.read(registrationControllerProvider(eventId));
       final message = result.hasError
           ? 'تعذر إلغاء التسجيل: ${result.error.toString().replaceFirst('Bad state: ', '')}'
-          : ref
-                    .read(eventProvider(eventId))
-                    .valueOrNull
-                    ?.isPublicCatalogEvent ==
-                true
-          ? 'أُلغي المقعد في الكتالوج السحابي.'
           : 'تم إلغاء التسجيل محلياً.';
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(message)));
@@ -117,7 +107,6 @@ class EventDetailsPage extends ConsumerWidget {
 class _EventDetailsBody extends StatelessWidget {
   const _EventDetailsBody({
     required this.event,
-    required this.catalogBackendEnabled,
     required this.sessionsState,
     required this.registrationCount,
     required this.registration,
@@ -127,7 +116,6 @@ class _EventDetailsBody extends StatelessWidget {
     required this.onRetryRegistration,
   });
   final Event event;
-  final bool catalogBackendEnabled;
   final AsyncValue<List<Session>> sessionsState;
   final AsyncValue<int> registrationCount;
   final AsyncValue<TicketModel?> registration;
@@ -198,10 +186,6 @@ class _EventDetailsBody extends StatelessWidget {
               ],
               const SizedBox(height: 18),
               _TagRow(event: event),
-              if (event.isPublicCatalogEvent && !catalogBackendEnabled) ...[
-                const SizedBox(height: 12),
-                const _PublicCatalogUnavailableNotice(),
-              ],
               const SizedBox(height: 18),
               _CapacityCard(event: event, registrationCount: registrationCount),
               const SizedBox(height: 18),
@@ -222,7 +206,6 @@ class _EventDetailsBody extends StatelessWidget {
               const SizedBox(height: 10),
               _RegistrationAction(
                 event: event,
-                catalogBackendEnabled: catalogBackendEnabled,
                 registration: registration,
                 registrationCount: registrationCount,
                 onRegister: onRegister,
@@ -403,30 +386,6 @@ class _Tag extends StatelessWidget {
   );
 }
 
-class _PublicCatalogUnavailableNotice extends StatelessWidget {
-  const _PublicCatalogUnavailableNotice();
-
-  @override
-  Widget build(BuildContext context) => Card(
-    color: const Color(0xFFFFF4E8),
-    child: const Padding(
-      padding: EdgeInsets.all(14),
-      child: Row(
-        children: [
-          Icon(Icons.cloud_off_outlined, color: AppColors.accent),
-          SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              'الكتالوج السحابي غير مفعّل حتى تُنشر قواعد Firestore المراجعة. قد يكون العدد المخزن قديماً؛ لن يتأكد حجز أو إلغاء عبر الإنترنت حالياً.',
-              textAlign: TextAlign.right,
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
-}
-
 class _CapacityCard extends StatelessWidget {
   const _CapacityCard({required this.event, required this.registrationCount});
   final Event event;
@@ -548,7 +507,6 @@ class _SessionSummary extends StatelessWidget {
 class _RegistrationAction extends StatelessWidget {
   const _RegistrationAction({
     required this.event,
-    required this.catalogBackendEnabled,
     required this.registration,
     required this.registrationCount,
     required this.onRegister,
@@ -556,7 +514,6 @@ class _RegistrationAction extends StatelessWidget {
     required this.onRetry,
   });
   final Event event;
-  final bool catalogBackendEnabled;
   final AsyncValue<TicketModel?> registration;
   final AsyncValue<int> registrationCount;
   final VoidCallback onRegister;
@@ -592,34 +549,18 @@ class _RegistrationAction extends StatelessWidget {
             ElevatedButton.icon(
               onPressed: null,
               icon: const Icon(Icons.check),
-              label: Text(
-                event.isPublicCatalogEvent && !catalogBackendEnabled
-                    ? 'تذكرة محفوظة محلياً — تعذّر تحديث حالتها'
-                    : event.isPublicCatalogEvent
-                    ? 'تم تأكيد المقعد (${ticket.status})'
-                    : 'تم التسجيل محلياً (${ticket.status})',
-              ),
+              label: Text('تم التسجيل محلياً (${ticket.status})'),
             ),
             TextButton.icon(
-              onPressed: event.isPublicCatalogEvent && !catalogBackendEnabled
-                  ? null
-                  : onCancel,
+              onPressed: onCancel,
               icon: const Icon(Icons.cancel_outlined),
-              label: Text(
-                event.isPublicCatalogEvent && !catalogBackendEnabled
-                    ? 'الإلغاء السحابي غير متاح'
-                    : 'إلغاء التسجيل',
-              ),
+              label: const Text('إلغاء التسجيل'),
             ),
           ],
         );
       }
 
-      final canRegister = _canRegister(
-        event,
-        registrationCount,
-        catalogBackendEnabled: catalogBackendEnabled,
-      );
+      final canRegister = _canRegister(event, registrationCount);
       return ElevatedButton.icon(
         onPressed: canRegister ? onRegister : null,
         icon: const Icon(Icons.how_to_reg),
@@ -628,11 +569,7 @@ class _RegistrationAction extends StatelessWidget {
               ? ticket == null
                     ? 'التسجيل في الفعالية'
                     : 'إعادة التسجيل'
-              : _registrationUnavailableReason(
-                  event,
-                  registrationCount,
-                  catalogBackendEnabled: catalogBackendEnabled,
-                ),
+              : _registrationUnavailableReason(event, registrationCount),
         ),
       );
     },
@@ -696,12 +633,8 @@ class _InfoRow extends StatelessWidget {
   );
 }
 
-bool _canRegister(
-  Event event,
-  AsyncValue<int> registrationCount, {
-  required bool catalogBackendEnabled,
-}) {
-  if (event.isPublicCatalogEvent && !catalogBackendEnabled) return false;
+bool _canRegister(Event event, AsyncValue<int> registrationCount) {
+  if (!event.isPublished) return false;
   final now = DateTime.now().toUtc();
   if (!RegistrationPolicy.isOpen(
     status: event.status,
@@ -720,12 +653,9 @@ bool _canRegister(
 
 String _registrationUnavailableReason(
   Event event,
-  AsyncValue<int> registrationCount, {
-  required bool catalogBackendEnabled,
-}) {
-  if (event.isPublicCatalogEvent && !catalogBackendEnabled) {
-    return 'الحجز السحابي غير متاح في هذه النسخة';
-  }
+  AsyncValue<int> registrationCount,
+) {
+  if (!event.isPublished) return 'الفعالية غير متاحة للمشاركين على هذا الجهاز';
   final now = DateTime.now().toUtc();
   if (!event.publicRegistrationEnabled) return 'التسجيل العام مغلق';
   if (event.status != 'active') return _eventStatusLabel(event);

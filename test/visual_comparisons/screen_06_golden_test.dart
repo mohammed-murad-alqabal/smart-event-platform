@@ -98,35 +98,37 @@ void main() {
     );
   });
 
-  testWidgets(
-    'Spark mode labels cached catalog data and disables seat booking',
-    (tester) async {
-      final startsAt = DateTime.now().toUtc().add(const Duration(days: 3));
-      final publicEvent = Event(
-        id: _fixtureEvent.id,
-        organizerId: Event.publicCatalogOrganizerId,
-        title: _fixtureEvent.title,
-        description: _fixtureEvent.description,
-        startsAt: startsAt,
-        endsAt: startsAt.add(const Duration(hours: 8)),
-        location: _fixtureEvent.location,
-        capacity: _fixtureEvent.capacity,
-        publicRegistrationEnabled: true,
-        isPublished: true,
-        status: 'active',
-        createdAt: _fixtureEvent.createdAt,
-      );
+  testWidgets('الفعالية غير المتاحة محلياً لا تسمح للمشارك بالتسجيل', (
+    tester,
+  ) async {
+    final startsAt = DateTime.now().toUtc().add(const Duration(days: 3));
+    final publicEvent = Event(
+      id: _fixtureEvent.id,
+      organizerId: 'fixture-organizer-06',
+      title: _fixtureEvent.title,
+      description: _fixtureEvent.description,
+      startsAt: startsAt,
+      endsAt: startsAt.add(const Duration(hours: 8)),
+      location: _fixtureEvent.location,
+      capacity: _fixtureEvent.capacity,
+      publicRegistrationEnabled: true,
+      isPublished: false,
+      status: 'active',
+      createdAt: _fixtureEvent.createdAt,
+    );
 
-      await tester.pumpWidget(_fixturePage(event: publicEvent));
-      await tester.pumpAndSettle();
+    await tester.pumpWidget(_fixturePage(event: publicEvent));
+    await tester.pumpAndSettle();
 
-      expect(find.textContaining('الكتالوج السحابي غير مفعّل'), findsOneWidget);
-      final bookingButton = find.widgetWithText(
-        ElevatedButton,
-        'الحجز السحابي غير متاح في هذه النسخة',
-      );
-      expect(bookingButton, findsOneWidget);
-      expect(tester.widget<ElevatedButton>(bookingButton).onPressed, isNull);
-    },
-  );
+    expect(
+      find.textContaining('الفعالية غير متاحة للمشاركين على هذا الجهاز'),
+      findsOneWidget,
+    );
+    final bookingButton = find.widgetWithText(
+      ElevatedButton,
+      'الفعالية غير متاحة للمشاركين على هذا الجهاز',
+    );
+    expect(bookingButton, findsOneWidget);
+    expect(tester.widget<ElevatedButton>(bookingButton).onPressed, isNull);
+  });
 }

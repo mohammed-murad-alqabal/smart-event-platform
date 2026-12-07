@@ -10,10 +10,11 @@ final class AuthRepositoryImpl implements AuthRepository {
   final LocalDatabase database;
   @override
   Future<User?> findByEmail(String email) async {
+    final normalizedEmail = email.trim().toLowerCase();
     final rows = await database.query(
       DatabaseConstants.users,
-      where: 'email = ?',
-      whereArgs: [email],
+      where: 'LOWER(email) = ?',
+      whereArgs: [normalizedEmail],
       limit: 1,
     );
     return rows.isEmpty ? null : UserModel.fromMap(rows.first);

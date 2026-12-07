@@ -8,7 +8,6 @@ import '../../../../app/local_data_scope.dart';
 import '../../../../app/router/app_routes.dart';
 import '../../../../features/auth/domain/entities/user.dart';
 import '../../../../core/utils/input_validators.dart';
-import '../../../../core/sync/sync_manager.dart';
 import '../../../../features/contacts/presentation/pages/business_card_ocr_page.dart';
 import '../../../../features/contacts/data/models/business_contact_model.dart';
 import '../../../../features/events/domain/entities/event.dart';
@@ -180,11 +179,11 @@ class _RegistrationPageState extends ConsumerState<RegistrationPage> {
       };
       final messenger = ScaffoldMessenger.of(context);
       Navigator.of(context).pushNamedAndRemoveUntil(destination, (_) => false);
-      if (role == AppRole.organizer) {
+      if (user.role == AppRole.organizer.storageValue) {
         messenger.showSnackBar(
           const SnackBar(
             content: Text(
-              'تم إنشاء حساب مشارك، وحُفظ طلب صلاحية المنظم للمراجعة.',
+              'حساب المنظم والبيانات محفوظة محلياً على هذا الجهاز.',
             ),
           ),
         );
@@ -207,7 +206,7 @@ class _RegistrationPageState extends ConsumerState<RegistrationPage> {
         padding: const EdgeInsets.all(20),
         children: [
           const Text(
-            'أنشئ حسابك عبر Firebase',
+            'أنشئ حساباً محلياً على هذا الجهاز',
             textAlign: TextAlign.center,
             style: TextStyle(color: AppColors.muted),
           ),
@@ -297,8 +296,8 @@ class _RegistrationPageState extends ConsumerState<RegistrationPage> {
           const SizedBox(height: 8),
           Text(
             role == AppRole.organizer
-                ? 'سيُنشأ الحساب كمشارك، ويُحفظ طلب صلاحية المنظم للمراجعة.'
-                : 'يُنشأ الحساب بدور مشارك، ويمكن طلب صلاحية المنظم لاحقاً.',
+                ? 'سيُنشأ الحساب بدور منظم محلياً على هذا الجهاز.'
+                : 'سيُنشأ الحساب بدور مشارك محلياً على هذا الجهاز.',
             textAlign: TextAlign.center,
             style: const TextStyle(color: AppColors.muted, fontSize: 12),
           ),
@@ -1127,7 +1126,7 @@ class _RatingBody extends ConsumerWidget {
             ),
             const SizedBox(height: 14),
             const Text(
-              'يعكس هذا المتوسط سجلات SQLite المتاحة لهذا الحساب فقط. إذا فُعّلت المزامنة، تُرسل السجلات إلى مساحة UID الخاصة بالحساب ولا تصبح مرئية للحسابات الأخرى.',
+              'يعكس هذا المتوسط سجلات SQLite الموجودة على هذا الجهاز فقط. لا تُرسل التقييمات إلى خادم ولا تتزامن مع أجهزة أخرى.',
               style: TextStyle(color: AppColors.muted),
             ),
           ],
@@ -1156,10 +1155,7 @@ class SettingsPage extends ConsumerWidget {
                     title: Text('جاري تحميل إعداد التذكيرات...'),
                   ),
                   error: (_, _) => const ListTile(
-                    title: const Text('تعذر تحميل الإعداد'),
-                    subtitle: Text(
-                      'تحقق من التخزين المحلي ثم أعد فتح الإعدادات.',
-                    ),
+                    title: Text('تعذر تحميل إعداد التذكيرات المحلية'),
                   ),
                   data: (enabled) => SwitchListTile(
                     value: enabled,
@@ -1167,132 +1163,29 @@ class SettingsPage extends ConsumerWidget {
                         .read(notificationsEnabledProvider.notifier)
                         .setEnabled(value),
                     title: const Text('التنبيهات المحلية'),
-                    subtitle: const Text('تذكيرات الفعاليات والجلسات'),
+                    subtitle: const Text(
+                      'تذكيرات الفعاليات والجلسات على هذا الجهاز',
+                    ),
                     secondary: const Icon(Icons.notifications_outlined),
                   ),
                 ),
           ),
           const SizedBox(height: 12),
-          DesignCard(
-            child: ref
-                .watch(pushNotificationsEnabledProvider)
-                .when(
-                  loading: () => const ListTile(
-                    title: Text('جاري تحميل إعداد الإشعارات الفورية...'),
-                  ),
-                  error: (_, _) => const ListTile(
-                    title: Text('تعذر تحميل إعداد الإشعارات الفورية'),
-                  ),
-                  data: (enabled) => SwitchListTile(
-                    value: enabled,
-                    onChanged: (value) =>
-                        _setPushNotificationsEnabled(context, ref, value),
-                    title: const Text('الإشعارات الفورية'),
-                    subtitle: const Text(
-                      'استقبال رسائل Firebase على هذا الجهاز',
-                    ),
-                    secondary: const Icon(Icons.notifications_active_outlined),
-                  ),
-                ),
-          ),
-          const SizedBox(height: 12),
-          DesignCard(
-            child: ref
-                .watch(currentUserProvider)
-                .when(
-                  loading: () => const ListTile(
-                    title: Text('جاري تحميل حالة الحساب السحابي...'),
-                  ),
-                  error: (_, _) =>
-                      const ListTile(title: Text('تعذر تحميل الحساب للمزامنة')),
-                  data: (user) {
-                    if (user == null || user.id.startsWith('guest-')) {
-                      return const ListTile(
-                        leading: Icon(Icons.cloud_off_outlined),
-                        title: Text('مزامنة البيانات مع Firebase'),
-                        subtitle: Text(
-                          'سجّل الدخول بحساب Firebase لاستخدام المزامنة السحابية.',
-                        ),
-                      );
-                    }
-                    return ref
-                        .watch(cloudSyncEnabledProvider(user.id))
-                        .when(
-                          loading: () => const ListTile(
-                            title: Text('جاري تحميل موافقة المزامنة...'),
-                          ),
-                          error: (_, _) => const ListTile(
-                            title: Text('تعذر تحميل إعداد المزامنة السحابية'),
-                          ),
-                          data: (enabled) => Column(
-                            children: [
-                              SwitchListTile(
-                                value: enabled,
-                                onChanged: (value) => _setCloudSyncEnabled(
-                                  context,
-                                  ref,
-                                  user.id,
-                                  value,
-                                ),
-                                title: const Text(
-                                  'مزامنة البيانات مع Firebase',
-                                ),
-                                subtitle: const Text(
-                                  'رفع سجلات هذا الحساب الخاصة عند الضغط على «مزامنة الآن». الإيقاف لا يحذف النسخ التي رُفعت سابقاً.',
-                                ),
-                                secondary: const Icon(
-                                  Icons.cloud_sync_outlined,
-                                ),
-                              ),
-                              if (enabled)
-                                ref
-                                    .watch(
-                                      backgroundSyncConsentProvider(user.id),
-                                    )
-                                    .when(
-                                      loading: () => const ListTile(
-                                        title: Text(
-                                          'جاري تحميل موافقة المزامنة الخلفية...',
-                                        ),
-                                      ),
-                                      error: (_, _) => const ListTile(
-                                        title: Text(
-                                          'تعذر تحميل موافقة المزامنة الخلفية',
-                                        ),
-                                      ),
-                                      data: (backgroundEnabled) =>
-                                          SwitchListTile(
-                                            value: backgroundEnabled,
-                                            onChanged: (value) =>
-                                                _setBackgroundSyncConsent(
-                                                  context,
-                                                  ref,
-                                                  user.id,
-                                                  value,
-                                                ),
-                                            title: const Text(
-                                              'محاولات المزامنة في الخلفية',
-                                            ),
-                                            subtitle: const Text(
-                                              'موافقة مستقلة واختيارية. Android يستخدم WorkManager، وiOS يستخدم Background Fetch بتوقيت يحدده النظام؛ قد يتأخر أو لا يعمل بعد إغلاق التطبيق بالقوة.',
-                                            ),
-                                            secondary: const Icon(
-                                              Icons.cloud_queue_outlined,
-                                            ),
-                                          ),
-                                    ),
-                            ],
-                          ),
-                        );
-                  },
-                ),
+          const DesignCard(
+            child: ListTile(
+              leading: Icon(Icons.storage_outlined, color: AppColors.brand),
+              title: Text('مصدر البيانات: SQLite محلية'),
+              subtitle: Text(
+                'الفعاليات والحجوزات والتذاكر والحضور محفوظة على هذا الجهاز، ولا توجد مزامنة بين الأجهزة.',
+              ),
+            ),
           ),
           const SizedBox(height: 16),
           OutlinedButton.icon(
             onPressed: () =>
                 Navigator.pushNamed(context, AppRoutes.offlineStatus),
             icon: const Icon(Icons.storage_outlined),
-            label: const Text('حالة التخزين والمزامنة المحلية'),
+            label: const Text('تفاصيل التخزين المحلي'),
           ),
           const SizedBox(height: 14),
           FilledButton.tonalIcon(
@@ -1309,154 +1202,13 @@ class SettingsPage extends ConsumerWidget {
     );
   }
 
-  Future<void> _setPushNotificationsEnabled(
-    BuildContext context,
-    WidgetRef ref,
-    bool enabled,
-  ) async {
-    try {
-      final granted = await ref
-          .read(pushNotificationsEnabledProvider.notifier)
-          .setEnabled(enabled);
-      if (enabled && !granted && context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('لم يُمنح إذن الإشعارات؛ فعّله من إعدادات الجهاز.'),
-          ),
-        );
-      }
-    } catch (error) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تعذر تحديث إعداد الإشعارات: $error')),
-        );
-      }
-    }
-  }
-
-  Future<void> _setCloudSyncEnabled(
-    BuildContext context,
-    WidgetRef ref,
-    String uid,
-    bool enabled,
-  ) async {
-    if (enabled) {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('الموافقة على رفع البيانات'),
-          content: const Text(
-            'سيتم رفع عمليات هذا الحساب المحلية (مثل الفعاليات والجلسات والتسجيلات والتذاكر وجهات الاتصال والتقييمات والحضور) إلى مساحة خاصة بحساب Firebase الحالي. لن يبدأ الرفع حتى تضغط «مزامنة الآن» لأول مرة. بعد ذلك يحاول التطبيق الاستئناف عند عودة الاتصال أو رجوعه للواجهة ما دامت الموافقة مفعلة. تشغيل المهام المجدولة بالخلفية خيار مستقل في الإعدادات ولا تمنحه هذه الموافقة. قواعد Firestore تمنع الحسابات الأخرى من قراءة هذه المساحة. تعطيل الموافقة يمنع بدء طلبات بعيدة جديدة بين صفحات السحب والكتابات؛ وقد يكتمل طلب شبكة بدأ بالفعل. ولا يحذف التعطيل النسخ السحابية السابقة.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('ليس الآن'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('أوافق على المزامنة'),
-            ),
-          ],
-        ),
-      );
-      if (confirmed != true) return;
-    }
-    try {
-      await ref.read(cloudSyncPreferencesProvider).saveEnabled(uid, enabled);
-      if (!enabled) {
-        await ref.read(backgroundSyncSchedulerProvider).cancel();
-      }
-      ref.invalidate(cloudSyncEnabledProvider(uid));
-      ref.invalidate(backgroundSyncConsentProvider(uid));
-      ref.invalidate(syncSnapshotProvider);
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              enabled ? 'تم حفظ الموافقة؛ اضغط «مزامنة الآن» لبدء أول مزامنة.' : 'أوقفت المزامنة؛ لن تبدأ طلبات بعيدة جديدة، وقد يكتمل طلب بدأ بالفعل. النسخ السابقة باقية في Firebase.',
-            ),
-          ),
-        );
-      }
-    } catch (error) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تعذر تحديث موافقة المزامنة: $error')),
-        );
-      }
-    }
-  }
-
-  Future<void> _setBackgroundSyncConsent(
-    BuildContext context,
-    WidgetRef ref,
-    String uid,
-    bool enabled,
-  ) async {
-    if (enabled) {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('الموافقة على محاولات المزامنة بالخلفية'),
-          content: const Text(
-            'هذا خيار مستقل. بعد أول محاولة «مزامنة الآن»، قد يجدول Android محاولة عبر WorkManager كل 6 ساعات، بينما يحدد iOS موعد Background Fetch وقد يؤخره كثيراً أو لا يشغله بعد إغلاق التطبيق بالقوة. التوقيت غير مضمون. تستخدم المهام مزامنة Firestore الخاصة بـUID الحالي فقط، ولا ترفع المرفقات إلى Storage. إيقاف هذا الخيار يلغي الجدولة؛ وقد تكتمل محاولة بدأت بالفعل.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('ليس الآن'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('أوافق على محاولات الخلفية'),
-            ),
-          ],
-        ),
-      );
-      if (confirmed != true) return;
-    }
-
-    try {
-      final preferences = ref.read(cloudSyncPreferencesProvider);
-      await preferences.saveBackgroundSyncConsent(uid, enabled);
-      var scheduled = false;
-      if (enabled) {
-        scheduled = await ref
-            .read(backgroundSyncSchedulerProvider)
-            .scheduleIfAllowed(uid);
-      } else {
-        await ref.read(backgroundSyncSchedulerProvider).cancel();
-      }
-      ref.invalidate(backgroundSyncConsentProvider(uid));
-      final recoveryReady = await preferences.readAutomaticRecoveryEnabled(uid);
-      if (context.mounted) {
-        final message = !enabled
-            ? 'أوقفت محاولات الخلفية؛ يظل الاسترداد عند عودة الاتصال أو رجوع التطبيق متاحاً وفق موافقة المزامنة.'
-            : scheduled
-            ? 'تم حفظ الموافقة وجدولة المحاولات وفق ما يسمح به نظام التشغيل؛ التوقيت غير مضمون.'
-            : recoveryReady
-            ? 'حُفظت الموافقة لكن تعذرت جدولة مهمة النظام؛ يظل الاسترداد foreground متاحاً.'
-            : 'حُفظت الموافقة؛ ستبدأ الجدولة بعد أول محاولة «مزامنة الآن».';
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(message)));
-      }
-    } catch (error) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تعذر تحديث موافقة مهام الخلفية: $error')),
-        );
-      }
-    }
-  }
-
   Future<void> _signOut(BuildContext context, WidgetRef ref) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('تسجيل الخروج؟'),
         content: const Text(
-          'ستبقى البيانات المحلية على هذا الجهاز، وسيتم إنهاء الجلسة الحالية.',
+          'ستبقى بيانات الحساب محفوظة محلياً على هذا الجهاز، وسيتم إنهاء الجلسة الحالية فقط.',
         ),
         actions: [
           TextButton(
@@ -1473,7 +1225,6 @@ class SettingsPage extends ConsumerWidget {
     if (confirmed != true) return;
     try {
       await ref.read(authControllerProvider.notifier).signOut();
-      await ref.read(backgroundSyncSchedulerProvider).cancel();
       if (context.mounted) {
         Navigator.of(context)
             .pushNamedAndRemoveUntil(AppRoutes.splash, (_) => false);
@@ -1493,142 +1244,58 @@ class OfflineStatusPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final action = ref.watch(syncControllerProvider);
     final user = ref.watch(currentUserProvider).valueOrNull;
-    final syncEnabled = user != null && !user.id.startsWith('guest-')
-        ? ref.watch(cloudSyncEnabledProvider(user.id)).valueOrNull ?? false
-        : false;
+    final events = ref.watch(eventsProvider);
     return PageScaffold(
       title: 'حالة البيانات المحلية',
-      child: ref
-          .watch(syncSnapshotProvider)
-          .when(
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (_, _) => ErrorView(
-              message: 'تعذر قراءة حالة البيانات على هذا الجهاز.',
-              onRetry: () => ref.invalidate(syncSnapshotProvider),
-            ),
-            data: (snapshot) => ListView(
-              padding: const EdgeInsets.all(16),
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          DesignCard(
+            child: Column(
               children: [
-                DesignCard(
-                  child: Column(
-                    children: [
-                      StatusPill(
-                        label: switch (snapshot.availability) {
-                          SyncAvailability.localOnly =>
-                            syncEnabled
-                                ? 'المزامنة السحابية مهيأة'
-                                : 'الحفظ محلي؛ الرفع متوقف',
-                          SyncAvailability.ready =>
-                            syncEnabled
-                                ? 'Firebase جاهز — استعادة ومزامنة'
-                                : 'Firebase متاح لكن الموافقة متوقفة',
-                          SyncAvailability.syncing =>
-                            'جارٍ الاستعادة والمزامنة',
-                          SyncAvailability.failed =>
-                            'تعذرت مزامنة بعض العمليات',
-                        },
-                        color: snapshot.availability == SyncAvailability.failed
-                            ? AppColors.danger
-                            : AppColors.success,
-                        icon: snapshot.availability == SyncAvailability.failed
-                            ? Icons.error_outline
-                            : Icons.storage_outlined,
-                      ),
-                      const SizedBox(height: 14),
-                      const Text(
-                        'تبقى SQLite مصدر القراءة والكتابة. بعد موافقتك، ينزّل التطبيق سجلات UID الحالي ويستعيدها محلياً ثم يرفع التغييرات المعلقة إلى مساحة Firestore الخاصة بالحساب. لكل UID ملف SQLite مستقل يبقى معزولاً على الجهاز بعد تسجيل الخروج. الحضور append-only، والتعارضات تحفظ لها نسخة محلية.',
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 16),
-                      _SyncRow(
-                        label: 'عمليات محلية قيد المعالجة',
-                        value: '${snapshot.pendingCount}',
-                      ),
-                      if (action.valueOrNull?.lastAttemptAt != null) ...[
-                        _SyncRow(
-                          label: 'سجلات مستعادة في آخر تشغيل',
-                          value: '${action.valueOrNull!.restoredCount}',
-                        ),
-                        _SyncRow(
-                          label: 'نسخ تعارض محفوظة',
-                          value: '${action.valueOrNull!.conflictCount}',
-                        ),
-                        _SyncRow(
-                          label: 'سجلات تحتاج مراجعة/إعادة تطبيق',
-                          value: '${action.valueOrNull!.quarantinedCount}',
-                        ),
-                      ],
-                      if (snapshot.lastError != null)
-                        _SyncRow(label: 'آخر خطأ', value: snapshot.lastError!),
-                    ],
-                  ),
+                const StatusPill(
+                  label: 'محلي بالكامل على هذا الجهاز',
+                  color: AppColors.success,
+                  icon: Icons.phone_android,
                 ),
                 const SizedBox(height: 14),
-                FilledButton.icon(
-                  onPressed: action.isLoading || !syncEnabled
-                      ? null
-                      : () => _processQueue(context, ref),
-                  icon: action.isLoading
-                      ? const SizedBox.square(
-                          dimension: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : const Icon(Icons.sync),
-                  label: Text(
-                    action.isLoading
-                        ? 'جارٍ الاستعادة والمزامنة...'
-                        : syncEnabled
-                        ? 'استعادة ومزامنة الآن'
-                        : 'فعّل المزامنة من الإعدادات أولاً',
+                const Text(
+                  'SQLite هي مصدر البيانات الوحيد للفعاليات والحسابات والتسجيلات والتذاكر والحضور. لا يستخدم التطبيق Firebase أو خدمات سحابية، ولا توجد مزامنة أو مشاركة تلقائية بين الأجهزة.',
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 14),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('الحساب المحلي الحالي'),
+                  trailing: Text(user?.name ?? 'غير مسجل'),
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('الفعاليات المتاحة لهذا الحساب'),
+                  trailing: events.when(
+                    loading: () => const SizedBox.square(
+                      dimension: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    error: (_, _) => const Text('تعذر القراءة'),
+                    data: (items) => Text('${items.length}'),
+                  ),
+                ),
+                const ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text('نقل البيانات إلى جهاز آخر'),
+                  subtitle: Text(
+                    'غير متاح تلقائياً. يلزم تصدير/نسخ احتياطي محلي قبل تغيير الجهاز.',
                   ),
                 ),
               ],
             ),
           ),
-    );
-  }
-
-  Future<void> _processQueue(BuildContext context, WidgetRef ref) async {
-    await ref.read(syncControllerProvider.notifier).synchronize();
-    if (!context.mounted) return;
-    final result = ref.read(syncControllerProvider);
-    final completed = result.valueOrNull;
-    final failed =
-        result.hasError ||
-        result.valueOrNull?.availability == SyncAvailability.failed;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          failed
-              ? 'تعذرت مزامنة بعض العمليات: ${result.error ?? result.valueOrNull?.lastError ?? 'تحقق من الاتصال وقواعد Firebase ثم أعد المحاولة.'}'
-              : 'اكتملت: استُعيد ${completed?.restoredCount ?? 0} سجل، وحُفظت ${completed?.conflictCount ?? 0} نسخة تعارض، وبقيت ${completed?.quarantinedCount ?? 0} سجلات للمراجعة.',
-        ),
+        ],
       ),
     );
   }
-}
-
-class _SyncRow extends StatelessWidget {
-  const _SyncRow({required this.label, required this.value});
-  final String label;
-  final String value;
-  @override
-  Widget build(BuildContext context) => ListTile(
-    contentPadding: EdgeInsets.zero,
-    title: Text(label),
-    trailing: Text(
-      value,
-      style: const TextStyle(
-        fontWeight: FontWeight.bold,
-        color: AppColors.brand,
-      ),
-    ),
-  );
 }
 
 class SearchPage extends ConsumerStatefulWidget {

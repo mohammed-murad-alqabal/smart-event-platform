@@ -5,6 +5,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import '../../../lib/app/local_app_data.dart';
 import '../../../lib/core/database/database_constants.dart';
 import '../../../lib/core/database/sqflite_local_database.dart';
+import '../../helpers/database_test_support.dart';
 
 void main() {
   setUpAll(() {
@@ -12,9 +13,9 @@ void main() {
     databaseFactory = databaseFactoryFfi;
   });
 
-  test('ينتج أسماء مختلفة ومستقرة وآمنة لكل UID أو guest', () {
-    const firstUid = 'firebase/user/with unsafe chars?';
-    const secondUid = 'firebase/another-user';
+  test('ينتج أسماء آمنة وثابتة لنطاقات SQLite القديمة', () {
+    const firstUid = 'local/user/with unsafe chars?';
+    const secondUid = 'local/another-user';
 
     final firstName = SqfliteLocalDatabase.databaseNameForScope(firstUid);
     final secondName = SqfliteLocalDatabase.databaseNameForScope(secondUid);
@@ -29,7 +30,7 @@ void main() {
       matches(RegExp(r'^smart_event_platform_scope_[A-Za-z0-9_-]+\.sqlite$')),
     );
     expect(firstName, isNot(contains('/')));
-    expect(firstName, isNot(contains(r'\')));
+    expect(firstName, isNot(contains(r'\\')));
     expect(firstName, isNot(contains('..')));
     expect(guestName, isNot(equals(DatabaseConstants.databaseName)));
   });
@@ -48,11 +49,9 @@ void main() {
     );
   });
 
-  test('لا يزرع بيانات العرض عند فتح نطاق جديد افتراضياً', () async {
-    final scopeUid =
-        'test-default-no-demo-${DateTime.now().microsecondsSinceEpoch}';
-    final databaseName = SqfliteLocalDatabase.databaseNameForScope(scopeUid);
-    final data = await LocalAppData.open(scopeUid: scopeUid);
+  test('لا يزرع بيانات العرض عند فتح قاعدة اختبار مؤقتة افتراضياً', () async {
+    final name = 'test-no-demo-${DateTime.now().microsecondsSinceEpoch}.sqlite';
+    final data = await LocalAppData.openForTesting(databaseName: name);
 
     try {
       expect(
@@ -66,27 +65,46 @@ void main() {
     } finally {
       await data.database.close();
       await databaseFactory.deleteDatabase(
-        path.join(await getDatabasesPath(), databaseName),
+        path.join(await getDatabasesPath(), name),
       );
     }
   });
 
-  test('يزرع بيانات العرض فقط عند طلب ذلك صراحةً', () async {
-    final scopeUid =
-        'test-explicit-demo-${DateTime.now().microsecondsSinceEpoch}';
-    final databaseName = SqfliteLocalDatabase.databaseNameForScope(scopeUid);
-    final data = await LocalAppData.open(scopeUid: scopeUid, seedDemo: true);
+  test(
+    'يزرع بيانات العرض في قاعدة اختبار مؤقتة فقط عند الطلب الصريح',
+    () async {
+      final name = 'test-demo-${DateTime.now().microsecondsSinceEpoch}.sqlite';
+      final data = await LocalAppData.openForTesting(
+        databaseName: name,
+        seedDemo: true,
+      );
 
-    try {
-      expect(
-        await data.database.query(DatabaseConstants.events, limit: 1),
-        isNotEmpty,
-      );
-    } finally {
-      await data.database.close();
-      await databaseFactory.deleteDatabase(
-        path.join(await getDatabasesPath(), databaseName),
-      );
-    }
+      try {
+        expect(
+          await data.database.query(DatabaseConstants.events, limit: 1),
+          isNotEmpty,
+        );
+      } finally {
+        await data.database.close();
+        await databaseFactory.deleteDatabase(
+          path.join(await getDatabasesPath(), name),
+        );
+      }
+    },
+  );
+
+  test('تتعايش حسابات محلية متعددة في قاعدة SQLite مشتركة واحدة', () async {
+    final database = await openTestDatabase();
+    final data = LocalAppData.testing(database);
+
+    await database.insert(DatabaseConstants.users, userValues(id: 'local-a'));
+    await database.insert(DatabaseConstants.users, userValues(id: 'local-b'));
+
+    expect((await data.findUserByEmail('local-a@example.test'))?.id, 'local-a');
+    expect((await data.findUserByEmail('local-b@example.test'))?.id, 'local-b');
+    expect(
+      await database.query(DatabaseConstants.users, columns: ['id'], limit: 10),
+      hasLength(2),
+    );
   });
 }

@@ -7,6 +7,11 @@ import '../../../lib/app/router/app_routes.dart';
 import '../../../lib/features/program/domain/entities/session.dart';
 import '../../../lib/features/recommendations/presentation/pages/recommendations_page.dart';
 
+class _FakeSavedSessionController extends SavedSessionController {
+  @override
+  Future<bool> build(String sessionId) async => false;
+}
+
 void main() {
   testWidgets('زر تفاصيل التوصية يمرر الجلسة إلى مسار التفاصيل', (
     tester,
@@ -26,6 +31,9 @@ void main() {
       ProviderScope(
         overrides: [
           recommendationsProvider.overrideWith((ref) async => [session]),
+          savedSessionControllerProvider.overrideWith(
+            _FakeSavedSessionController.new,
+          ),
         ],
         child: MaterialApp(
           home: const RecommendationsPage(),

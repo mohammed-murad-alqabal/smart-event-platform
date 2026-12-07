@@ -1,11 +1,7 @@
 import 'dart:convert';
 
-import 'package:cryptography/cryptography.dart';
-
 import '../../../../core/database/database_constants.dart';
 import '../../../../core/database/local_database.dart';
-import '../../../../core/sync/sync_operation.dart';
-import '../../../../core/sync/sync_queue_repository.dart';
 import '../../../auth/domain/entities/user.dart';
 import '../models/attendance_model.dart';
 
@@ -82,11 +78,9 @@ final class QrCheckInPreview {
 /// يتحقق من QR ويكتب الحضور داخل SQLite فقط؛ لا يعتمد على الشبكة.
 final class QrAttendanceService {
   QrAttendanceService(this.database, {DateTime Function()? now})
-    : _syncQueue = SyncQueueRepository(database),
-      _now = now ?? DateTime.now;
+    : _now = now ?? DateTime.now;
 
   final LocalDatabase database;
-  final SyncQueueRepository _syncQueue;
   final DateTime Function() _now;
 
   Future<QrCheckInResult> checkIn({
@@ -204,85 +198,6 @@ final class QrAttendanceService {
         checkedInAt: checkedInAt,
       );
       await tx.insert(DatabaseConstants.attendance, attendanceRecord.toMap());
-      final ticketHash = await Sha256().hash(
-        utf8.encode(ticket['id']! as String),
-      );
-      final redactedToken = base64Url
-          .encode(ticketHash.bytes)
-          .replaceAll('=', '')
-          .substring(0, 24);
-      final attendanceHash = await Sha256().hash(
-        utf8.encode('${ticket['id']}|$sessionId'),
-      );
-      final remoteAttendanceId =
-          'attendance-${base64Url.encode(attendanceHash.bytes).replaceAll('=', '').substring(0, 24)}';
-      final redactedUserId = 'restored-attendee-$redactedToken';
-      final redactedRegistrationId = 'restored-registration-$redactedToken';
-      final redactedTicketId = 'restored-ticket-$redactedToken';
-      final registrationCreatedAt =
-          registration['created_at'] as String? ??
-          checkedInAt.toIso8601String();
-      final eventSnapshot = _publicEventSnapshot(events.first);
-      final sessionSnapshot = _publicSessionSnapshot(session);
-      Map<String, Object?>? roomSnapshot;
-      final roomId = session['room_id'] as String?;
-      if (roomId != null) {
-        final rooms = await tx.query(
-          DatabaseConstants.rooms,
-          where: 'id = ?',
-          whereArgs: [roomId],
-          limit: 1,
-        );
-        if (rooms.isNotEmpty) roomSnapshot = _publicRoomSnapshot(rooms.first);
-      }
-      Map<String, Object?>? speakerSnapshot;
-      final speakerId = session['speaker_id'] as String?;
-      if (speakerId != null) {
-        final speakers = await tx.query(
-          DatabaseConstants.speakers,
-          where: 'id = ?',
-          whereArgs: [speakerId],
-          limit: 1,
-        );
-        if (speakers.isNotEmpty) {
-          speakerSnapshot = _publicSpeakerSnapshot(speakers.first);
-        }
-      }
-      await _syncQueue.enqueueInTransaction(
-        tx,
-        ownerUid: actor.id,
-        entityType: 'attendance',
-        entityId: remoteAttendanceId,
-        operation: SyncOperationType.create,
-        payload: {
-          'id': remoteAttendanceId,
-          'ticket_id': redactedTicketId,
-          'session_id': sessionId,
-          'checked_in_at': checkedInAt.toIso8601String(),
-          'organizer_id': actor.id,
-          'public_event_snapshot': eventSnapshot,
-          'public_session_snapshot': sessionSnapshot,
-          if (roomSnapshot != null) 'public_room_snapshot': roomSnapshot,
-          if (speakerSnapshot != null)
-            'public_speaker_snapshot': speakerSnapshot,
-          'restore_attendee_snapshot': {
-            'user': {'id': redactedUserId, 'name': 'مشارك مستعاد'},
-            'registration': {
-              'id': redactedRegistrationId,
-              'event_id': eventId,
-              'user_id': redactedUserId,
-              'created_at': registrationCreatedAt,
-            },
-            'ticket': {
-              'id': redactedTicketId,
-              'registration_id': redactedRegistrationId,
-              'qr_nonce': 'redacted:$redactedToken',
-              'issued_at': ticket['issued_at'],
-              'status': 'used',
-            },
-          },
-        },
-      );
       return QrCheckInResult(
         userName: users.first['name']! as String,
         eventId: eventId,
@@ -424,50 +339,4 @@ final class QrAttendanceService {
       throw const QrAttendanceFailure('انتهت صلاحية التذكرة لهذه الفعالية.');
     }
   }
-
-  Map<String, Object?> _publicEventSnapshot(Map<String, Object?> row) => {
-    'id': row['id'],
-    'organizer_id': row['organizer_id'],
-    'title': row['title'],
-    'description': row['description'],
-    'starts_at': row['starts_at'],
-    'ends_at': row['ends_at'],
-    'registration_closes_at': row['registration_closes_at'],
-    'location': row['location'],
-    'latitude': row['latitude'],
-    'longitude': row['longitude'],
-    'capacity': row['capacity'],
-    'event_type': row['event_type'],
-    'room_count': row['room_count'],
-    'qr_enabled': row['qr_enabled'],
-    'public_registration_enabled': row['public_registration_enabled'],
-    'status': row['status'],
-    'created_at': row['created_at'],
-  };
-
-  Map<String, Object?> _publicSessionSnapshot(Map<String, Object?> row) => {
-    'id': row['id'],
-    'event_id': row['event_id'],
-    'room_id': row['room_id'],
-    'speaker_id': row['speaker_id'],
-    'title': row['title'],
-    'description': row['description'],
-    'starts_at': row['starts_at'],
-    'ends_at': row['ends_at'],
-    'max_attendees': row['max_attendees'],
-  };
-
-  Map<String, Object?> _publicRoomSnapshot(Map<String, Object?> row) => {
-    'id': row['id'],
-    'event_id': row['event_id'],
-    'name': row['name'],
-    'capacity': row['capacity'],
-  };
-
-  Map<String, Object?> _publicSpeakerSnapshot(Map<String, Object?> row) => {
-    'id': row['id'],
-    'event_id': row['event_id'],
-    'name': row['name'],
-    'bio': row['bio'],
-  };
 }

@@ -16,9 +16,24 @@ void main() {
   setUp(() async {
     final database = await openTestDatabase();
     service = LocalReportsService(database);
-    admin = _user('admin-report', 'مدير التقارير', 'admin-report@example.test', 'admin');
-    organizer = _user('organizer-report', 'منظم التقارير', 'organizer-report@example.test', 'organizer');
-    participant = _user('participant-report', 'مشارك التقارير', 'participant-report@example.test', 'participant');
+    admin = _user(
+      'admin-report',
+      'مدير التقارير',
+      'admin-report@example.test',
+      'admin',
+    );
+    organizer = _user(
+      'organizer-report',
+      'منظم التقارير',
+      'organizer-report@example.test',
+      'organizer',
+    );
+    participant = _user(
+      'participant-report',
+      'مشارك التقارير',
+      'participant-report@example.test',
+      'participant',
+    );
     for (final user in [admin, organizer, participant]) {
       await database.insert('users', {
         'id': user.id,
@@ -28,7 +43,10 @@ void main() {
         'created_at': user.createdAt.toIso8601String(),
       });
     }
-    await database.insert('events', EventModel.fromEntity(_event(organizer.id)).toMap());
+    await database.insert(
+      'events',
+      EventModel.fromEntity(_event(organizer.id)).toMap(),
+    );
     await database.insert('sessions', {
       'id': 'report-session',
       'event_id': 'report-event',
@@ -81,7 +99,10 @@ void main() {
   });
 
   test('يسمح للمنظم بتقرير فعالياته ويرفض فعالية منظم آخر', () async {
-    final report = await service.eventReport(actor: organizer, eventId: 'report-event');
+    final report = await service.eventReport(
+      actor: organizer,
+      eventId: 'report-event',
+    );
     expect(report.eventId, 'report-event');
 
     expect(
@@ -101,23 +122,23 @@ void main() {
 }
 
 User _user(String id, String name, String email, String role) => User(
-      id: id,
-      name: name,
-      email: email,
-      role: role,
-      createdAt: DateTime.utc(2026, 1, 1),
-    );
+  id: id,
+  name: name,
+  email: email,
+  role: role,
+  createdAt: DateTime.utc(2026, 1, 1),
+);
 
 Event _event(String organizerId) => Event(
-      id: 'report-event',
-      organizerId: organizerId,
-      title: 'فعالية التقارير',
-      description: 'اختبار التقارير المحلية',
-      startsAt: DateTime.utc(2026, 10, 18, 9),
-      endsAt: DateTime.utc(2026, 10, 18, 17),
-      registrationClosesAt: DateTime.utc(2026, 10, 17, 23),
-      location: 'قاعة الاختبار',
-      capacity: 100,
-      status: 'active',
-      createdAt: DateTime.utc(2026, 1, 1),
-    );
+  id: 'report-event',
+  organizerId: organizerId,
+  title: 'فعالية التقارير',
+  description: 'اختبار التقارير المحلية',
+  startsAt: DateTime.utc(2026, 10, 18, 9),
+  endsAt: DateTime.utc(2026, 10, 18, 17),
+  registrationClosesAt: DateTime.utc(2026, 10, 17, 23),
+  location: 'قاعة الاختبار',
+  capacity: 100,
+  status: 'active',
+  createdAt: DateTime.utc(2026, 1, 1),
+);

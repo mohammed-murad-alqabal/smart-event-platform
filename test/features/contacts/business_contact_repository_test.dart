@@ -1,13 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import '../../../lib/core/sync/sync_operation.dart';
-import '../../../lib/core/sync/sync_queue_repository.dart';
 import '../../../lib/features/contacts/data/models/business_contact_model.dart';
 import '../../../lib/features/contacts/data/repositories/business_contact_repository_impl.dart';
 import '../../helpers/database_test_support.dart';
 
 void main() {
-  test('يسجل حفظ وتعديل وحذف جهة الاتصال في outbox المملوك نفسه', () async {
+  test('يحفظ ويعدل ويحذف جهة اتصال محلياً في نطاق مالكها', () async {
     final database = await openTestDatabase();
     await database.insert('users', userValues(id: 'contact-owner'));
     final repository = BusinessContactRepositoryImpl(
@@ -29,6 +27,7 @@ void main() {
     );
 
     await repository.save(contact);
+    expect(await repository.listForOwner(contact.ownerId), hasLength(1));
     await repository.update(
       BusinessContactModel(
         id: contact.id,
@@ -43,23 +42,15 @@ void main() {
         updatedAt: now.add(const Duration(minutes: 1)),
       ),
     );
+    expect(
+      (await repository.listForOwner(contact.ownerId)).single.name,
+      'سارة أحمد محدثة',
+    );
     await repository.delete(contact.id, contact.ownerId);
-
-    final queue = SyncQueueRepository(database);
-    final pending = await queue.pending(ownerUid: contact.ownerId);
-    final operations = pending
-        .where((operation) => operation.entityType == 'contact')
-        .map((operation) => operation.operation)
-        .toSet();
-    expect(operations, {
-      SyncOperationType.create,
-      SyncOperationType.update,
-      SyncOperationType.delete,
-    });
-    expect(await queue.pending(ownerUid: 'other-user'), isEmpty);
+    expect(await repository.listForOwner(contact.ownerId), isEmpty);
   });
 
-  test('لا يعدل جهة اتصال يملكها حساب آخر ولا ينشئ عملية مزامنة', () async {
+  test('لا يعدل حساب جهة اتصال يملكها حساب آخر', () async {
     final database = await openTestDatabase();
     await database.insert('users', userValues(id: 'actual-owner'));
     await database.insert('users', userValues(id: 'other-owner'));
@@ -100,12 +91,10 @@ void main() {
     final listed = await repository.listForOwner('actual-owner');
     expect(listed.single.name, contact.name);
     expect(listed.single.updatedAt, contact.updatedAt);
-    final queue = SyncQueueRepository(database);
-    expect(await queue.pending(ownerUid: 'other-owner'), isEmpty);
   });
 
   test(
-    'يرفض حفظ جهة QR عبر المسار المتزامن ولا يكتب إلى قاعدة البيانات',
+    'يرفض حفظ جهة QR عبر إدخال عام غير مخصص ولا يكتب إلى قاعدة البيانات',
     () async {
       final database = await openTestDatabase();
       await database.insert('users', userValues(id: 'qr-save-owner'));
@@ -133,14 +122,10 @@ void main() {
       );
 
       expect(await repository.listForOwner('qr-save-owner'), isEmpty);
-      expect(
-        await SyncQueueRepository(database).pending(ownerUid: 'qr-save-owner'),
-        isEmpty,
-      );
     },
   );
 
-  test('يحفظ بطاقة QR محلياً بلا outbox ويرفض رقم الهاتف المكرر', () async {
+  test('يحفظ بطاقة QR محلياً ويرفض رقم الهاتف المكرر', () async {
     final database = await openTestDatabase();
     await database.insert('users', userValues(id: 'qr-contact-owner'));
     final repository = BusinessContactRepositoryImpl(
@@ -193,11 +178,7 @@ void main() {
     expect(updated.name, 'مشارك المؤتمر المعدل');
     expect(updated.source, 'qr');
     await repository.delete(updated.id, updated.ownerId);
-    expect(await repository.listForOwner('qr-contact-owner'), isEmpty);
-    expect(
-      await SyncQueueRepository(database).pending(ownerUid: 'qr-contact-owner'),
-      isEmpty,
-    );
+    expect(await repository.listForOwner(updated.ownerId), isEmpty);
   });
 
   test('يرفض حفظ QR في مالك خارج نطاق قاعدة SQLite', () async {
@@ -227,9 +208,5 @@ void main() {
       throwsA(isA<StateError>()),
     );
     expect(await repository.listForOwner('local-owner'), isEmpty);
-    expect(
-      await SyncQueueRepository(database).pending(ownerUid: 'foreign-owner'),
-      isEmpty,
-    );
   });
 }
