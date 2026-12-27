@@ -212,13 +212,14 @@ class _OrganizerEventEditorPageState
     });
     try {
       final user = await ref.read(currentUserProvider.future);
-      if (user == null || user.role != 'organizer') {
-        throw StateError('يلزم تسجيل الدخول بحساب منظم لحفظ الفعالية.');
+      if (user == null ||
+          (user.role != 'organizer' && user.role != 'admin')) {
+        throw StateError('يلزم حساب مدير أو منظم لحفظ الفعالية.');
       }
       final old = widget.initial;
       final event = Event(
         id: old?.id ?? 'event-${DateTime.now().microsecondsSinceEpoch}',
-        organizerId: user.id,
+        organizerId: old?.organizerId ?? user.id,
         title: title.text.trim(),
         description: description.text.trim(),
         startsAt: start.toUtc(),

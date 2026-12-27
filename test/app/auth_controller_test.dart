@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../lib/app/app_models.dart';
 import '../../lib/app/app_providers.dart';
 import '../../lib/app/local_app_data.dart';
+import '../../lib/core/database/database_constants.dart';
 import '../../lib/core/security/secure_session.dart';
 import '../helpers/database_test_support.dart';
 
@@ -24,7 +25,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
-    'ينشئ حساب منظم محلياً ويستعيد الجلسة من SQLite والتخزين الآمن',
+    'ينشئ حساب مشارك محلياً ويستعيد الجلسة من SQLite والتخزين الآمن',
     () async {
       final database = await openTestDatabase();
       final data = LocalAppData.testing(database);
@@ -38,17 +39,17 @@ void main() {
 
       final auth = container.read(authControllerProvider.notifier);
       final user = await auth.register(
-        name: '  منظم محلي  ',
-        email: 'Organizer@Example.test',
+        name: '  مشارك محلي  ',
+        email: 'Participant@Example.test',
         phone: '+966500000001',
         password: 'SecurePass!2026',
-        role: AppRole.organizer,
+        role: AppRole.participant,
       );
 
-      expect(user.name, 'منظم محلي');
-      expect(user.email, 'organizer@example.test');
+      expect(user.name, 'مشارك محلي');
+      expect(user.email, 'participant@example.test');
       expect(user.phone, '+966500000001');
-      expect(user.role, 'organizer');
+      expect(user.role, 'participant');
       expect(session.userId, user.id);
       expect(await data.findUserById(user.id), isNotNull);
 
@@ -64,7 +65,7 @@ void main() {
         currentUserProvider.future,
       );
       expect(restoredUser?.id, user.id);
-      expect(restoredUser?.role, 'organizer');
+      expect(restoredUser?.role, 'participant');
 
       await auth.signOut();
       expect(session.userId, isNull);
@@ -76,7 +77,7 @@ void main() {
       );
 
       final signedIn = await auth.signIn(
-        email: ' ORGANIZER@example.test ',
+        email: ' PARTICIPANT@example.test ',
         password: 'SecurePass!2026',
       );
       expect(signedIn.id, user.id);
@@ -84,13 +85,47 @@ void main() {
     },
   );
 
+  test('يرفض التسجيل العام بدوري المنظم والمدير', () async {
+    final database = await openTestDatabase();
+    final data = LocalAppData.testing(database);
+    final session = _MemorySecureSession();
+    final container = ProviderContainer(
+      overrides: [
+        localAppDataProvider.overrideWith((ref) async => data),
+        secureSessionProvider.overrideWith((ref) => session),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    for (final role in [AppRole.organizer, AppRole.admin]) {
+      await expectLater(
+        container
+            .read(authControllerProvider.notifier)
+            .register(
+              name: 'حساب جديد',
+              email: '${role.name}@example.test',
+              phone: '',
+              password: 'SecurePass!2026',
+              role: role,
+            ),
+        throwsA(isA<StateError>().having(
+          (error) => error.message,
+          'message',
+          contains('يُنشئ التسجيل العام حساب مشارك فقط'),
+        )),
+      );
+    }
+    expect(await database.query(DatabaseConstants.users), isEmpty);
+    expect(session.userId, isNull);
+  });
+
   test(
     'يرفض ربط كلمة مرور بحساب محلي قديم بلا إثبات ويترك بياناته كما هي',
     () async {
       final database = await openTestDatabase();
       final data = LocalAppData.testing(database);
       await database.insert(
-        'users',
+        DatabaseConstants.users,
         userValues(id: 'legacy-participant', role: 'participant'),
       );
       final session = _MemorySecureSession();
@@ -110,7 +145,7 @@ void main() {
               email: 'LEGACY-PARTICIPANT@example.test',
               phone: '+966500000002',
               password: 'ImportedPass!2026',
-              role: AppRole.organizer,
+              role: AppRole.participant,
             ),
         throwsA(
           isA<StateError>().having(
@@ -131,6 +166,52 @@ void main() {
       );
     },
   );
+
+  test('ينشئ المدير الأول مرة واحدة ويحفظ علامة الإغلاق محلياً', () async {
+    final database = await openTestDatabase();
+    final data = LocalAppData.testing(database);
+    final session = _MemorySecureSession();
+    final container = ProviderContainer(
+      overrides: [
+        localAppDataProvider.overrideWith((ref) async => data),
+        secureSessionProvider.overrideWith((ref) => session),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    expect(await container.read(firstAdminSetupRequiredProvider.future), isTrue);
+    final admin = await container
+        .read(authControllerProvider.notifier)
+        .createFirstAdmin(
+          name: 'مدير الجهاز',
+          email: 'ADMIN@Example.test',
+          phone: '+966500000003',
+          password: 'SecurePass!2026',
+        );
+
+    expect(admin.role, 'admin');
+    expect(admin.email, 'admin@example.test');
+    expect(session.userId, admin.id);
+    final credential = await data.auth.findCredentialByUserId(admin.id);
+    expect(credential, isNotNull);
+    expect(credential!.passwordHash, isNot('SecurePass!2026'));
+    expect(await container.read(firstAdminSetupRequiredProvider.future), isFalse);
+    expect(
+      await database.query(
+        DatabaseConstants.appSettings,
+        where: 'key = ?',
+        whereArgs: [DatabaseConstants.firstAdminSetupCompletedKey],
+      ),
+      hasLength(1),
+    );
+
+    await database.delete(
+      DatabaseConstants.users,
+      where: 'id = ?',
+      whereArgs: [admin.id],
+    );
+    expect(await data.adminManagement.isFirstAdminSetupRequired(), isFalse);
+  });
 
   test('يبقي حساب الزائر محلياً ويمسح الجلسة فقط عند تسجيل الخروج', () async {
     final database = await openTestDatabase();

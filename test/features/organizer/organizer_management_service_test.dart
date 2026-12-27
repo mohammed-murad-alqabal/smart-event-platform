@@ -896,6 +896,51 @@ void main() {
     expect(summary.upcomingEvents, hasLength(1));
     expect(summary.lowCapacityEvents, hasLength(1));
   });
+
+  test('يدير المدير جميع الفعاليات مع بقاء المنظم ضمن ملكيته', () async {
+    final database = await openTestDatabase();
+    final admin = User(
+      id: 'admin-1',
+      name: 'مدير',
+      email: 'admin@example.test',
+      role: 'admin',
+      createdAt: DateTime.utc(2026, 1, 1),
+    );
+    await database.insert(
+      DatabaseConstants.users,
+      userValues(id: organizer.id, role: organizer.role),
+    );
+    await database.insert(
+      DatabaseConstants.users,
+      userValues(id: admin.id, role: admin.role),
+    );
+    final service = OrganizerManagementService(database);
+    await service.createEvent(actor: organizer, event: event());
+    await service.createEvent(
+      actor: admin,
+      event: event(id: 'event-admin', organizerId: admin.id),
+    );
+
+    expect(await service.listEvents(admin), hasLength(2));
+    expect(await service.listEvents(organizer), hasLength(1));
+    await service.updateEvent(
+      actor: admin,
+      event: event().copyWithTitle('تعديل المدير'),
+    );
+    expect(
+      (await service.listEvents(organizer)).single.title,
+      'تعديل المدير',
+    );
+    await service.deleteEvent(actor: admin, eventId: 'event-owned');
+    expect(await service.listEvents(organizer), isEmpty);
+    await expectLater(
+      service.createEvent(
+        actor: admin,
+        event: event(id: 'bad-owner', organizerId: organizer.id),
+      ),
+      throwsA(isA<OrganizerCrudFailure>()),
+    );
+  });
 }
 
 extension on Event {

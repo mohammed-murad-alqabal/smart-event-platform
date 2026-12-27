@@ -139,7 +139,6 @@ class _RegistrationPageState extends ConsumerState<RegistrationPage> {
   final phone = TextEditingController();
   final password = TextEditingController();
   final confirmPassword = TextEditingController();
-  AppRole role = AppRole.participant;
   bool saving = false;
   bool showPassword = false;
   bool showConfirmation = false;
@@ -169,7 +168,7 @@ class _RegistrationPageState extends ConsumerState<RegistrationPage> {
             email: email.text,
             phone: phone.text,
             password: password.text,
-            role: role,
+            role: AppRole.participant,
           );
       if (!mounted) return;
       final destination = switch (user.role) {
@@ -179,15 +178,11 @@ class _RegistrationPageState extends ConsumerState<RegistrationPage> {
       };
       final messenger = ScaffoldMessenger.of(context);
       Navigator.of(context).pushNamedAndRemoveUntil(destination, (_) => false);
-      if (user.role == AppRole.organizer.storageValue) {
-        messenger.showSnackBar(
-          const SnackBar(
-            content: Text(
-              'حساب المنظم والبيانات محفوظة محلياً على هذا الجهاز.',
-            ),
-          ),
-        );
-      }
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('حُفظ حسابك كمشارك محلياً على هذا الجهاز.'),
+        ),
+      );
     } catch (e) {
       if (mounted)
         setState(() => error = e.toString().replaceFirst('Bad state: ', ''));
@@ -281,25 +276,15 @@ class _RegistrationPageState extends ConsumerState<RegistrationPage> {
                 value != password.text ? 'كلمتا المرور غير متطابقتين.' : null,
           ),
           const SizedBox(height: 18),
-          Text('نوع الحساب', style: Theme.of(context).textTheme.labelLarge),
-          const SizedBox(height: 8),
-          SegmentedButton<AppRole>(
-            segments: const [
-              ButtonSegment(value: AppRole.participant, label: Text('مشارك')),
-              ButtonSegment(value: AppRole.organizer, label: Text('منظم')),
-            ],
-            selected: {role},
-            onSelectionChanged: saving
-                ? null
-                : (value) => setState(() => role = value.first),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            role == AppRole.organizer
-                ? 'سيُنشأ الحساب بدور منظم محلياً على هذا الجهاز.'
-                : 'سيُنشأ الحساب بدور مشارك محلياً على هذا الجهاز.',
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: AppColors.muted, fontSize: 12),
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(12),
+              child: Text(
+                'يُنشأ الحساب الجديد كمشارك. يعيّن مدير الجهاز دور المنظم أو المدير للحسابات من لوحة إدارة المستخدمين.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppColors.muted, height: 1.4),
+              ),
+            ),
           ),
           if (error != null) ...[
             const SizedBox(height: 12),

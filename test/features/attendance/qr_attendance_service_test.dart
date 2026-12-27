@@ -264,4 +264,69 @@ void main() {
     );
     expect(await database.query(DatabaseConstants.attendance), isEmpty);
   });
+
+  test('يسمح للمدير بتسجيل الحضور في فعالية يملكها منظم', () async {
+    final database = await openTestDatabase();
+    final admin = User(
+      id: 'admin-1',
+      name: 'مدير',
+      email: 'admin@example.test',
+      role: 'admin',
+      createdAt: DateTime.utc(2026),
+    );
+    await database.insert(
+      DatabaseConstants.users,
+      userValues(id: organizer.id, role: organizer.role),
+    );
+    await database.insert(
+      DatabaseConstants.users,
+      userValues(id: admin.id, role: admin.role),
+    );
+    await database.insert(
+      DatabaseConstants.users,
+      userValues(id: participant.id),
+    );
+    await database.insert(
+      DatabaseConstants.events,
+      eventValues(id: 'event-admin-checkin', organizerId: organizer.id),
+    );
+    await database.insert(DatabaseConstants.sessions, {
+      'id': 'session-admin-checkin',
+      'event_id': 'event-admin-checkin',
+      'title': 'جلسة اختبار',
+      'description': '',
+      'starts_at': '2026-05-01T10:00:00.000Z',
+      'ends_at': '2026-05-01T11:00:00.000Z',
+    });
+    await database.insert(DatabaseConstants.registrations, {
+      'id': 'registration-admin-checkin',
+      'event_id': 'event-admin-checkin',
+      'user_id': participant.id,
+      'created_at': '2026-04-01T09:00:00.000Z',
+    });
+    await database.insert(DatabaseConstants.tickets, {
+      'id': 'ticket-admin-checkin',
+      'registration_id': 'registration-admin-checkin',
+      'qr_nonce': 'nonce-admin-checkin',
+      'issued_at': '2026-04-01T09:00:00.000Z',
+      'status': 'issued',
+    });
+
+    final service = QrAttendanceService(
+      database,
+      now: () => DateTime.utc(2026, 5, 1, 10, 30),
+    );
+    final preview = await service.preview(
+      rawValue: 'nonce-admin-checkin',
+      sessionId: 'session-admin-checkin',
+      actor: admin,
+    );
+    expect(preview.eventId, 'event-admin-checkin');
+    await service.checkIn(
+      rawValue: 'nonce-admin-checkin',
+      sessionId: 'session-admin-checkin',
+      actor: admin,
+    );
+    expect(await database.query(DatabaseConstants.attendance), hasLength(1));
+  });
 }

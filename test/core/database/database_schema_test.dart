@@ -40,6 +40,7 @@ void main() {
         DatabaseConstants.sessionAttachments,
         DatabaseConstants.businessContacts,
         DatabaseConstants.deviceDatabaseImports,
+        DatabaseConstants.appSettings,
       ]),
     );
     expect(names, isNot(contains(DatabaseConstants.syncOperations)));

@@ -93,8 +93,9 @@ final class QrAttendanceService {
     if (sessionId.trim().isEmpty) {
       throw const QrAttendanceFailure('اختر جلسة صالحة قبل مسح الرمز.');
     }
-    if (actor.id.trim().isEmpty || actor.role != 'organizer') {
-      throw const QrAttendanceFailure('يلزم حساب منظم لتسجيل الحضور.');
+    if (actor.id.trim().isEmpty ||
+        (actor.role != 'organizer' && actor.role != 'admin')) {
+      throw const QrAttendanceFailure('يلزم حساب مدير أو منظم لتسجيل الحضور.');
     }
 
     return database.transaction((tx) async {
@@ -104,7 +105,9 @@ final class QrAttendanceService {
         whereArgs: [actor.id],
         limit: 1,
       );
-      if (actors.isEmpty || actors.first['role'] != 'organizer') {
+      if (actors.isEmpty ||
+          actors.first['role'] != actor.role ||
+          !const {'organizer', 'admin'}.contains(actors.first['role'])) {
         throw const QrAttendanceFailure('حسابك غير مخوّل لتسجيل الحضور.');
       }
 
@@ -148,7 +151,9 @@ final class QrAttendanceService {
         whereArgs: [eventId],
         limit: 1,
       );
-      if (events.isEmpty || events.first['organizer_id'] != actor.id) {
+      if (events.isEmpty ||
+          (actor.role != 'admin' &&
+              events.first['organizer_id'] != actor.id)) {
         throw const QrAttendanceFailure(
           'لا تملك صلاحية تسجيل الحضور لهذه الفعالية.',
         );
@@ -210,7 +215,8 @@ final class QrAttendanceService {
   }
 
   /// يقرأ بيانات التذكرة والتحقق منها دون كتابة حضور أو مزامنة.
-  /// يجب استدعاء [checkIn] بعد موافقة المنظم؛ فهو يعيد التحقق داخل معاملة الكتابة.
+  /// يجب استدعاء [checkIn] بعد موافقة المدير أو المنظم؛
+  /// فهو يعيد التحقق داخل معاملة الكتابة.
   Future<QrCheckInPreview> preview({
     required String rawValue,
     required String sessionId,
@@ -221,8 +227,9 @@ final class QrAttendanceService {
     if (sessionId.trim().isEmpty) {
       throw const QrAttendanceFailure('اختر جلسة صالحة قبل مسح الرمز.');
     }
-    if (actor.id.trim().isEmpty || actor.role != 'organizer') {
-      throw const QrAttendanceFailure('يلزم حساب منظم لتسجيل الحضور.');
+    if (actor.id.trim().isEmpty ||
+        (actor.role != 'organizer' && actor.role != 'admin')) {
+      throw const QrAttendanceFailure('يلزم حساب مدير أو منظم لتسجيل الحضور.');
     }
 
     return database.transaction((tx) async {
@@ -232,7 +239,9 @@ final class QrAttendanceService {
         whereArgs: [actor.id],
         limit: 1,
       );
-      if (actors.isEmpty || actors.first['role'] != 'organizer') {
+      if (actors.isEmpty ||
+          actors.first['role'] != actor.role ||
+          !const {'organizer', 'admin'}.contains(actors.first['role'])) {
         throw const QrAttendanceFailure('حسابك غير مخوّل لتسجيل الحضور.');
       }
 
@@ -277,7 +286,9 @@ final class QrAttendanceService {
         whereArgs: [eventId],
         limit: 1,
       );
-      if (events.isEmpty || events.first['organizer_id'] != actor.id) {
+      if (events.isEmpty ||
+          (actor.role != 'admin' &&
+              events.first['organizer_id'] != actor.id)) {
         throw const QrAttendanceFailure(
           'لا تملك صلاحية تسجيل الحضور لهذه الفعالية.',
         );

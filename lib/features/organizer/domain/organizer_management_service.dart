@@ -86,21 +86,23 @@ final class OrganizerManagementService {
   final LocalDatabase database;
 
   Future<List<Event>> listEvents(User actor) async {
-    _requireOrganizer(actor);
+    _requireEventManager(actor);
     final rows = await database.query(
       DatabaseConstants.events,
-      where: 'organizer_id = ?',
-      whereArgs: [actor.id],
+      where: actor.role == 'admin' ? null : 'organizer_id = ?',
+      whereArgs: actor.role == 'admin' ? null : [actor.id],
       orderBy: 'starts_at ASC',
     );
     return rows.map(EventModel.fromMap).toList();
   }
 
   Future<Event> createEvent({required User actor, required Event event}) async {
-    _requireOrganizer(actor);
+    _requireEventManager(actor);
     _validateEvent(event);
     if (event.organizerId != actor.id) {
-      throw const OrganizerCrudFailure('لا يمكنك إنشاء فعالية باسم منظم آخر.');
+      throw const OrganizerCrudFailure(
+        'يجب أن تكون الفعالية الجديدة مملوكة للحساب الحالي.',
+      );
     }
     await database.transaction((tx) async {
       await tx.insert(
@@ -112,12 +114,13 @@ final class OrganizerManagementService {
   }
 
   Future<Event> updateEvent({required User actor, required Event event}) async {
-    _requireOrganizer(actor);
+    _requireEventManager(actor);
     _validateEvent(event);
-    await _requireOwnedEvent(actor, event.id);
-    if (event.organizerId != actor.id) {
+    final existingEvent = await _requireAccessibleEvent(actor, event.id);
+    if (event.organizerId != existingEvent.organizerId ||
+        (actor.role != 'admin' && event.organizerId != actor.id)) {
       throw const OrganizerCrudFailure(
-        'لا يمكنك نقل ملكية الفعالية إلى منظم آخر.',
+        'لا يمكن تغيير مالك الفعالية من نموذج التحرير.',
       );
     }
     await database.transaction((tx) async {
@@ -180,8 +183,12 @@ final class OrganizerManagementService {
       final changed = await tx.update(
         DatabaseConstants.events,
         EventModel.fromEntity(event).toMap(),
-        where: 'id = ? AND organizer_id = ?',
-        whereArgs: [event.id, actor.id],
+        where: actor.role == 'admin'
+            ? 'id = ?'
+            : 'id = ? AND organizer_id = ?',
+        whereArgs: actor.role == 'admin'
+            ? [event.id]
+            : [event.id, actor.id],
       );
       if (changed == 0)
         throw const OrganizerCrudFailure('لم يتم تعديل الفعالية.');
@@ -193,13 +200,15 @@ final class OrganizerManagementService {
     required User actor,
     required String eventId,
   }) async {
-    _requireOrganizer(actor);
-    await _requireOwnedEvent(actor, eventId);
+    _requireEventManager(actor);
+    await _requireAccessibleEvent(actor, eventId);
     await database.transaction((tx) async {
       final changed = await tx.delete(
         DatabaseConstants.events,
-        where: 'id = ? AND organizer_id = ?',
-        whereArgs: [eventId, actor.id],
+        where: actor.role == 'admin'
+            ? 'id = ?'
+            : 'id = ? AND organizer_id = ?',
+        whereArgs: actor.role == 'admin' ? [eventId] : [eventId, actor.id],
       );
       if (changed == 0)
         throw const OrganizerCrudFailure('لم يتم حذف الفعالية.');
@@ -210,8 +219,8 @@ final class OrganizerManagementService {
     required User actor,
     required String eventId,
   }) async {
-    _requireOrganizer(actor);
-    await _requireOwnedEvent(actor, eventId);
+    _requireEventManager(actor);
+    await _requireAccessibleEvent(actor, eventId);
     final rows = await database.query(
       DatabaseConstants.sessions,
       where: 'event_id = ?',
@@ -225,8 +234,8 @@ final class OrganizerManagementService {
     required User actor,
     required Session session,
   }) async {
-    _requireOrganizer(actor);
-    final event = await _requireOwnedEvent(actor, session.eventId);
+    _requireEventManager(actor);
+    final event = await _requireAccessibleEvent(actor, session.eventId);
     await _validateSession(session, event);
     await database.transaction((tx) async {
       await tx.insert(
@@ -241,8 +250,8 @@ final class OrganizerManagementService {
     required User actor,
     required Session session,
   }) async {
-    _requireOrganizer(actor);
-    final event = await _requireOwnedEvent(actor, session.eventId);
+    _requireEventManager(actor);
+    final event = await _requireAccessibleEvent(actor, session.eventId);
     await _validateSession(session, event);
     final existing = await database.findById(
       DatabaseConstants.sessions,
@@ -268,13 +277,13 @@ final class OrganizerManagementService {
     required User actor,
     required String sessionId,
   }) async {
-    _requireOrganizer(actor);
+    _requireEventManager(actor);
     final session = await database.findById(
       DatabaseConstants.sessions,
       sessionId,
     );
     if (session == null) throw const OrganizerCrudFailure('الجلسة غير موجودة.');
-    await _requireOwnedEvent(actor, session['event_id']! as String);
+    await _requireAccessibleEvent(actor, session['event_id']! as String);
     await database.transaction((tx) async {
       final changed = await tx.delete(
         DatabaseConstants.sessions,
@@ -289,8 +298,8 @@ final class OrganizerManagementService {
     required User actor,
     required String eventId,
   }) async {
-    _requireOrganizer(actor);
-    await _requireOwnedEvent(actor, eventId);
+    _requireEventManager(actor);
+    await _requireAccessibleEvent(actor, eventId);
     final rows = await database.query(
       DatabaseConstants.rooms,
       where: 'event_id = ?',
@@ -301,8 +310,8 @@ final class OrganizerManagementService {
   }
 
   Future<Room> createRoom({required User actor, required Room room}) async {
-    _requireOrganizer(actor);
-    await _requireOwnedEvent(actor, room.eventId);
+    _requireEventManager(actor);
+    await _requireAccessibleEvent(actor, room.eventId);
     _validateRoom(room);
     await database.transaction((tx) async {
       await tx.insert(
@@ -314,8 +323,8 @@ final class OrganizerManagementService {
   }
 
   Future<Room> updateRoom({required User actor, required Room room}) async {
-    _requireOrganizer(actor);
-    await _requireOwnedEvent(actor, room.eventId);
+    _requireEventManager(actor);
+    await _requireAccessibleEvent(actor, room.eventId);
     _validateRoom(room);
     await database.transaction((tx) async {
       final assignedSessions = await tx.query(
@@ -345,10 +354,10 @@ final class OrganizerManagementService {
   }
 
   Future<void> deleteRoom({required User actor, required String roomId}) async {
-    _requireOrganizer(actor);
+    _requireEventManager(actor);
     final row = await database.findById(DatabaseConstants.rooms, roomId);
     if (row == null) throw const OrganizerCrudFailure('القاعة غير موجودة.');
-    await _requireOwnedEvent(actor, row['event_id']! as String);
+    await _requireAccessibleEvent(actor, row['event_id']! as String);
     await database.transaction((tx) async {
       final assignedSessions = await tx.query(
         DatabaseConstants.sessions,
@@ -374,8 +383,8 @@ final class OrganizerManagementService {
     required User actor,
     required String eventId,
   }) async {
-    _requireOrganizer(actor);
-    await _requireOwnedEvent(actor, eventId);
+    _requireEventManager(actor);
+    await _requireAccessibleEvent(actor, eventId);
     final rows = await database.query(
       DatabaseConstants.speakers,
       where: 'event_id = ?',
@@ -389,8 +398,8 @@ final class OrganizerManagementService {
     required User actor,
     required Speaker speaker,
   }) async {
-    _requireOrganizer(actor);
-    await _requireOwnedEvent(actor, speaker.eventId);
+    _requireEventManager(actor);
+    await _requireAccessibleEvent(actor, speaker.eventId);
     _validateSpeaker(speaker);
     await database.transaction((tx) async {
       await tx.insert(
@@ -405,8 +414,8 @@ final class OrganizerManagementService {
     required User actor,
     required Speaker speaker,
   }) async {
-    _requireOrganizer(actor);
-    await _requireOwnedEvent(actor, speaker.eventId);
+    _requireEventManager(actor);
+    await _requireAccessibleEvent(actor, speaker.eventId);
     _validateSpeaker(speaker);
     await database.transaction((tx) async {
       final changed = await tx.update(
@@ -425,10 +434,10 @@ final class OrganizerManagementService {
     required User actor,
     required String speakerId,
   }) async {
-    _requireOrganizer(actor);
+    _requireEventManager(actor);
     final row = await database.findById(DatabaseConstants.speakers, speakerId);
     if (row == null) throw const OrganizerCrudFailure('المتحدث غير موجود.');
-    await _requireOwnedEvent(actor, row['event_id']! as String);
+    await _requireAccessibleEvent(actor, row['event_id']! as String);
     await database.transaction((tx) async {
       final assignedSessions = await tx.query(
         DatabaseConstants.sessions,
@@ -454,7 +463,7 @@ final class OrganizerManagementService {
     required User actor,
     String? eventId,
   }) async {
-    _requireOrganizer(actor);
+    _requireEventManager(actor);
     final events = await listEvents(actor);
     final selectedEvents = eventId == null
         ? events
@@ -584,8 +593,8 @@ final class OrganizerManagementService {
     required User actor,
     required String eventId,
   }) async {
-    _requireOrganizer(actor);
-    final event = await _requireOwnedEvent(actor, eventId);
+    _requireEventManager(actor);
+    final event = await _requireAccessibleEvent(actor, eventId);
 
     return database.transaction((tx) async {
       final registrations = await tx.query(
@@ -686,8 +695,8 @@ final class OrganizerManagementService {
     required User actor,
     required String eventId,
   }) async {
-    _requireOrganizer(actor);
-    final event = await _requireOwnedEvent(actor, eventId);
+    _requireEventManager(actor);
+    final event = await _requireAccessibleEvent(actor, eventId);
     final sessions = await database.query(
       DatabaseConstants.sessions,
       columns: const ['id', 'title'],
@@ -798,21 +807,27 @@ final class OrganizerManagementService {
     return rows;
   }
 
-  void _requireOrganizer(User actor) {
-    if (actor.role != 'organizer') {
-      throw const OrganizerCrudFailure('هذه العملية متاحة للمنظم فقط.');
+  void _requireEventManager(User actor) {
+    if (actor.role != 'organizer' && actor.role != 'admin') {
+      throw const OrganizerCrudFailure(
+        'هذه العملية متاحة للمدير أو المنظم فقط.',
+      );
     }
   }
 
-  Future<Event> _requireOwnedEvent(User actor, String eventId) async {
+  Future<Event> _requireAccessibleEvent(User actor, String eventId) async {
     final row = await database.query(
       DatabaseConstants.events,
-      where: 'id = ? AND organizer_id = ?',
-      whereArgs: [eventId, actor.id],
+      where: actor.role == 'admin'
+          ? 'id = ?'
+          : 'id = ? AND organizer_id = ?',
+      whereArgs: actor.role == 'admin' ? [eventId] : [eventId, actor.id],
       limit: 1,
     );
     if (row.isEmpty) {
-      throw const OrganizerCrudFailure('لا تملك صلاحية إدارة هذه الفعالية.');
+      throw const OrganizerCrudFailure(
+        'الفعالية غير موجودة أو لا تملك صلاحية إدارتها.',
+      );
     }
     return EventModel.fromMap(row.first);
   }

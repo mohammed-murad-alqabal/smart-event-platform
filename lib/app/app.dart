@@ -13,6 +13,7 @@ import '../features/attendance/presentation/pages/qr_scanner_page.dart'
 import '../features/admin/presentation/pages/admin_dashboard_page.dart';
 import '../features/auth/domain/entities/user.dart';
 import '../features/auth/presentation/pages/login_page.dart';
+import '../features/auth/presentation/pages/first_admin_setup_page.dart';
 import '../features/contacts/presentation/pages/business_card_ocr_page.dart'
     as contacts_pages;
 import '../features/contacts/presentation/pages/contact_card_qr_pages.dart'
@@ -119,6 +120,7 @@ class SmartEventApp extends ConsumerWidget {
         case AppRoutes.organizer:
           return _guarded(const OrganizerDashboardPage(), const {
             AppRole.organizer,
+            AppRole.admin,
           });
         case AppRoutes.admin:
           return _guarded(const AdminDashboardPage(), const {AppRole.admin});
@@ -133,7 +135,7 @@ class SmartEventApp extends ConsumerWidget {
           return MaterialPageRoute<void>(builder: (_) => const _SessionGate());
         case AppRoutes.register:
           return MaterialPageRoute<void>(
-            builder: (_) => const RegistrationPage(),
+            builder: (_) => const _RegistrationGate(),
           );
         case AppRoutes.profile:
           return _guarded(const ProfilePage(), const {AppRole.participant});
@@ -163,7 +165,7 @@ class SmartEventApp extends ConsumerWidget {
                   ? settings.arguments as Event
                   : null,
             ),
-            const {AppRole.organizer},
+            const {AppRole.organizer, AppRole.admin},
           );
         case AppRoutes.manageSessions:
           return _guarded(
@@ -172,7 +174,7 @@ class SmartEventApp extends ConsumerWidget {
                   ? settings.arguments as String
                   : '',
             ),
-            const {AppRole.organizer},
+            const {AppRole.organizer, AppRole.admin},
           );
         case AppRoutes.manageResources:
           return _guarded(
@@ -181,7 +183,7 @@ class SmartEventApp extends ConsumerWidget {
                   ? settings.arguments as String
                   : '',
             ),
-            const {AppRole.organizer},
+            const {AppRole.organizer, AppRole.admin},
           );
         case AppRoutes.attendees:
           return _guarded(
@@ -190,7 +192,7 @@ class SmartEventApp extends ConsumerWidget {
                   ? settings.arguments as String
                   : null,
             ),
-            const {AppRole.organizer},
+            const {AppRole.organizer, AppRole.admin},
           );
         case AppRoutes.qrScanner:
           final arguments = settings.arguments;
@@ -200,13 +202,17 @@ class SmartEventApp extends ConsumerWidget {
                   ? arguments.sessionId
                   : _routeId(arguments),
             ),
-            const {AppRole.organizer},
+            const {AppRole.organizer, AppRole.admin},
           );
         case AppRoutes.attendanceLog:
-          return _guarded(const AttendanceLogPage(), const {AppRole.organizer});
+          return _guarded(const AttendanceLogPage(), const {
+            AppRole.organizer,
+            AppRole.admin,
+          });
         case AppRoutes.ratingsFeedback:
           return _guarded(const RatingsFeedbackPage(), const {
             AppRole.organizer,
+            AppRole.admin,
           });
         case AppRoutes.exportReports:
           return _guarded(
@@ -215,7 +221,7 @@ class SmartEventApp extends ConsumerWidget {
                   ? settings.arguments as String
                   : null,
             ),
-            const {AppRole.organizer},
+            const {AppRole.organizer, AppRole.admin},
           );
         case AppRoutes.settings:
           return _guarded(const SettingsPage(), const {
@@ -303,9 +309,12 @@ class _SessionGate extends ConsumerWidget {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       AppNavigator.flushPendingNotification();
     });
-    return ref
-        .watch(currentUserProvider)
-        .when(
+    return ref.watch(firstAdminSetupRequiredProvider).when(
+      loading: () => const SplashPage(),
+      error: (error, _) => _RetrySession(message: error.toString()),
+      data: (setupRequired) {
+        if (setupRequired) return const FirstAdminSetupPage();
+        return ref.watch(currentUserProvider).when(
           loading: () => const SplashPage(),
           error: (error, _) => _RetrySession(message: error.toString()),
           data: (user) {
@@ -324,7 +333,31 @@ class _SessionGate extends ConsumerWidget {
             };
           },
         );
+      },
+    );
   }
+}
+
+class _RegistrationGate extends ConsumerWidget {
+  const _RegistrationGate();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => ref
+      .watch(firstAdminSetupRequiredProvider)
+      .when(
+        loading: () => const SplashPage(),
+        error: (error, _) => _RetrySession(message: error.toString()),
+        data: (setupRequired) {
+          if (setupRequired) return const FirstAdminSetupPage();
+          return ref.watch(currentUserProvider).when(
+            loading: () => const SplashPage(),
+            error: (error, _) => _RetrySession(message: error.toString()),
+            data: (user) => user == null
+                ? const RegistrationPage()
+                : const _SessionGate(),
+          );
+        },
+      );
 }
 
 class _RoleGuard extends ConsumerWidget {

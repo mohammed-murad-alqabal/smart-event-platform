@@ -18,6 +18,134 @@ final class AdminManagementService {
   const AdminManagementService(this.database);
   final LocalDatabase database;
 
+  /// يعيد true فقط قبل اكتمال تهيئة الجهاز، مع ترحيل أي مدير قديم إلى حالة
+  /// مكتملة حتى لا يظهر معالج التهيئة لمجرد أن قاعدة البيانات أقدم.
+  Future<bool> isFirstAdminSetupRequired() => database.transaction((tx) async {
+    final settings = await tx.query(
+      DatabaseConstants.appSettings,
+      columns: const ['value'],
+      where: 'key = ?',
+      whereArgs: const [DatabaseConstants.firstAdminSetupCompletedKey],
+      limit: 1,
+    );
+    if (settings.isNotEmpty && settings.single['value'] == 'true') return false;
+
+    final existingAdmins = await tx.query(
+      DatabaseConstants.users,
+      columns: const ['id'],
+      where: 'role = ?',
+      whereArgs: const ['admin'],
+      limit: 1,
+    );
+    if (existingAdmins.isEmpty) return true;
+
+    final setting = {
+      'key': DatabaseConstants.firstAdminSetupCompletedKey,
+      'value': 'true',
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    };
+    if (settings.isEmpty) {
+      await tx.insert(DatabaseConstants.appSettings, setting);
+    } else {
+      await tx.update(
+        DatabaseConstants.appSettings,
+        {'value': 'true', 'updated_at': setting['updated_at']},
+        where: 'key = ?',
+        whereArgs: const [DatabaseConstants.firstAdminSetupCompletedKey],
+      );
+    }
+    return false;
+  });
+
+  /// ينشئ أول مدير واعتماده وعلامة الإغلاق داخل معاملة SQLite واحدة.
+  Future<User> createFirstAdmin({
+    required User user,
+    required String salt,
+    required String passwordHash,
+  }) async {
+    final email = user.email.trim().toLowerCase();
+    final name = user.name.trim();
+    if (user.role != 'admin') {
+      throw const AdminManagementFailure('يجب أن يكون الحساب الأول مديراً.');
+    }
+    if (user.id.trim().isEmpty || name.isEmpty || email.isEmpty) {
+      throw const AdminManagementFailure('الاسم والبريد الإلكتروني مطلوبان.');
+    }
+    if (salt.isEmpty || passwordHash.isEmpty) {
+      throw const AdminManagementFailure('تعذر إنشاء اعتماد محلي آمن.');
+    }
+    final normalizedUser = User(
+      id: user.id,
+      name: name,
+      email: email,
+      role: 'admin',
+      phone: user.phone.trim(),
+      createdAt: user.createdAt,
+    );
+
+    return database.transaction((tx) async {
+      final settings = await tx.query(
+        DatabaseConstants.appSettings,
+        columns: const ['value'],
+        where: 'key = ?',
+        whereArgs: const [DatabaseConstants.firstAdminSetupCompletedKey],
+        limit: 1,
+      );
+      final admins = await tx.query(
+        DatabaseConstants.users,
+        columns: const ['id'],
+        where: 'role = ?',
+        whereArgs: const ['admin'],
+        limit: 1,
+      );
+      if ((settings.isNotEmpty && settings.single['value'] == 'true') ||
+          admins.isNotEmpty) {
+        throw const AdminManagementFailure(
+          'تم إعداد المدير الأول مسبقاً على هذا الجهاز.',
+        );
+      }
+      final duplicate = await tx.query(
+        DatabaseConstants.users,
+        columns: const ['id'],
+        where: 'LOWER(email) = ?',
+        whereArgs: [email],
+        limit: 1,
+      );
+      if (duplicate.isNotEmpty) {
+        throw const AdminManagementFailure(
+          'البريد الإلكتروني مستخدم في حساب محلي آخر.',
+        );
+      }
+
+      await tx.insert(
+        DatabaseConstants.users,
+        UserModel.fromEntity(normalizedUser).toMap(),
+      );
+      await tx.insert(DatabaseConstants.localCredentials, {
+        'user_id': normalizedUser.id,
+        'salt': salt,
+        'password_hash': passwordHash,
+        'created_at': normalizedUser.createdAt.toUtc().toIso8601String(),
+      });
+      final completedSetting = {
+        'key': DatabaseConstants.firstAdminSetupCompletedKey,
+        'value': 'true',
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      };
+      if (settings.isEmpty) {
+        await tx.insert(DatabaseConstants.appSettings, completedSetting);
+      } else {
+        await tx.update(
+          DatabaseConstants.appSettings,
+          {'value': 'true', 'updated_at': completedSetting['updated_at']},
+          where: 'key = ?',
+          whereArgs: const [DatabaseConstants.firstAdminSetupCompletedKey],
+        );
+      }
+      return normalizedUser;
+    });
+  }
+
   Future<List<User>> listUsers({required User actor, String? search}) async {
     _requireAdmin(actor);
     final query = search?.trim();
@@ -50,7 +178,9 @@ final class AdminManagementService {
         'لا يمكنك إزالة صلاحية المدير من حسابك الحالي.',
       );
     }
-    if (user.name.trim().isEmpty || user.email.trim().isEmpty) {
+    final normalizedEmail = user.email.trim().toLowerCase();
+    final normalizedName = user.name.trim();
+    if (normalizedName.isEmpty || normalizedEmail.isEmpty) {
       throw const AdminManagementFailure(
         'اسم المستخدم والبريد الإلكتروني مطلوبان.',
       );
@@ -58,26 +188,54 @@ final class AdminManagementService {
     if (!{'participant', 'organizer', 'admin'}.contains(user.role)) {
       throw const AdminManagementFailure('الدور المحدد غير صالح.');
     }
-    final duplicate = await database.query(
-      DatabaseConstants.users,
-      columns: ['id'],
-      where: 'email = ? AND id != ?',
-      whereArgs: [user.email.trim(), user.id],
-      limit: 1,
+    final normalizedUser = User(
+      id: user.id,
+      name: normalizedName,
+      email: normalizedEmail,
+      role: user.role,
+      phone: user.phone.trim(),
+      createdAt: user.createdAt,
     );
-    if (duplicate.isNotEmpty) {
-      throw const AdminManagementFailure('البريد الإلكتروني مستخدم مسبقاً.');
-    }
-    final changed = await database.update(
-      DatabaseConstants.users,
-      UserModel.fromEntity(user).toMap(),
-      where: 'id = ?',
-      whereArgs: [user.id],
-    );
-    if (changed == 0) {
-      throw const AdminManagementFailure('المستخدم غير موجود محلياً.');
-    }
-    return user;
+    return database.transaction((tx) async {
+      final existing = await tx.query(
+        DatabaseConstants.users,
+        columns: const ['role'],
+        where: 'id = ?',
+        whereArgs: [user.id],
+        limit: 1,
+      );
+      if (existing.isEmpty) {
+        throw const AdminManagementFailure('المستخدم غير موجود محلياً.');
+      }
+      if (existing.single['role'] == 'admin' && user.role != 'admin') {
+        final count = await tx.rawQuery(
+          'SELECT COUNT(*) AS count FROM ${DatabaseConstants.users} WHERE role = ?',
+          const ['admin'],
+        );
+        if ((count.single['count'] as num).toInt() <= 1) {
+          throw const AdminManagementFailure(
+            'يجب الإبقاء على مدير واحد على الأقل في هذا الجهاز.',
+          );
+        }
+      }
+      final duplicate = await tx.query(
+        DatabaseConstants.users,
+        columns: const ['id'],
+        where: 'LOWER(email) = ? AND id != ?',
+        whereArgs: [normalizedEmail, user.id],
+        limit: 1,
+      );
+      if (duplicate.isNotEmpty) {
+        throw const AdminManagementFailure('البريد الإلكتروني مستخدم مسبقاً.');
+      }
+      await tx.update(
+        DatabaseConstants.users,
+        UserModel.fromEntity(normalizedUser).toMap(),
+        where: 'id = ?',
+        whereArgs: [user.id],
+      );
+      return normalizedUser;
+    });
   }
 
   Future<void> deleteUser({required User actor, required String userId}) async {
@@ -85,26 +243,46 @@ final class AdminManagementService {
     if (userId == actor.id) {
       throw const AdminManagementFailure('لا يمكنك حذف حساب المدير الحالي.');
     }
-    final ownedEvents = await database.query(
-      DatabaseConstants.events,
-      columns: ['id'],
-      where: 'organizer_id = ?',
-      whereArgs: [userId],
-      limit: 1,
-    );
-    if (ownedEvents.isNotEmpty) {
-      throw const AdminManagementFailure(
-        'لا يمكن حذف منظم يملك فعاليات. غيّر دوره أو عالج فعالياته أولاً.',
+    await database.transaction((tx) async {
+      final user = await tx.query(
+        DatabaseConstants.users,
+        columns: const ['role'],
+        where: 'id = ?',
+        whereArgs: [userId],
+        limit: 1,
       );
-    }
-    final deleted = await database.delete(
-      DatabaseConstants.users,
-      where: 'id = ?',
-      whereArgs: [userId],
-    );
-    if (deleted == 0) {
-      throw const AdminManagementFailure('المستخدم غير موجود محلياً.');
-    }
+      if (user.isEmpty) {
+        throw const AdminManagementFailure('المستخدم غير موجود محلياً.');
+      }
+      if (user.single['role'] == 'admin') {
+        final count = await tx.rawQuery(
+          'SELECT COUNT(*) AS count FROM ${DatabaseConstants.users} WHERE role = ?',
+          const ['admin'],
+        );
+        if ((count.single['count'] as num).toInt() <= 1) {
+          throw const AdminManagementFailure(
+            'لا يمكن حذف آخر مدير على هذا الجهاز.',
+          );
+        }
+      }
+      final ownedEvents = await tx.query(
+        DatabaseConstants.events,
+        columns: const ['id'],
+        where: 'organizer_id = ?',
+        whereArgs: [userId],
+        limit: 1,
+      );
+      if (ownedEvents.isNotEmpty) {
+        throw const AdminManagementFailure(
+          'لا يمكن حذف حساب يملك فعاليات. انقل الفعاليات أو عالجها أولاً.',
+        );
+      }
+      await tx.delete(
+        DatabaseConstants.users,
+        where: 'id = ?',
+        whereArgs: [userId],
+      );
+    });
   }
 
   Future<Event> updateEventStatus({

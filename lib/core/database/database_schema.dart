@@ -175,6 +175,7 @@ abstract final class DatabaseSchema {
 
     await _createIndexes(db);
     await createDeviceDatabaseImports(db);
+    await createAppSettings(db);
   }
 
   static Future<void> createDeviceDatabaseImports(DatabaseExecutor db) =>
@@ -184,6 +185,14 @@ abstract final class DatabaseSchema {
           status TEXT NOT NULL CHECK (status IN ('imported', 'needs_review')),
           details TEXT NOT NULL DEFAULT '',
           imported_at TEXT NOT NULL
+        )
+      ''');
+
+  static Future<void> createAppSettings(DatabaseExecutor db) => db.execute('''
+        CREATE TABLE ${DatabaseConstants.appSettings} (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL,
+          updated_at TEXT NOT NULL
         )
       ''');
 

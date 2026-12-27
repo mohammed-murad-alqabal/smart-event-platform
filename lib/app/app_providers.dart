@@ -93,6 +93,11 @@ final localAppDataProvider = FutureProvider<LocalAppData>((ref) async {
   return data;
 });
 
+final firstAdminSetupRequiredProvider = FutureProvider<bool>((ref) async {
+  final data = await ref.watch(localAppDataProvider.future);
+  return data.adminManagement.isFirstAdminSetupRequired();
+});
+
 final sessionAttachmentRepositoryProvider =
     FutureProvider<SessionAttachmentRepository>((ref) async {
       final data = await ref.watch(localAppDataProvider.future);
@@ -162,6 +167,45 @@ class AuthController extends AsyncNotifier<User?> {
     return user;
   }
 
+  Future<User> createFirstAdmin({
+    required String name,
+    required String email,
+    required String phone,
+    required String password,
+  }) async {
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(() async {
+      if (name.trim().isEmpty || email.trim().isEmpty || password.length < 8) {
+        throw StateError('أدخل الاسم والبريد وكلمة مرور من 8 أحرف على الأقل.');
+      }
+      final data = await ref.read(localAppDataProvider.future);
+      final digest = await ref.read(passwordHasherProvider).hash(password);
+      final now = DateTime.now().toUtc();
+      final user = User(
+        id: _newLocalUserId(),
+        name: name.trim(),
+        email: email.trim().toLowerCase(),
+        phone: phone.trim(),
+        role: AppRole.admin.storageValue,
+        createdAt: now,
+      );
+      final admin = await data.adminManagement.createFirstAdmin(
+        user: user,
+        salt: digest.salt,
+        passwordHash: digest.hash,
+      );
+      await ref.read(secureSessionProvider).saveUserId(admin.id);
+      ref.invalidate(firstAdminSetupRequiredProvider);
+      ref.invalidate(localAppDataProvider);
+      ref.invalidate(currentUserProvider);
+      return admin;
+    });
+    if (state.hasError) throw state.error!;
+    final user = state.requireValue;
+    if (user == null) throw StateError('تعذر إنشاء جلسة المدير المحلي.');
+    return user;
+  }
+
   Future<User> register({
     required String name,
     required String email,
@@ -171,8 +215,10 @@ class AuthController extends AsyncNotifier<User?> {
   }) async {
     state = const AsyncLoading();
     state = await AsyncValue.guard(() async {
-      if (role == AppRole.admin) {
-        throw StateError('لا يمكن إنشاء حساب مدير من شاشة التسجيل.');
+      if (role != AppRole.participant) {
+        throw StateError(
+          'يُنشئ التسجيل العام حساب مشارك فقط؛ يحدد المدير أدوار المستخدمين.',
+        );
       }
       final data = await ref.read(localAppDataProvider.future);
       final normalizedEmail = email.trim().toLowerCase();
@@ -368,7 +414,9 @@ final organizerPublicEventSummaryProvider =
       final user = await requireCurrentUser(ref);
       final data = await ref.watch(localAppDataProvider.future);
       final event = await data.events.findById(eventId);
-      if (event == null || event.organizerId != user.id) {
+      if (event == null ||
+          (user.role != AppRole.admin.storageValue &&
+              event.organizerId != user.id)) {
         throw StateError('الفعالية غير متاحة ضمن حساب المنظم الحالي.');
       }
       final registeredCount = await data.activeRegistrationCount(eventId);

@@ -411,6 +411,23 @@ abstract final class DatabaseMigrations {
         case 9:
           await DatabaseSchema.createDeviceDatabaseImports(db);
           break;
+        case 10:
+          await DatabaseSchema.createAppSettings(db);
+          final existingAdmins = await db.query(
+            DatabaseConstants.users,
+            columns: const ['id'],
+            where: 'role = ?',
+            whereArgs: const ['admin'],
+            limit: 1,
+          );
+          if (existingAdmins.isNotEmpty) {
+            await db.insert(DatabaseConstants.appSettings, {
+              'key': DatabaseConstants.firstAdminSetupCompletedKey,
+              'value': 'true',
+              'updated_at': DateTime.now().toUtc().toIso8601String(),
+            });
+          }
+          break;
       }
     }
   }

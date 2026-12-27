@@ -42,6 +42,12 @@ class AdminDashboardPage extends ConsumerWidget {
                         Navigator.pushNamed(context, AppRoutes.localReports),
                     icon: const Icon(Icons.bar_chart_outlined),
                   ),
+                  IconButton(
+                    tooltip: 'إدارة الفعاليات والجلسات',
+                    onPressed: () =>
+                        Navigator.pushNamed(context, AppRoutes.organizer),
+                    icon: const Icon(Icons.event_available_outlined),
+                  ),
                 ],
                 bottom: const TabBar(
                   tabs: [
@@ -188,6 +194,7 @@ class _UserTile extends ConsumerWidget {
                   id: user.id,
                   name: name.text.trim(),
                   email: email.text.trim(),
+                  phone: user.phone,
                   role: role,
                   createdAt: user.createdAt,
                 ),
@@ -262,6 +269,14 @@ class AdminEventsView extends ConsumerWidget {
                 tooltip: 'تحديث',
                 onPressed: () => ref.invalidate(adminEventsProvider),
                 icon: const Icon(Icons.refresh),
+              ),
+              IconButton(
+                tooltip: 'إضافة فعالية',
+                onPressed: () async {
+                  await Navigator.pushNamed(context, AppRoutes.createEvent);
+                  if (context.mounted) ref.invalidate(adminEventsProvider);
+                },
+                icon: const Icon(Icons.add_circle_outline),
               ),
             ],
           ),
