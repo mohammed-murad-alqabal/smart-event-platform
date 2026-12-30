@@ -131,7 +131,7 @@ class AdminUsersView extends ConsumerWidget {
               onRetry: () => ref.invalidate(adminUsersProvider),
             ),
             data: (items) => items.isEmpty
-                ? const EmptyView(message: 'لا يوجد مستخدمون محليون.')
+                ? const EmptyView(message: 'لا يوجد مستخدمون.')
                 : ListView.separated(
                     padding: const EdgeInsets.all(16),
                     itemCount: items.length,

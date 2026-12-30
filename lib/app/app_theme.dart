@@ -16,7 +16,7 @@ abstract final class AppColors {
 }
 
 abstract final class AppTheme {
-  static ThemeData light() {
+  static ThemeData light({String fontFamily = 'NotoSansArabic'}) {
     final scheme = ColorScheme.fromSeed(
       seedColor: AppColors.brand,
       primary: AppColors.brand,
@@ -30,7 +30,7 @@ abstract final class AppTheme {
       useMaterial3: true,
       colorScheme: scheme,
       scaffoldBackgroundColor: AppColors.surface,
-      fontFamily: 'NotoSansArabic',
+      fontFamily: fontFamily,
       fontFamilyFallback: const ['Roboto'],
       appBarTheme: const AppBarTheme(
         backgroundColor: AppColors.brand,
@@ -56,6 +56,63 @@ abstract final class AppTheme {
       ),
       cardTheme: CardThemeData(
         color: Colors.white,
+        elevation: 0,
+        margin: EdgeInsets.zero,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      ),
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: ElevatedButton.styleFrom(
+          backgroundColor: AppColors.accent,
+          foregroundColor: Colors.white,
+          minimumSize: const Size.fromHeight(52),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+        ),
+      ),
+    );
+  }
+
+  static ThemeData dark({String fontFamily = 'NotoSansArabic'}) {
+    final scheme = ColorScheme.fromSeed(
+      seedColor: AppColors.brand,
+      primary: AppColors.highlight,
+      secondary: AppColors.secondary,
+      tertiary: AppColors.info,
+      brightness: Brightness.dark,
+    );
+
+    return ThemeData(
+      useMaterial3: true,
+      colorScheme: scheme,
+      brightness: Brightness.dark,
+      scaffoldBackgroundColor: const Color(0xFF15121B),
+      fontFamily: fontFamily,
+      fontFamilyFallback: const ['Roboto'],
+      appBarTheme: const AppBarTheme(
+        backgroundColor: AppColors.brand,
+        foregroundColor: Colors.white,
+        centerTitle: false,
+        elevation: 0,
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: const Color(0xFF211C29),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide.none,
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: Color(0xFF494052)),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: AppColors.highlight, width: 2),
+        ),
+      ),
+      cardTheme: CardThemeData(
+        color: const Color(0xFF211C29),
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),

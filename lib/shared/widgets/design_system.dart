@@ -8,75 +8,80 @@ class DesignHeader extends StatelessWidget {
     required this.title,
     this.subtitle = 'Smart Event Platform',
     this.organizer = false,
+    this.roleLabel,
   });
   final String title;
   final String subtitle;
   final bool organizer;
+  final String? roleLabel;
   @override
-  Widget build(BuildContext context) => Container(
-    width: double.infinity,
-    padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
-    decoration: const BoxDecoration(
-      color: AppColors.brand,
-      borderRadius: BorderRadius.vertical(bottom: Radius.circular(42)),
-    ),
-    child: Column(
-      children: [
-        Row(
-          children: [
-            if (organizer) const _RolePill(label: 'منظم'),
-            const Spacer(),
-            Container(
-              width: 52,
-              height: 52,
-              padding: const EdgeInsets.all(3),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Image.asset(
-                'assets/branding/smart_event_logo.png',
-                fit: BoxFit.contain,
-                semanticLabel: 'شعار منصة الفعاليات الذكية',
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Text(
-          title,
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 28,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(width: 34, height: 2, color: AppColors.accent),
-            const SizedBox(width: 10),
-            Flexible(
-              child: Text(
-                subtitle,
-                textDirection: TextDirection.ltr,
-                textAlign: TextAlign.center,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+  Widget build(BuildContext context) {
+    final badgeLabel = roleLabel ?? (organizer ? 'منظم' : null);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
+      decoration: const BoxDecoration(
+        color: AppColors.brand,
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(42)),
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              if (badgeLabel != null) _RolePill(label: badgeLabel),
+              const Spacer(),
+              Container(
+                width: 52,
+                height: 52,
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
                   color: Colors.white,
-                  fontSize: 15,
-                  fontFamily: 'Roboto',
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Image.asset(
+                  'assets/branding/smart_event_logo.png',
+                  fit: BoxFit.contain,
+                  semanticLabel: 'شعار منصة الفعاليات الذكية',
                 ),
               ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            title,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 28,
+              fontWeight: FontWeight.w800,
             ),
-            const SizedBox(width: 10),
-            Container(width: 34, height: 2, color: AppColors.accent),
-          ],
-        ),
-      ],
-    ),
-  );
+          ),
+          const SizedBox(height: 4),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(width: 34, height: 2, color: AppColors.accent),
+              const SizedBox(width: 10),
+              Flexible(
+                child: Text(
+                  subtitle,
+                  textDirection: TextDirection.ltr,
+                  textAlign: TextAlign.center,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 15,
+                    fontFamily: 'Roboto',
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Container(width: 34, height: 2, color: AppColors.accent),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _RolePill extends StatelessWidget {

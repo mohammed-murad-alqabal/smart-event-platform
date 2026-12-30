@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../lib/app/app_providers.dart';
 import '../../lib/app/app_theme.dart';
+import '../../lib/features/auth/domain/entities/user.dart';
 import '../../lib/features/events/domain/entities/event.dart';
 import '../../lib/features/organizer/domain/organizer_report_service.dart';
 import '../../lib/features/organizer/presentation/pages/organizer_dashboard_page.dart';
@@ -76,8 +77,17 @@ class _FixtureNotificationsController
   Future<bool> build() async => false;
 }
 
-Widget _fixturePage() => ProviderScope(
+Widget _fixturePage({String role = 'organizer'}) => ProviderScope(
   overrides: [
+    currentUserProvider.overrideWith(
+      (ref) async => User(
+        id: 'fixture-user',
+        name: 'مستخدم الاختبار',
+        email: 'fixture@example.com',
+        role: role,
+        createdAt: DateTime.utc(2026, 1, 1),
+      ),
+    ),
     organizerOperationalSummaryProvider.overrideWith(
       (ref) async => _fixtureSummary,
     ),
@@ -127,4 +137,14 @@ void main() {
       );
     },
   );
+
+  testWidgets('shows the signed-in admin role on organizer operations', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_fixturePage(role: 'admin'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('مدير'), findsOneWidget);
+    expect(find.text('منظم'), findsNothing);
+  });
 }

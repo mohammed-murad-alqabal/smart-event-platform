@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../lib/app/app_models.dart';
 import '../../lib/app/app_providers.dart';
@@ -49,6 +50,10 @@ final class _OfflineCloudAuthService extends CloudAuthService {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
 
   test(
     'ينشئ حساب مشارك محلياً ويستعيد الجلسة من SQLite والتخزين الآمن',

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -150,7 +152,7 @@ void main() {
         const AdminDashboardPage(),
         overrides: [
           currentUserProvider.overrideWith((ref) async => _admin),
-          adminUsersProvider.overrideWith((ref) async => const []),
+          adminUsersProvider.overrideWith((ref) => Stream.value(const [])),
           adminEventsProvider.overrideWith((ref) async => const []),
         ],
       ),
@@ -175,6 +177,43 @@ void main() {
     expect(find.text('البيانات محفوظة محلياً على هذا الجهاز'), findsOneWidget);
     final layoutError = tester.takeException();
     expect(layoutError, isNull, reason: '$layoutError');
+  });
+
+  testWidgets('admin user list reflects updates from the user stream', (
+    tester,
+  ) async {
+    _setScreenshotViewport(tester);
+    addTearDown(() => _resetScreenshotViewport(tester));
+    final users = StreamController<List<User>>();
+    addTearDown(users.close);
+
+    await tester.pumpWidget(
+      _app(
+        const AdminDashboardPage(),
+        overrides: [
+          currentUserProvider.overrideWith((ref) async => _admin),
+          adminUsersProvider.overrideWith((ref) => users.stream),
+          adminEventsProvider.overrideWith((ref) async => const []),
+        ],
+      ),
+    );
+    await tester.pump();
+    users.add(const []);
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    users.add([
+      User(
+        id: 'new-user',
+        name: 'مستخدم من جهاز آخر',
+        email: 'new-user@example.test',
+        role: 'organizer',
+        createdAt: DateTime.utc(2026, 12, 30),
+      ),
+    ]);
+    await tester.pumpAndSettle();
+
+    expect(find.text('مستخدم من جهاز آخر'), findsOneWidget);
   });
 
   testWidgets(

@@ -15,6 +15,7 @@ import '../core/notifications/notification_plan.dart';
 import '../core/notifications/notification_preferences.dart';
 import '../core/security/password_hasher.dart';
 import '../core/security/secure_session.dart';
+import '../core/settings/app_preferences.dart';
 import '../features/admin/domain/admin_management_service.dart';
 import '../features/auth/domain/entities/user.dart';
 import '../features/contacts/data/models/business_contact_model.dart';
@@ -40,6 +41,36 @@ final secureSessionProvider = Provider<SecureSession>(
 );
 
 final appNowProvider = Provider<DateTime>((ref) => DateTime.now().toUtc());
+
+final appPreferencesStoreProvider = Provider<AppPreferencesStore>(
+  (ref) => const AppPreferencesStore(),
+);
+
+class AppPreferencesController extends AsyncNotifier<AppPreferences> {
+  @override
+  Future<AppPreferences> build() =>
+      ref.read(appPreferencesStoreProvider).read();
+
+  Future<void> savePreferences(AppPreferences value) async {
+    await ref.read(appPreferencesStoreProvider).save(value);
+    state = AsyncData(value);
+  }
+
+  Future<void> markSyncCompleted() async {
+    final current = await future;
+    await savePreferences(current.copyWith(lastSyncAt: DateTime.now().toUtc()));
+  }
+}
+
+final appPreferencesProvider =
+    AsyncNotifierProvider<AppPreferencesController, AppPreferences>(
+      AppPreferencesController.new,
+    );
+
+Future<bool> appSyncEnabled(Ref ref) async {
+  if (!CloudFeatureFlags.syncEnabled) return false;
+  return (await ref.read(appPreferencesProvider.future)).syncEnabled;
+}
 
 final localNotificationServiceProvider = Provider<LocalNotificationService>(
   (ref) => LocalNotificationService.instance,
@@ -140,7 +171,7 @@ final currentUserProvider = FutureProvider<User?>((ref) async {
   if (userId == null) return null;
   final data = await ref.watch(localAppDataProvider.future);
   final user = await data.findUserById(userId);
-  if (user != null && CloudFeatureFlags.syncEnabled) {
+  if (user != null && await appSyncEnabled(ref)) {
     unawaited(_syncUserInBackground(data, user));
   }
   return user;
@@ -169,7 +200,9 @@ class AuthController extends AsyncNotifier<User?> {
               .read(cloudAuthServiceProvider)
               .signIn(email: email, password: password);
           await _saveCloudUser(data, cloudUser, password);
-          await CloudSyncService(data.database).syncAll(user: cloudUser);
+          if (await appSyncEnabled(ref)) {
+            await CloudSyncService(data.database).syncAll(user: cloudUser);
+          }
           await ref.read(secureSessionProvider).saveUserId(cloudUser.id);
           ref.invalidate(localAppDataProvider);
           ref.invalidate(currentUserProvider);
@@ -329,7 +362,9 @@ class AuthController extends AsyncNotifier<User?> {
             createdAt: cloudUser.createdAt,
           );
           await data.auth.saveUser(user);
-          await CloudSyncService(data.database).syncAll(user: user);
+          if (await appSyncEnabled(ref)) {
+            await CloudSyncService(data.database).syncAll(user: user);
+          }
           await ref.read(secureSessionProvider).saveUserId(user.id);
           ref.invalidate(localAppDataProvider);
           ref.invalidate(currentUserProvider);
@@ -615,7 +650,7 @@ class OrganizerEventController extends AsyncNotifier<void> {
           event: localEvent,
         );
       }
-      if (CloudFeatureFlags.syncEnabled) {
+      if (await appSyncEnabled(ref)) {
         try {
           await CloudSyncService(data.database)
               .pushOrganizerEvent(user: user, event: localEvent);
@@ -637,7 +672,7 @@ class OrganizerEventController extends AsyncNotifier<void> {
       final user = await requireCurrentUser(ref);
       final data = await ref.read(localAppDataProvider.future);
       await data.organizerManagement.deleteEvent(actor: user, eventId: eventId);
-      if (CloudFeatureFlags.syncEnabled) {
+      if (await appSyncEnabled(ref)) {
         try {
           await CloudSyncService(data.database)
               .deleteOrganizerEvent(user: user, eventId: eventId);
@@ -687,7 +722,7 @@ class OrganizerSessionController extends AsyncNotifier<void> {
           session: session,
         );
       }
-      if (CloudFeatureFlags.syncEnabled) {
+      if (await appSyncEnabled(ref)) {
         try {
           await CloudSyncService(data.database)
               .pushOrganizerSession(user: user, session: session);
@@ -712,7 +747,7 @@ class OrganizerSessionController extends AsyncNotifier<void> {
         actor: user,
         sessionId: sessionId,
       );
-      if (CloudFeatureFlags.syncEnabled) {
+      if (await appSyncEnabled(ref)) {
         try {
           await CloudSyncService(data.database)
               .deleteOrganizerSession(user: user, sessionId: sessionId);
@@ -886,7 +921,7 @@ class RegistrationController extends FamilyAsyncNotifier<TicketModel?, String> {
         eventId: _eventId,
         userId: user.id,
       );
-      if (CloudFeatureFlags.syncEnabled) {
+      if (await appSyncEnabled(ref)) {
         try {
           final callable = const CloudCallableService();
           if (callable.available) {
@@ -940,7 +975,7 @@ class RegistrationController extends FamilyAsyncNotifier<TicketModel?, String> {
       await ref
           .read(localNotificationServiceProvider)
           .cancelForEvent(NotificationPlan.idsForEvent(_eventId, sessions));
-      if (CloudFeatureFlags.syncEnabled) {
+      if (await appSyncEnabled(ref)) {
         try {
           final callable = const CloudCallableService();
           if (callable.available) {
@@ -1060,27 +1095,32 @@ final adminManagementServiceProvider = Provider<AdminManagementService>((ref) {
   return data.adminManagement;
 });
 
-final adminUsersProvider = FutureProvider<List<User>>((ref) async {
+final adminUsersProvider = StreamProvider<List<User>>((ref) async* {
   final actor = await requireCurrentUser(ref);
   if (CloudFeatureFlags.enabled) {
-    final snapshot = await FirebaseFirestore.instance.collection('users').get();
-    return snapshot.docs
-        .where((doc) => doc.data()['active'] != false)
+    yield* FirebaseFirestore.instance
+        .collection('users')
+        .snapshots()
         .map(
-          (doc) => User(
-            id: doc.id,
-            name: (doc.data()['name'] as String?)?.trim() ?? '',
-            email: (doc.data()['email'] as String?)?.trim() ?? '',
-            phone: (doc.data()['phone'] as String?)?.trim() ?? '',
-            role: (doc.data()['role'] as String?) ?? 'participant',
-            createdAt: doc.data()['createdAt'] is Timestamp
-                ? (doc.data()['createdAt'] as Timestamp).toDate().toUtc()
-                : DateTime.now().toUtc(),
-          ),
-        )
-        .toList();
+          (snapshot) => snapshot.docs
+              .where((doc) => doc.data()['active'] != false)
+              .map(
+                (doc) => User(
+                  id: doc.id,
+                  name: (doc.data()['name'] as String?)?.trim() ?? '',
+                  email: (doc.data()['email'] as String?)?.trim() ?? '',
+                  phone: (doc.data()['phone'] as String?)?.trim() ?? '',
+                  role: (doc.data()['role'] as String?) ?? 'participant',
+                  createdAt: doc.data()['createdAt'] is Timestamp
+                      ? (doc.data()['createdAt'] as Timestamp).toDate().toUtc()
+                      : DateTime.now().toUtc(),
+                ),
+              )
+              .toList(),
+        );
+    return;
   }
-  return ref.watch(adminManagementServiceProvider).listUsers(actor: actor);
+  yield await ref.watch(adminManagementServiceProvider).listUsers(actor: actor);
 });
 
 final adminEventsProvider = FutureProvider<List<Event>>((ref) async {

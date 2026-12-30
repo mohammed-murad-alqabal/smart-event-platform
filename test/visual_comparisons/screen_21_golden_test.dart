@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../lib/app/app_providers.dart';
 import '../../lib/app/app_theme.dart';
+import '../../lib/core/settings/app_preferences.dart';
 import '../../lib/features/auth/domain/entities/user.dart';
 import '../../lib/features/design/presentation/pages/live_design_pages.dart';
 import '../helpers/load_app_fonts.dart';
@@ -19,6 +20,12 @@ class _FixedNotificationsNotifier extends NotificationPreferencesController {
 
   @override
   Future<bool> build() async => value;
+}
+
+class _FixedAppPreferencesController extends AppPreferencesController {
+  @override
+  Future<AppPreferences> build() async =>
+      const AppPreferences(syncEnabled: false);
 }
 
 class _FixedAuthNotifier extends AuthController {
@@ -43,6 +50,9 @@ void main() {
         overrides: [
           notificationsEnabledProvider.overrideWith(
             () => _FixedNotificationsNotifier(_localNotificationsFixture),
+          ),
+          appPreferencesProvider.overrideWith(
+            _FixedAppPreferencesController.new,
           ),
           currentUserProvider.overrideWith((ref) async => null),
           authControllerProvider.overrideWith(_FixedAuthNotifier.new),

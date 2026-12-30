@@ -11,6 +11,7 @@ import '../../../../app/router/app_routes.dart';
 import '../../../../features/auth/domain/entities/user.dart';
 import '../../../../core/cloud/cloud_feature_flags.dart';
 import '../../../../core/cloud/cloud_sync_service.dart';
+import '../../../../core/settings/app_preferences.dart';
 import '../../../../core/utils/input_validators.dart';
 import '../../../../features/contacts/presentation/pages/business_card_ocr_page.dart';
 import '../../../../features/contacts/data/models/business_contact_model.dart';
@@ -1055,6 +1056,7 @@ class SettingsPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final signingOut = ref.watch(authControllerProvider).isLoading;
+    final preferences = ref.watch(appPreferencesProvider);
     return PageScaffold(
       title: 'الإعدادات',
       header: false,
@@ -1062,9 +1064,207 @@ class SettingsPage extends ConsumerWidget {
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
           Text(
-            'تحكم في تذكيراتك وبياناتك المحلية.',
+            'خصص مظهر التطبيق، التذكيرات، وإعدادات حفظ ومزامنة بياناتك.',
             style: Theme.of(context).textTheme.bodyMedium
                 ?.copyWith(color: AppColors.muted),
+          ),
+          const SizedBox(height: 20),
+          const DesignSectionTitle('المظهر وإمكانية الوصول'),
+          const SizedBox(height: 8),
+          preferences.when(
+            loading: () => const DesignCard(
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: SizedBox.square(
+                  dimension: 22,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                title: Text('جارٍ تحميل تفضيلات التطبيق'),
+              ),
+            ),
+            error: (error, _) => DesignCard(
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(
+                  Icons.error_outline,
+                  color: AppColors.danger,
+                ),
+                title: const Text('تعذر تحميل التفضيلات'),
+                subtitle: Text(error.toString()),
+                trailing: TextButton(
+                  onPressed: () => ref.invalidate(appPreferencesProvider),
+                  child: const Text('إعادة المحاولة'),
+                ),
+              ),
+            ),
+            data: (preferences) => DesignCard(
+              child: Column(
+                children: [
+                  DropdownButtonFormField<AppThemeChoice>(
+                    initialValue: preferences.theme,
+                    decoration: const InputDecoration(
+                      labelText: 'نمط الألوان',
+                      prefixIcon: Icon(Icons.palette_outlined),
+                    ),
+                    items: const [
+                      DropdownMenuItem(
+                        value: AppThemeChoice.system,
+                        child: Text('حسب إعداد الجهاز'),
+                      ),
+                      DropdownMenuItem(
+                        value: AppThemeChoice.light,
+                        child: Text('فاتح'),
+                      ),
+                      DropdownMenuItem(
+                        value: AppThemeChoice.dark,
+                        child: Text('داكن'),
+                      ),
+                    ],
+                    onChanged: (value) {
+                      if (value == null) return;
+                      _savePreferences(
+                        context,
+                        ref,
+                        preferences.copyWith(theme: value),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    initialValue: preferences.fontFamily,
+                    decoration: const InputDecoration(
+                      labelText: 'نوع الخط',
+                      prefixIcon: Icon(Icons.font_download_outlined),
+                    ),
+                    items: const [
+                      DropdownMenuItem(
+                        value: AppFontFamilies.arabic,
+                        child: Text('Noto Sans Arabic'),
+                      ),
+                      DropdownMenuItem(
+                        value: AppFontFamilies.roboto,
+                        child: Text('Roboto'),
+                      ),
+                    ],
+                    onChanged: (value) {
+                      if (value == null) return;
+                      _savePreferences(
+                        context,
+                        ref,
+                        preferences.copyWith(fontFamily: value),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<double>(
+                    initialValue: preferences.textScale,
+                    decoration: const InputDecoration(
+                      labelText: 'حجم النص',
+                      prefixIcon: Icon(Icons.format_size),
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 0.9, child: Text('صغير')),
+                      DropdownMenuItem(value: 1, child: Text('عادي')),
+                      DropdownMenuItem(value: 1.15, child: Text('كبير')),
+                      DropdownMenuItem(value: 1.3, child: Text('كبير جداً')),
+                    ],
+                    onChanged: (value) {
+                      if (value == null) return;
+                      _savePreferences(
+                        context,
+                        ref,
+                        preferences.copyWith(textScale: value),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      onPressed: () => _savePreferences(
+                        context,
+                        ref,
+                        const AppPreferences(
+                          syncEnabled: CloudFeatureFlags.syncEnabled,
+                        ),
+                      ),
+                      icon: const Icon(Icons.restart_alt),
+                      label: const Text('إعادة ضبط التفضيلات'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 20),
+          const DesignSectionTitle('المزامنة'),
+          const SizedBox(height: 8),
+          preferences.when(
+            loading: () => const DesignCard(
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text('جارٍ تحميل إعداد المزامنة'),
+              ),
+            ),
+            error: (_, _) => const DesignCard(
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text('تعذر تحميل إعداد المزامنة'),
+              ),
+            ),
+            data: (preferences) => DesignCard(
+              child: Column(
+                children: [
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: preferences.syncEnabled,
+                    onChanged: CloudFeatureFlags.syncEnabled
+                        ? (enabled) => _savePreferences(
+                            context,
+                            ref,
+                            preferences.copyWith(syncEnabled: enabled),
+                          )
+                        : null,
+                    title: const Text('مزامنة البيانات مع Firebase'),
+                    subtitle: Text(
+                      CloudFeatureFlags.syncEnabled
+                          ? preferences.syncEnabled
+                                ? 'مفعلة؛ تبقى البيانات المحلية متاحة دون اتصال.'
+                                : 'متوقفة؛ التغييرات تبقى على هذا الجهاز.'
+                          : 'المزامنة غير مفعلة في نسخة التطبيق الحالية.',
+                    ),
+                    secondary: const Icon(
+                      Icons.cloud_sync_outlined,
+                      color: AppColors.brand,
+                    ),
+                  ),
+                  if (preferences.lastSyncAt != null)
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Padding(
+                        padding: const EdgeInsetsDirectional.only(
+                          start: 48,
+                          bottom: 8,
+                        ),
+                        child: Text(
+                          'آخر مزامنة ناجحة: ${_formatSyncTime(preferences.lastSyncAt!)}',
+                          style: const TextStyle(color: AppColors.muted),
+                        ),
+                      ),
+                    ),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: OutlinedButton.icon(
+                      onPressed: preferences.syncEnabled
+                          ? () => _syncNow(context, ref)
+                          : null,
+                      icon: const Icon(Icons.sync),
+                      label: const Text('مزامنة الآن'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
           const SizedBox(height: 20),
           const DesignSectionTitle('التذكيرات'),
@@ -1141,9 +1341,7 @@ class SettingsPage extends ConsumerWidget {
                 ),
                 const SizedBox(height: 10),
                 const Text(
-                  CloudFeatureFlags.syncEnabled
-                      ? 'تُحفظ بيانات الفعاليات والتذاكر والحضور في SQLite على هذا الجهاز وتُزامن اختيارياً عند توفر Firebase؛ يبقى العمل متاحاً دون اتصال.'
-                      : 'تُحفظ بيانات الفعاليات والتذاكر والحضور في SQLite على هذا الجهاز ولا توجد مزامنة نشطة بين الأجهزة.',
+                  'تُحفظ بيانات الفعاليات والتذاكر والحضور محلياً؛ وتُزامن مع Firebase فقط عند تفعيل المزامنة وتوفر الاتصال.',
                   style: TextStyle(color: AppColors.muted),
                 ),
                 const SizedBox(height: 8),
@@ -1231,6 +1429,57 @@ class SettingsPage extends ConsumerWidget {
     );
   }
 
+  Future<void> _savePreferences(
+    BuildContext context,
+    WidgetRef ref,
+    AppPreferences value,
+  ) async {
+    try {
+      await ref.read(appPreferencesProvider.notifier).savePreferences(value);
+    } on Object catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('تعذر حفظ الإعداد: $error')));
+      }
+    }
+  }
+
+  Future<void> _syncNow(BuildContext context, WidgetRef ref) async {
+    try {
+      if (!CloudFeatureFlags.enabled || Firebase.apps.isEmpty) {
+        throw StateError('خدمات Firebase غير متاحة في هذه النسخة.');
+      }
+      if (!(await ref.read(appPreferencesProvider.future)).syncEnabled) {
+        throw StateError('فعّل المزامنة أولاً من إعداداتها.');
+      }
+      final user = await ref.read(currentUserProvider.future);
+      if (user == null ||
+          firebase_auth.FirebaseAuth.instance.currentUser?.uid != user.id) {
+        throw StateError('سجّل الدخول بحساب Firebase قبل المزامنة.');
+      }
+      final data = await ref.read(localAppDataProvider.future);
+      await CloudSyncService(data.database).syncAll(user: user);
+      await ref.read(appPreferencesProvider.notifier).markSyncCompleted();
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('اكتملت المزامنة بنجاح.')));
+      }
+    } on Object catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('تعذرت المزامنة: $error')));
+      }
+    }
+  }
+
+  static String _formatSyncTime(DateTime value) {
+    final local = value.toLocal();
+    final hour = local.hour.toString().padLeft(2, '0');
+    final minute = local.minute.toString().padLeft(2, '0');
+    return '${local.day}/${local.month}/${local.year} $hour:$minute';
+  }
+
   static String _roleLabel(String role) => switch (role) {
     'participant' => 'مشارك',
     'organizer' => 'منظم',
@@ -1292,6 +1541,14 @@ class OfflineStatusPage extends ConsumerWidget {
   }
 
   Future<void> _syncNow(BuildContext context, WidgetRef ref) async {
+    if (!(await ref.read(appPreferencesProvider.future)).syncEnabled) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('المزامنة متوقفة من الإعدادات.')),
+        );
+      }
+      return;
+    }
     final user = await ref.read(currentUserProvider.future);
     if (user == null) {
       if (context.mounted) {
@@ -1301,25 +1558,29 @@ class OfflineStatusPage extends ConsumerWidget {
       }
       return;
     }
+    if (firebase_auth.FirebaseAuth.instance.currentUser?.uid != user.id) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('سجّل الدخول بحساب Firebase قبل المزامنة.'),
+          ),
+        );
+      }
+      return;
+    }
     try {
       final data = await ref.read(localAppDataProvider.future);
       await CloudSyncService(data.database).syncAll(user: user);
+      await ref.read(appPreferencesProvider.notifier).markSyncCompleted();
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('اكتملت محاولة المزامنة.')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('اكتملت المزامنة بنجاح.')));
       }
-    } on FirebaseException catch (error) {
+    } on Object catch (error) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              error.message?.isNotEmpty == true
-                  ? 'تعذر المزامنة: ${error.message}'
-                  : 'تعذر المزامنة؛ تحقق من الاتصال والحساب.',
-            ),
-          ),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('تعذرت المزامنة: $error')));
       }
     }
   }
@@ -1328,6 +1589,8 @@ class OfflineStatusPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(currentUserProvider).valueOrNull;
     final events = ref.watch(eventsProvider);
+    final syncEnabled =
+        ref.watch(appPreferencesProvider).valueOrNull?.syncEnabled ?? false;
     return PageScaffold(
       title: 'حالة البيانات المحلية',
       child: ListView(
@@ -1348,10 +1611,10 @@ class OfflineStatusPage extends ConsumerWidget {
                       : Icons.phone_android,
                 ),
                 const SizedBox(height: 14),
-                const Text(
-                  CloudFeatureFlags.syncEnabled
+                Text(
+                  syncEnabled
                       ? 'SQLite هي مصدر التشغيل المحلي، وتُستخدم Firebase للمصادقة والمزامنة الاختيارية عند الاتصال. يبقى التطبيق وظيفياً Offline-First.'
-                      : 'SQLite هي مصدر البيانات المحلي؛ المزامنة السحابية متوقفة افتراضياً ولا توجد مشاركة تلقائية بين الأجهزة.',
+                      : 'SQLite هي مصدر البيانات المحلي؛ المزامنة السحابية متوقفة من إعدادات التطبيق.',
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 14),
@@ -1379,7 +1642,7 @@ class OfflineStatusPage extends ConsumerWidget {
                     'المزامنة متاحة لحساب Firebase مؤكد فقط؛ تتزامن الفعاليات العامة والجلسات ومجال الحساب. لا تنقل رموز حضور خادمية موثوقة بعد.',
                   ),
                 ),
-                if (CloudFeatureFlags.syncEnabled)
+                if (syncEnabled)
                   Align(
                     alignment: AlignmentDirectional.centerStart,
                     child: FilledButton.icon(

@@ -8,7 +8,6 @@ import '../../../../app/local_data_scope.dart';
 import '../../../../app/router/app_routes.dart';
 import '../../../../shared/widgets/design_system.dart';
 import '../../../../core/cloud/cloud_callable_service.dart';
-import '../../../../core/cloud/cloud_feature_flags.dart';
 import '../../data/services/qr_attendance_service.dart';
 import '../../../auth/domain/entities/user.dart';
 
@@ -92,7 +91,8 @@ class _QrScannerPageState extends ConsumerState<QrScannerPage> {
       }
       final cloudCallable = const CloudCallableService();
       final useCloudCheckIn =
-          CloudFeatureFlags.syncEnabled && cloudCallable.available;
+          (await ref.read(appPreferencesProvider.future)).syncEnabled &&
+          cloudCallable.available;
       final service =
           widget.previewHandler == null || widget.checkInHandler == null
           ? QrAttendanceService(LocalDataScope.of(context).database)

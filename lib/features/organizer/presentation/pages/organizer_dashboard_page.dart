@@ -25,6 +25,7 @@ class _OrganizerDashboardPageState
 
   @override
   Widget build(BuildContext context) {
+    final user = ref.watch(currentUserProvider).valueOrNull;
     const titles = [
       'لوحة التحكم',
       'الفعاليات',
@@ -38,7 +39,11 @@ class _OrganizerDashboardPageState
         body: SafeArea(
           child: Column(
             children: [
-              DesignHeader(title: titles[index], organizer: true),
+              DesignHeader(
+                title: titles[index],
+                organizer: true,
+                roleLabel: user?.role == 'admin' ? 'مدير' : 'منظم',
+              ),
               const OfflineBanner(),
               Expanded(
                 child: switch (index) {

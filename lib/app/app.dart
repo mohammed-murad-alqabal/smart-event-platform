@@ -47,10 +47,13 @@ class SmartEventApp extends ConsumerWidget {
     final data = ref.watch(localAppDataProvider);
     final firstAdminSetup = ref.watch(firstAdminSetupRequiredProvider);
     final currentUser = ref.watch(currentUserProvider);
+    final preferencesState = ref.watch(appPreferencesProvider);
+    final preferences = preferencesState.valueOrNull;
     final startupReady =
         !data.isLoading &&
         (data.hasError ||
             (!firstAdminSetup.isLoading && !currentUser.isLoading));
+    final ready = startupReady && !preferencesState.isLoading;
 
     final home = data.when(
       loading: () => const _BootstrapView(),
@@ -59,8 +62,11 @@ class SmartEventApp extends ConsumerWidget {
     );
     return _materialApp(
       home: home,
-      startupReady: startupReady,
+      startupReady: ready,
       localData: data.valueOrNull,
+      themeMode: preferences?.themeMode ?? ThemeMode.system,
+      fontFamily: preferences?.fontFamily ?? 'NotoSansArabic',
+      textScale: preferences?.textScale ?? 1,
     );
   }
 
@@ -68,11 +74,16 @@ class SmartEventApp extends ConsumerWidget {
     required Widget home,
     required bool startupReady,
     required LocalAppData? localData,
+    required ThemeMode themeMode,
+    required String fontFamily,
+    required double textScale,
   }) => MaterialApp(
     title: 'منصة إدارة الفعاليات',
     debugShowCheckedModeBanner: false,
     navigatorKey: AppNavigator.navigatorKey,
-    theme: AppTheme.light(),
+    theme: AppTheme.light(fontFamily: fontFamily),
+    darkTheme: AppTheme.dark(fontFamily: fontFamily),
+    themeMode: themeMode,
     locale: const Locale('ar'),
     supportedLocales: const [Locale('ar'), Locale('en')],
     localizationsDelegates: const [
@@ -88,7 +99,12 @@ class SmartEventApp extends ConsumerWidget {
               data: localData,
               child: child ?? const SizedBox.shrink(),
             );
-      return SplashStartupTransition(ready: startupReady, child: content);
+      final scaledContent = MediaQuery(
+        data: MediaQuery.of(context)
+            .copyWith(textScaler: TextScaler.linear(textScale)),
+        child: content,
+      );
+      return SplashStartupTransition(ready: startupReady, child: scaledContent);
     },
     onGenerateRoute: (settings) {
       switch (settings.name) {
