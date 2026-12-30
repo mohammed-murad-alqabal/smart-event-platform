@@ -3,6 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../lib/app/app_models.dart';
 import '../../lib/app/app_providers.dart';
 import '../../lib/app/app_theme.dart';
 import '../../lib/features/auth/domain/entities/user.dart';
@@ -39,7 +40,7 @@ void main() {
           supportedLocales: const [Locale('ar')],
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
           theme: AppTheme.light(),
-          home: const LoginPage(),
+          home: const LoginPage(role: AppRole.participant),
         ),
       ),
     );
@@ -50,7 +51,8 @@ void main() {
     expect(find.text('نظام إدارة الفعاليات الذكي'), findsOneWidget);
     expect(find.text('Smart Event Platform'), findsOneWidget);
     expect(find.text('تسجيل الدخول'), findsOneWidget);
-    expect(find.text('دخول كضيف'), findsOneWidget);
+    expect(find.text('دخول المشارك'), findsOneWidget);
+    expect(find.text('دخول كضيف'), findsNothing);
 
     await expectLater(
       find.byType(LoginPage),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../app/app_models.dart';
 import '../../../../app/app_providers.dart';
 import '../../../../app/app_theme.dart';
 import '../../../../app/router/app_routes.dart';
@@ -9,7 +10,9 @@ import '../../../../core/cloud/cloud_feature_flags.dart';
 import '../../../../core/cloud/cloud_callable_service.dart';
 
 class LoginPage extends ConsumerStatefulWidget {
-  const LoginPage({super.key});
+  const LoginPage({required this.role, super.key});
+
+  final AppRole role;
 
   @override
   ConsumerState<LoginPage> createState() => _LoginPageState();
@@ -49,6 +52,12 @@ class _LoginPageState extends ConsumerState<LoginPage> {
             email: emailController.text,
             password: passwordController.text,
           );
+      if (user.role != widget.role.storageValue) {
+        await ref.read(authControllerProvider.notifier).signOut();
+        throw StateError(
+          'هذا الحساب لا يطابق نوع الدخول المحدد. اختر نوع الدخول المطابق للحساب.',
+        );
+      }
       if (!mounted) return;
       Navigator.of(context)
           .pushNamedAndRemoveUntil(_destinationFor(user.role), (_) => false);
@@ -141,25 +150,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     }
   }
 
-  Future<void> _continueAsGuest() async {
-    setState(() {
-      loading = true;
-      errorMessage = null;
-    });
-    try {
-      final user = await ref
-          .read(authControllerProvider.notifier)
-          .signInAsGuest();
-      if (!mounted) return;
-      Navigator.of(context)
-          .pushNamedAndRemoveUntil(_destinationFor(user.role), (_) => false);
-    } catch (error) {
-      if (mounted) setState(() => errorMessage = _message(error));
-    } finally {
-      if (mounted) setState(() => loading = false);
-    }
-  }
-
   String _message(Object error) =>
       error.toString().replaceFirst('Bad state: ', '');
 
@@ -183,6 +173,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                       formKey: _formKey,
                       emailController: emailController,
                       passwordController: passwordController,
+                      role: widget.role,
                       loading: loading,
                       showPassword: showPassword,
                       errorMessage: errorMessage,
@@ -190,14 +181,22 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                           setState(() => showPassword = !showPassword),
                       onResetPassword: _resetPassword,
                       onSubmit: _continue,
-                      onGuest: _continueAsGuest,
-                      onBootstrapAdmin: CloudFeatureFlags.enabled
+                      onBootstrapAdmin:
+                          widget.role == AppRole.admin &&
+                              CloudFeatureFlags.enabled
                           ? _bootstrapFirstAdmin
                           : null,
-                      onRegister: () =>
-                          Navigator.pushNamed(context, AppRoutes.register),
+                      onRegister: widget.role == AppRole.participant
+                          ? () =>
+                                Navigator.pushNamed(context, AppRoutes.register)
+                          : null,
                     ),
                   ),
+                ),
+                TextButton.icon(
+                  onPressed: loading ? null : () => Navigator.maybePop(context),
+                  icon: const Icon(Icons.arrow_forward_rounded),
+                  label: const Text('اختيار نوع دخول آخر'),
                 ),
               ],
             ),
@@ -341,13 +340,13 @@ class _LoginCard extends StatelessWidget {
     required this.formKey,
     required this.emailController,
     required this.passwordController,
+    required this.role,
     required this.loading,
     required this.showPassword,
     required this.errorMessage,
     required this.onTogglePassword,
     required this.onResetPassword,
     required this.onSubmit,
-    required this.onGuest,
     required this.onBootstrapAdmin,
     required this.onRegister,
   });
@@ -355,15 +354,15 @@ class _LoginCard extends StatelessWidget {
   final GlobalKey<FormState> formKey;
   final TextEditingController emailController;
   final TextEditingController passwordController;
+  final AppRole role;
   final bool loading;
   final bool showPassword;
   final String? errorMessage;
   final VoidCallback onTogglePassword;
   final VoidCallback onResetPassword;
   final VoidCallback onSubmit;
-  final VoidCallback onGuest;
   final VoidCallback? onBootstrapAdmin;
-  final VoidCallback onRegister;
+  final VoidCallback? onRegister;
 
   @override
   Widget build(BuildContext context) {
@@ -378,6 +377,29 @@ class _LoginCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              Text(
+                'دخول ${switch (role) {
+                  AppRole.participant => 'المشارك',
+                  AppRole.organizer => 'المنظم',
+                  AppRole.admin => 'المدير',
+                }}',
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                  color: AppColors.brand,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                switch (role) {
+                  AppRole.participant => 'سجّل الدخول لمتابعة تذاكرك وجلساتك.',
+                  AppRole.organizer => 'سجّل الدخول لإدارة فعالياتك وحضورها.',
+                  AppRole.admin => 'سجّل الدخول لإدارة المنصة والمستخدمين.',
+                },
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: AppColors.muted, fontSize: 13),
+              ),
+              const SizedBox(height: 20),
               const _FieldLabel(label: 'البريد الإلكتروني'),
               const SizedBox(height: 8),
               TextFormField(
@@ -472,27 +494,6 @@ class _LoginCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 18),
-              const _GuestDivider(),
-              const SizedBox(height: 16),
-              SizedBox(
-                height: 52,
-                child: OutlinedButton.icon(
-                  onPressed: loading ? null : onGuest,
-                  icon: const Icon(Icons.person_outline),
-                  label: const Text(
-                    'دخول كضيف',
-                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.brand,
-                    side: const BorderSide(color: AppColors.brand, width: 1.5),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 10),
               if (onBootstrapAdmin != null) ...[
                 TextButton(
                   onPressed: loading ? null : onBootstrapAdmin,
@@ -507,17 +508,20 @@ class _LoginCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
               ],
-              TextButton(
-                onPressed: loading ? null : onRegister,
-                child: const Text(
-                  'إنشاء حساب جديد',
-                  style: TextStyle(
-                    color: AppColors.accent,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
+              if (onRegister != null) ...[
+                TextButton(
+                  onPressed: loading ? null : onRegister,
+                  child: const Text(
+                    'إنشاء حساب مشارك',
+                    style: TextStyle(
+                      color: AppColors.accent,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
-              ),
+                const SizedBox(height: 4),
+              ],
               const SizedBox(height: 4),
               Text(
                 CloudFeatureFlags.syncEnabled
@@ -549,27 +553,6 @@ class _FieldLabel extends StatelessWidget {
         fontSize: 16,
         fontWeight: FontWeight.w700,
       ),
-    );
-  }
-}
-
-class _GuestDivider extends StatelessWidget {
-  const _GuestDivider();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Row(
-      children: [
-        Expanded(child: Divider(color: Color(0xFFD0D5DD))),
-        Padding(
-          padding: EdgeInsets.symmetric(horizontal: 14),
-          child: Text(
-            'أو',
-            style: TextStyle(color: AppColors.muted, fontSize: 16),
-          ),
-        ),
-        Expanded(child: Divider(color: Color(0xFFD0D5DD))),
-      ],
     );
   }
 }

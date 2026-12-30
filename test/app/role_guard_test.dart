@@ -8,8 +8,37 @@ import '../../lib/app/app.dart';
 import '../../lib/app/app_providers.dart';
 import '../../lib/app/app_models.dart';
 import '../../lib/features/auth/domain/entities/user.dart';
+import '../../lib/features/auth/presentation/pages/role_selection_page.dart';
 
 void main() {
+  testWidgets('signed-out route returns to role selection', (tester) async {
+    final container = ProviderContainer(
+      overrides: [
+        currentUserProvider.overrideWith((ref) async => null),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          home: RoleGuard(
+            allowedRoles: {AppRole.admin},
+            child: Text('صفحة المدير'),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('العودة إلى تسجيل الدخول'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(RoleSelectionPage), findsOneWidget);
+    expect(find.text('دخول المنظم'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('does not show the signed-out notice while session refreshes', (
     tester,
   ) async {

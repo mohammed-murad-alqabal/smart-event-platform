@@ -14,7 +14,7 @@ import '../features/attendance/presentation/pages/qr_scanner_page.dart'
     as attendance_pages;
 import '../features/admin/presentation/pages/admin_dashboard_page.dart';
 import '../features/auth/domain/entities/user.dart';
-import '../features/auth/presentation/pages/login_page.dart';
+import '../features/auth/presentation/pages/role_selection_page.dart';
 import '../features/auth/presentation/pages/first_admin_setup_page.dart';
 import '../features/contacts/presentation/pages/business_card_ocr_page.dart'
     as contacts_pages;
@@ -323,7 +323,7 @@ class _SessionGate extends ConsumerWidget {
             loading: () => const SplashPage(),
             error: (error, _) => _RetrySession(message: error.toString()),
             data: (user) {
-              if (user == null) return const LoginPage();
+              if (user == null) return const RoleSelectionPage();
               return switch (user.role) {
                 'organizer' => const OrganizerDashboardPage(),
                 'admin' => const AdminDashboardPage(),
@@ -352,7 +352,7 @@ class _SessionGate extends ConsumerWidget {
                   loading: () => const SplashPage(),
                   error: (error, _) => _RetrySession(message: error.toString()),
                   data: (user) {
-                    if (user == null) return const LoginPage();
+                    if (user == null) return const RoleSelectionPage();
                     return switch (user.role) {
                       'organizer' => const OrganizerDashboardPage(),
                       'admin' => const AdminDashboardPage(),
@@ -428,7 +428,7 @@ class RoleGuard extends ConsumerWidget {
             return _AccessNotice(
               message: 'تحتاج إلى تسجيل الدخول لفتح هذه الشاشة.',
               actionLabel: 'العودة إلى تسجيل الدخول',
-              onPressed: () => _replaceWithLogin(context),
+              onPressed: () => _replaceWithRoleSelection(context),
             );
           }
           final role = AppRole.values.where(
@@ -446,9 +446,9 @@ class RoleGuard extends ConsumerWidget {
       );
 }
 
-void _replaceWithLogin(BuildContext context) {
+void _replaceWithRoleSelection(BuildContext context) {
   Navigator.of(context).pushAndRemoveUntil(
-    MaterialPageRoute<void>(builder: (_) => const LoginPage()),
+    MaterialPageRoute<void>(builder: (_) => const RoleSelectionPage()),
     (_) => false,
   );
 }
