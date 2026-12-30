@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:path/path.dart' as p;
@@ -32,7 +33,7 @@ void main() {
 
   testWidgets(
     'NFR-02 measures local QR validation and recommendation calculation',
-    (_) async {
+    (tester) async {
       expect(
         Platform.operatingSystem == 'android' ||
             Platform.operatingSystem == 'ios',
@@ -58,20 +59,33 @@ void main() {
         await database.close();
         await deleteDatabase(databasePath);
       });
+      await tester.pumpWidget(
+        const Directionality(
+          textDirection: TextDirection.ltr,
+          child: SizedBox(),
+        ),
+      );
+      await tester.pump();
 
       final referenceTime = DateTime.now().toUtc();
-      final fixture = await OrganizerScaleFixture.seed(
-        database,
-        participantCount: 500,
-        sessionCount: 100,
-        sessionsPerParticipant: 10,
-        ratingsPerParticipant: 10,
-        historicalSessionCount: 50,
-        ticketStatus: 'issued',
-        referenceTime: referenceTime,
-        sessionStartOffset: const Duration(hours: 1),
-        namespace: 'nfr02',
+      final fixture = await tester.runAsync(
+        () => OrganizerScaleFixture.seed(
+          database,
+          participantCount: 500,
+          sessionCount: 100,
+          sessionsPerParticipant: 10,
+          ratingsPerParticipant: 10,
+          historicalSessionCount: 50,
+          ticketStatus: 'issued',
+          referenceTime: referenceTime,
+          sessionStartOffset: const Duration(hours: 1),
+          namespace: 'nfr02',
+        ),
       );
+      if (fixture == null) {
+        throw StateError('تعذر تجهيز بيانات قياس NFR-02 على الجهاز.');
+      }
+      await tester.pump();
       final rawQr = 'smart-event://ticket?nonce=${fixture.ticketNonce(0)}';
       final sessionId = fixture.sessionId(fixture.historicalSessionCount);
       final qrService = QrAttendanceService(database, now: () => referenceTime);
@@ -116,13 +130,13 @@ void main() {
         isTrue,
       );
 
-      final qrParse = await _measure(() async {
+      final qrParse = await _measure(tester, () async {
         final payload = TicketQrPayload.parse(rawQr);
         if (payload?.nonce != fixture.ticketNonce(0)) {
           throw StateError('QR parser returned an unexpected nonce.');
         }
       }, targetMs: _qrTargetMs);
-      final qrPreview = await _measure(() async {
+      final qrPreview = await _measure(tester, () async {
         final result = await qrService.preview(
           rawValue: rawQr,
           sessionId: sessionId,
@@ -132,7 +146,7 @@ void main() {
           throw StateError('QR preview resolved an unexpected ticket.');
         }
       }, targetMs: _qrTargetMs);
-      final recommendationCalculation = await _measure(() async {
+      final recommendationCalculation = await _measure(tester, () async {
         final result = await localData.recommendationsForUser(participantId);
         if (result.length != 5) {
           throw StateError('Recommendation pipeline did not return top five.');
@@ -210,11 +224,13 @@ void main() {
 }
 
 Future<Map<String, Object>> _measure(
+  WidgetTester tester,
   Future<void> Function() operation, {
   required double targetMs,
 }) async {
   for (var index = 0; index < _warmupCount; index++) {
     await operation();
+    await tester.pump();
   }
 
   final samplesMs = <double>[];
@@ -223,6 +239,7 @@ Future<Map<String, Object>> _measure(
     await operation();
     stopwatch.stop();
     samplesMs.add(stopwatch.elapsedMicroseconds / 1000.0);
+    await tester.pump();
   }
 
   final p50 = _nearestRank(samplesMs, 0.50);

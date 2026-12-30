@@ -1105,7 +1105,7 @@ class _InlineWarning extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: const Color(0xFFFFF4E8),
+        color: const Color(0xFFF3EFFF),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(

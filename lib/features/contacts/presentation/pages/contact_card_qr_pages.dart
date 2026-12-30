@@ -216,7 +216,7 @@ class _MyContactCardPageState extends ConsumerState<MyContactCardPage>
         controlAffinity: ListTileControlAffinity.leading,
       ),
       Card(
-        color: const Color(0xFFFFF4E5),
+        color: const Color(0xFFF3EFFF),
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Text(

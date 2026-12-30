@@ -25,6 +25,48 @@
 
 عند التسجيل أو أول دخول، يُقرأ ملف `users/{Firebase UID}` أو يُنشأ إن لم يوجد. يحتوي الملف على الاسم والبريد والهاتف والدور وتواريخ الإنشاء والتحديث. كل تسجيل عام يبدأ بدور `participant`. إذا اختار المستخدم «منظم» في واجهة التسجيل، يحفظ التطبيق `requestedRole: organizer` كطلب فقط؛ لا يحصل المستخدم على صلاحية منظم أو مدير ذاتياً. يلزم اعتماد الدور لاحقاً عبر بيئة خادمية موثوقة قبل تفعيله.
 
+تتضمن الشيفرة الحالية callable functions لإدارة الحسابات: `createManagedUser` لإنشاء مشارك أو منظم أو مدير بواسطة المدير، و`setUserRole` لتعديل الدور، و`deleteManagedUser` لتعطيل الحساب. تؤخذ صلاحية التطبيق من Firebase custom claim بعد تحديث ID token، ويُرفض الدور إذا خالف claim موثوقاً. إنشاء أول مدير يتطلب `ADMIN_BOOTSTRAP_SECRET` من Secret Manager؛ لا يتيح التسجيل الذاتي منح دور المدير. هذه المسارات غير جاهزة للإنتاج حتى تُضبط الأسرار وتُنشر Cloud Functions، وهي معلقة حالياً على خطة Blaze.
+
+لتهيئة أول مدير بعد اعتماد الفوترة: سجّل حساب Firebase عاديّاً أولاً، واضبط سراً عشوائياً لا يقل عن 32 بايت عبر `firebase functions:secrets:set ADMIN_BOOTSTRAP_SECRET --project smart-event-platform-63433` (يدخل المسؤول القيمة في المطالبة التفاعلية، ولا تُحفظ في المستودع). اضبط `QR_SIGNING_SECRET` بالطريقة نفسها قبل نشر جميع الوظائف. بعد النشر يسجّل الحساب دخوله ويختار «إعداد المدير الأول» ويدخل الرمز؛ يسمح الخادم بذلك مرة واحدة فقط. بعدها ينشئ المدير حسابات المنظمين والمديرين من لوحة المستخدمين.
+
+### اختبار تهيئة المدير محلياً دون Blaze
+
+يستخدم اختبار التطوير Firebase Emulators مع ملف `functions/.secret.local` المحلي، وهو مستثنى من Git. القيم داخله تجريبية ولا تصلح للإنتاج. شغّل الخدمات محلياً:
+
+```bash
+JAVA_HOME="$HOME/.local/jdk21/usr/lib/jvm/java-21-openjdk-amd64" \
+  firebase emulators:start --only auth,firestore,functions,storage \
+  --project smart-event-platform-63433
+```
+
+ويمكن فحص إعداد المدير وإنشاء حساب منظم end-to-end في تشغيل معزول ينتهي تلقائياً:
+
+```bash
+JAVA_HOME="$HOME/.local/jdk21/usr/lib/jvm/java-21-openjdk-amd64" \
+  firebase emulators:exec --only auth,firestore,functions,storage \
+  --project smart-event-platform-63433 \
+  "node functions/test/admin-bootstrap-emulator-smoke.js"
+```
+
+لبناء APK تطوير موجّه للمحاكيات، استخدم في نافذة طرفية ثانية:
+
+```bash
+flutter build apk --debug --no-pub \
+  --dart-define=use_firebase_emulators=true \
+  --dart-define=firebase_emulator_host=127.0.0.1
+```
+
+على جهاز Android فعلي، مرّر منافذ المحاكيات إلى الجهاز قبل تشغيل APK:
+
+```bash
+adb reverse tcp:9099 tcp:9099
+adb reverse tcp:8080 tcp:8080
+adb reverse tcp:5001 tcp:5001
+adb reverse tcp:9199 tcp:9199
+```
+
+أنشئ حساباً من شاشة التسجيل العادية، ثم سجّل دخوله واختر «إعداد المدير الأول». في APK المحاكيات لا يظهر طلب رمز التهيئة؛ يسمح Functions Emulator بقيمة فارغة فقط عندما تكون بيئة التشغيل محلية (`FUNCTIONS_EMULATOR=true`)، مع بقاء تسجيل الدخول والتحقق من أن هذه أول تهيئة. لا ينطبق هذا الاستثناء على الإنتاج، حيث يبقى `ADMIN_BOOTSTRAP_SECRET` إلزامياً من Secret Manager. تظل البيانات محلية للمحاكيات؛ لا تنفّذ `firebase deploy` لهذا الاختبار. خيار المحاكيات يُرفض في بناء Release.
+
 مصدر بيانات الفعاليات والتسجيلات والتذاكر والحضور وجهات الاتصال ما يزال SQLite على الجهاز. التكامل الحالي يربط الهوية وملف الحساب فقط؛ لا توجد مزامنة سحابية لمحتوى الفعاليات بعد. حسابات SQLite القديمة لا تتحول تلقائياً إلى Firebase، وقد يلزم استخدام بريد جديد إذا تعارض بريد حساب قديم محفوظ محلياً على الجهاز.
 
 ## إشعارات Firebase Cloud Messaging

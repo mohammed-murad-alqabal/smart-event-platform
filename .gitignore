@@ -37,6 +37,10 @@ Thumbs.db
 *.sqlite
 *.sqlite3
 secrets/
+functions/.secret.local
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
 
 # Flutter golden test artifacts generated only on failure
 test/**/failures/*.png

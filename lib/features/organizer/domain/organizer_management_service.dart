@@ -87,6 +87,7 @@ final class OrganizerManagementService {
 
   Future<List<Event>> listEvents(User actor) async {
     _requireEventManager(actor);
+    await _requirePersistedEventManager(actor);
     final rows = await database.query(
       DatabaseConstants.events,
       where: actor.role == 'admin' ? null : 'organizer_id = ?',
@@ -98,6 +99,7 @@ final class OrganizerManagementService {
 
   Future<Event> createEvent({required User actor, required Event event}) async {
     _requireEventManager(actor);
+    await _requirePersistedEventManager(actor);
     _validateEvent(event);
     if (event.organizerId != actor.id) {
       throw const OrganizerCrudFailure(
@@ -183,12 +185,8 @@ final class OrganizerManagementService {
       final changed = await tx.update(
         DatabaseConstants.events,
         EventModel.fromEntity(event).toMap(),
-        where: actor.role == 'admin'
-            ? 'id = ?'
-            : 'id = ? AND organizer_id = ?',
-        whereArgs: actor.role == 'admin'
-            ? [event.id]
-            : [event.id, actor.id],
+        where: actor.role == 'admin' ? 'id = ?' : 'id = ? AND organizer_id = ?',
+        whereArgs: actor.role == 'admin' ? [event.id] : [event.id, actor.id],
       );
       if (changed == 0)
         throw const OrganizerCrudFailure('لم يتم تعديل الفعالية.');
@@ -205,9 +203,7 @@ final class OrganizerManagementService {
     await database.transaction((tx) async {
       final changed = await tx.delete(
         DatabaseConstants.events,
-        where: actor.role == 'admin'
-            ? 'id = ?'
-            : 'id = ? AND organizer_id = ?',
+        where: actor.role == 'admin' ? 'id = ?' : 'id = ? AND organizer_id = ?',
         whereArgs: actor.role == 'admin' ? [eventId] : [eventId, actor.id],
       );
       if (changed == 0)
@@ -285,6 +281,23 @@ final class OrganizerManagementService {
     if (session == null) throw const OrganizerCrudFailure('الجلسة غير موجودة.');
     await _requireAccessibleEvent(actor, session['event_id']! as String);
     await database.transaction((tx) async {
+      for (final table in const [
+        DatabaseConstants.attendance,
+        DatabaseConstants.sessionRatings,
+      ]) {
+        final records = await tx.query(
+          table,
+          columns: const ['id'],
+          where: 'session_id = ?',
+          whereArgs: [sessionId],
+          limit: 1,
+        );
+        if (records.isNotEmpty) {
+          throw const OrganizerCrudFailure(
+            'لا يمكن حذف جلسة لها سجلات حضور أو تقييمات محفوظة.',
+          );
+        }
+      }
       final changed = await tx.delete(
         DatabaseConstants.sessions,
         where: 'id = ? AND event_id = ?',
@@ -816,11 +829,10 @@ final class OrganizerManagementService {
   }
 
   Future<Event> _requireAccessibleEvent(User actor, String eventId) async {
+    await _requirePersistedEventManager(actor);
     final row = await database.query(
       DatabaseConstants.events,
-      where: actor.role == 'admin'
-          ? 'id = ?'
-          : 'id = ? AND organizer_id = ?',
+      where: actor.role == 'admin' ? 'id = ?' : 'id = ? AND organizer_id = ?',
       whereArgs: actor.role == 'admin' ? [eventId] : [eventId, actor.id],
       limit: 1,
     );
@@ -830,6 +842,25 @@ final class OrganizerManagementService {
       );
     }
     return EventModel.fromMap(row.first);
+  }
+
+  Future<void> _requirePersistedEventManager(User actor) async {
+    await database.transaction((tx) async {
+      final persisted = await tx.query(
+        DatabaseConstants.users,
+        columns: const ['id', 'role'],
+        where: 'id = ?',
+        whereArgs: [actor.id],
+        limit: 1,
+      );
+      if (persisted.isEmpty ||
+          persisted.first['role'] != actor.role ||
+          !const {'organizer', 'admin'}.contains(persisted.first['role'])) {
+        throw const OrganizerCrudFailure(
+          'حساب المنظم أو المدير غير موجود أو لم تعد صلاحية المحتوى صالحة.',
+        );
+      }
+    });
   }
 
   void _validateEvent(Event event) {

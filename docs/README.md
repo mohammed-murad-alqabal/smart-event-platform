@@ -36,6 +36,7 @@
 | 30 | [دليل Firebase Auth وFirestore — تاريخي وغير مستخدم](firebase-auth-firestore-integration-guide-ar.md) | سجل إعداد سابق؛ ليس جزءاً من تشغيل التطبيق الحالي |
 | 31 | [مواصفة مزامنة الخلفية NFR-06 — تاريخية وغير مستخدمة](testing/nfr06-background-sync-ar.md) | مواصفة قديمة؛ التطبيق الحالي لا يشغل مزامنة خلفية |
 | 32 | [تقرير الفحص الميداني الأولي — Android](testing/physical-device-test-report-20261115-ar.md) | تسجيل smoke test محدود لإقلاع Android/SQLite وحدود قبوله |
+| 33 | [الأهداف والمتطلبات الشاملة للنظام](33-system-goals-and-requirements-reference-ar.md) | مرجع موحد للأهداف والمتطلبات الوظيفية وغير الوظيفية والمكدس التقني المصدر |
 
 ## المخططات القابلة لإعادة الاستخدام
 

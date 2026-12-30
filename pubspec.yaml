@@ -34,6 +34,11 @@ dependencies:
   file_picker: 10.3.10
   open_filex: ^5.0.0
   crypto: ^3.0.8
+  firebase_core: ^3.13.1
+  firebase_auth: ^5.5.4
+  cloud_firestore: ^5.6.7
+  firebase_storage: ^12.4.5
+  cloud_functions: ^5.6.2
 
 dev_dependencies:
   flutter_test:

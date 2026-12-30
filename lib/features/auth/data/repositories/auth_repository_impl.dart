@@ -61,6 +61,78 @@ final class AuthRepositoryImpl implements AuthRepository {
     );
   });
 
+  Future<void> migrateLocalIdentityToCloud({
+    required String localUserId,
+    required User cloudUser,
+  }) => database.transaction((transaction) async {
+    if (localUserId == cloudUser.id) {
+      await transaction.update(
+        DatabaseConstants.users,
+        UserModel.fromEntity(cloudUser).toMap(),
+        where: 'id = ?',
+        whereArgs: [localUserId],
+      );
+      return;
+    }
+
+    final localRows = await transaction.query(
+      DatabaseConstants.users,
+      where: 'id = ?',
+      whereArgs: [localUserId],
+      limit: 1,
+    );
+    if (localRows.isEmpty ||
+        (localRows.first['email']! as String).trim().toLowerCase() !=
+            cloudUser.email.trim().toLowerCase()) {
+      throw StateError('تغيّر الحساب المحلي أثناء تسجيل الدخول؛ أعد المحاولة.');
+    }
+
+    final cloudRows = await transaction.query(
+      DatabaseConstants.users,
+      where: 'id = ?',
+      whereArgs: [cloudUser.id],
+      limit: 1,
+    );
+    if (cloudRows.isNotEmpty) {
+      throw StateError('معرّف الحساب السحابي موجود محلياً مسبقاً.');
+    }
+
+    await transaction.update(
+      DatabaseConstants.users,
+      {
+        'email':
+            '${localUserId}_migrating_${DateTime.now().microsecondsSinceEpoch}@invalid.local',
+      },
+      where: 'id = ?',
+      whereArgs: [localUserId],
+    );
+    await transaction.insert(
+      DatabaseConstants.users,
+      UserModel.fromEntity(cloudUser).toMap(),
+    );
+
+    for (final (table, column) in [
+      (DatabaseConstants.events, 'organizer_id'),
+      (DatabaseConstants.registrations, 'user_id'),
+      (DatabaseConstants.savedSessions, 'user_id'),
+      (DatabaseConstants.sessionRatings, 'user_id'),
+      (DatabaseConstants.businessContacts, 'owner_id'),
+      (DatabaseConstants.localCredentials, 'user_id'),
+    ]) {
+      await transaction.update(
+        table,
+        {column: cloudUser.id},
+        where: '$column = ?',
+        whereArgs: [localUserId],
+      );
+    }
+    await transaction.delete(
+      DatabaseConstants.users,
+      where: 'id = ?',
+      whereArgs: [localUserId],
+    );
+  });
+
   @override
   Future<void> registerWithPassword({
     required User user,

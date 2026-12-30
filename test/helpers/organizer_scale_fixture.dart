@@ -150,100 +150,113 @@ final class OrganizerScaleFixture {
         });
       }
 
+      const participantBatchSize = 100;
       for (
-        var participantIndex = 0;
-        participantIndex < participantCount;
-        participantIndex++
+        var participantStart = 0;
+        participantStart < participantCount;
+        participantStart += participantBatchSize
       ) {
-        final userId = '$namespace-user-$participantIndex';
-        final registrationId = '$namespace-registration-$participantIndex';
-        final ticketId = '$namespace-ticket-$participantIndex';
-        final registeredAt = reference
-            .subtract(const Duration(days: 30))
-            .add(Duration(seconds: participantIndex));
-        await tx.insert(DatabaseConstants.users, {
-          'id': userId,
-          'name': 'مشارك $participantIndex',
-          'email': '$userId@example.test',
-          'role': 'participant',
-          'created_at': registeredAt.toIso8601String(),
-        });
-        await tx.insert(DatabaseConstants.registrations, {
-          'id': registrationId,
-          'event_id': eventId,
-          'user_id': userId,
-          'created_at': registeredAt.toIso8601String(),
-        });
-        await tx.insert(DatabaseConstants.tickets, {
-          'id': ticketId,
-          'registration_id': registrationId,
-          'qr_nonce': '$namespace-nonce-$participantIndex',
-          'issued_at': registeredAt.toIso8601String(),
-          'status': ticketStatus,
-        });
-
-        var attendanceTicketId = ticketId;
-        if (historicalSessionCount > 0) {
-          final historyRegistrationId =
-              '$namespace-history-registration-$participantIndex';
-          attendanceTicketId = '$namespace-history-ticket-$participantIndex';
-          final historyRegisteredAt = historyStart
-              .subtract(const Duration(days: 7))
-              .add(Duration(seconds: participantIndex));
-          await tx.insert(DatabaseConstants.registrations, {
-            'id': historyRegistrationId,
-            'event_id': historyEventId,
-            'user_id': userId,
-            'created_at': historyRegisteredAt.toIso8601String(),
-          });
-          await tx.insert(DatabaseConstants.tickets, {
-            'id': attendanceTicketId,
-            'registration_id': historyRegistrationId,
-            'qr_nonce': '$namespace-history-nonce-$participantIndex',
-            'issued_at': historyRegisteredAt.toIso8601String(),
-            'status': 'used',
-          });
-        }
-
-        final firstSessionIndex = participantIndex % ratingPoolSize;
-        for (var offset = 0; offset < sessionsPerParticipant; offset++) {
-          final sessionIndex = (firstSessionIndex + offset) % ratingPoolSize;
-          final sessionStart = historicalSessionCount > 0
-              ? historyStart.add(Duration(days: sessionIndex + 1))
-              : reference
-                    .add(sessionStartOffset)
-                    .add(Duration(hours: sessionIndex));
-          await tx.insert(DatabaseConstants.attendance, {
-            'id': '$namespace-attendance-$participantIndex-$offset',
-            'ticket_id': attendanceTicketId,
-            'session_id': '$namespace-session-$sessionIndex',
-            'checked_in_at': sessionStart
-                .add(const Duration(minutes: 30))
-                .toIso8601String(),
-          });
-        }
+        final participantBatch = tx.batch();
+        final participantEnd = participantStart + participantBatchSize;
+        final batchParticipantCount = participantEnd > participantCount
+            ? participantCount
+            : participantEnd;
         for (
-          var ratingIndex = 0;
-          ratingIndex < ratingsPerParticipant;
-          ratingIndex++
+          var participantIndex = participantStart;
+          participantIndex < batchParticipantCount;
+          participantIndex++
         ) {
-          final sessionIndex =
-              (firstSessionIndex + ratingIndex) % ratingPoolSize;
-          final sessionStart = historicalSessionCount > 0
-              ? historyStart.add(Duration(days: sessionIndex + 1))
-              : reference
-                    .add(sessionStartOffset)
-                    .add(Duration(hours: sessionIndex));
-          await tx.insert(DatabaseConstants.sessionRatings, {
-            'id': '$namespace-rating-$participantIndex-$ratingIndex',
-            'user_id': userId,
-            'session_id': '$namespace-session-$sessionIndex',
-            'stars': (participantIndex + ratingIndex) % 5 + 1,
-            'rated_at': sessionStart
-                .add(const Duration(hours: 2))
-                .toIso8601String(),
+          final userId = '$namespace-user-$participantIndex';
+          final registrationId = '$namespace-registration-$participantIndex';
+          final ticketId = '$namespace-ticket-$participantIndex';
+          final registeredAt = reference
+              .subtract(const Duration(days: 30))
+              .add(Duration(seconds: participantIndex));
+          participantBatch.insert(DatabaseConstants.users, {
+            'id': userId,
+            'name': 'مشارك $participantIndex',
+            'email': '$userId@example.test',
+            'role': 'participant',
+            'created_at': registeredAt.toIso8601String(),
           });
+          participantBatch.insert(DatabaseConstants.registrations, {
+            'id': registrationId,
+            'event_id': eventId,
+            'user_id': userId,
+            'created_at': registeredAt.toIso8601String(),
+          });
+          participantBatch.insert(DatabaseConstants.tickets, {
+            'id': ticketId,
+            'registration_id': registrationId,
+            'qr_nonce': '$namespace-nonce-$participantIndex',
+            'issued_at': registeredAt.toIso8601String(),
+            'status': ticketStatus,
+          });
+
+          var attendanceTicketId = ticketId;
+          if (historicalSessionCount > 0) {
+            final historyRegistrationId =
+                '$namespace-history-registration-$participantIndex';
+            attendanceTicketId = '$namespace-history-ticket-$participantIndex';
+            final historyRegisteredAt = historyStart
+                .subtract(const Duration(days: 7))
+                .add(Duration(seconds: participantIndex));
+            participantBatch.insert(DatabaseConstants.registrations, {
+              'id': historyRegistrationId,
+              'event_id': historyEventId,
+              'user_id': userId,
+              'created_at': historyRegisteredAt.toIso8601String(),
+            });
+            participantBatch.insert(DatabaseConstants.tickets, {
+              'id': attendanceTicketId,
+              'registration_id': historyRegistrationId,
+              'qr_nonce': '$namespace-history-nonce-$participantIndex',
+              'issued_at': historyRegisteredAt.toIso8601String(),
+              'status': 'used',
+            });
+          }
+
+          final firstSessionIndex = participantIndex % ratingPoolSize;
+          for (var offset = 0; offset < sessionsPerParticipant; offset++) {
+            final sessionIndex = (firstSessionIndex + offset) % ratingPoolSize;
+            final sessionStart = historicalSessionCount > 0
+                ? historyStart.add(Duration(days: sessionIndex + 1))
+                : reference
+                      .add(sessionStartOffset)
+                      .add(Duration(hours: sessionIndex));
+            participantBatch.insert(DatabaseConstants.attendance, {
+              'id': '$namespace-attendance-$participantIndex-$offset',
+              'ticket_id': attendanceTicketId,
+              'session_id': '$namespace-session-$sessionIndex',
+              'checked_in_at': sessionStart
+                  .add(const Duration(minutes: 30))
+                  .toIso8601String(),
+            });
+          }
+          for (
+            var ratingIndex = 0;
+            ratingIndex < ratingsPerParticipant;
+            ratingIndex++
+          ) {
+            final sessionIndex =
+                (firstSessionIndex + ratingIndex) % ratingPoolSize;
+            final sessionStart = historicalSessionCount > 0
+                ? historyStart.add(Duration(days: sessionIndex + 1))
+                : reference
+                      .add(sessionStartOffset)
+                      .add(Duration(hours: sessionIndex));
+            participantBatch.insert(DatabaseConstants.sessionRatings, {
+              'id': '$namespace-rating-$participantIndex-$ratingIndex',
+              'user_id': userId,
+              'session_id': '$namespace-session-$sessionIndex',
+              'stars': (participantIndex + ratingIndex) % 5 + 1,
+              'rated_at': sessionStart
+                  .add(const Duration(hours: 2))
+                  .toIso8601String(),
+            });
+          }
         }
+        await participantBatch.commit(noResult: true);
       }
     });
 

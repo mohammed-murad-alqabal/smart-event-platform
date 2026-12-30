@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:firebase_auth/firebase_auth.dart' as firebase_auth;
+import 'package:firebase_core/firebase_core.dart';
 
 import '../../../../app/app_models.dart';
 import '../../../../app/app_providers.dart';
@@ -7,121 +9,33 @@ import '../../../../app/app_theme.dart';
 import '../../../../app/local_data_scope.dart';
 import '../../../../app/router/app_routes.dart';
 import '../../../../features/auth/domain/entities/user.dart';
+import '../../../../core/cloud/cloud_feature_flags.dart';
+import '../../../../core/cloud/cloud_sync_service.dart';
 import '../../../../core/utils/input_validators.dart';
 import '../../../../features/contacts/presentation/pages/business_card_ocr_page.dart';
 import '../../../../features/contacts/data/models/business_contact_model.dart';
 import '../../../../features/events/domain/entities/event.dart';
 import '../../../../features/tickets/data/models/ticket_model.dart';
 import '../../../../features/tickets/presentation/pages/my_tickets_page.dart';
+import 'splash_page.dart';
 import '../../../../shared/widgets/design_system.dart';
 import '../../../../shared/widgets/ui_components.dart';
 import '../../../../shared/widgets/state_views.dart';
 
 class SplashPage extends StatelessWidget {
-  const SplashPage({super.key});
+  const SplashPage({
+    this.onAnimationComplete,
+    this.motionDuration = splashMinDuration,
+    super.key,
+  });
+
+  final VoidCallback? onAnimationComplete;
+  final Duration motionDuration;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: AppColors.brand,
-    body: SafeArea(
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final logoSize = (constraints.maxWidth * .42)
-              .clamp(110.0, 180.0)
-              .toDouble();
-          return Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 18),
-            child: Column(
-              children: [
-                const Spacer(flex: 2),
-                Image.asset(
-                  'assets/branding/smart_event_logo.png',
-                  width: logoSize,
-                  height: logoSize,
-                  semanticLabel: 'شعار نظام إدارة الفعاليات الذكي',
-                ),
-                const SizedBox(height: 24),
-                const Text(
-                  'نظام إدارة الفعاليات الذكي',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 28,
-                    height: 1.25,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                const Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    _SplashAccentLine(),
-                    SizedBox(width: 12),
-                    Text(
-                      'Smart Event Platform',
-                      textDirection: TextDirection.ltr,
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 18,
-                        fontFamily: 'Roboto',
-                      ),
-                    ),
-                    SizedBox(width: 12),
-                    _SplashAccentLine(),
-                  ],
-                ),
-                const Spacer(flex: 3),
-                const Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      Icons.cloud_off_outlined,
-                      color: Colors.white,
-                      size: 28,
-                    ),
-                    SizedBox(width: 12),
-                    Flexible(
-                      child: Text(
-                        'البيانات المحلية متاحة دون اتصال',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: Colors.white, fontSize: 16),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 24),
-                SizedBox(
-                  width: constraints.maxWidth * .72,
-                  height: 5,
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(4),
-                    child: const LinearProgressIndicator(
-                      color: AppColors.accent,
-                      backgroundColor: Colors.white24,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-              ],
-            ),
-          );
-        },
-      ),
-    ),
-  );
-}
-
-class _SplashAccentLine extends StatelessWidget {
-  const _SplashAccentLine();
-
-  @override
-  Widget build(BuildContext context) => Container(
-    width: 34,
-    height: 2,
-    decoration: BoxDecoration(
-      color: AppColors.accent,
-      borderRadius: BorderRadius.circular(2),
-    ),
+  Widget build(BuildContext context) => AnimatedSplashPage(
+    onAnimationComplete: onAnimationComplete,
+    motionDuration: motionDuration,
   );
 }
 
@@ -179,8 +93,12 @@ class _RegistrationPageState extends ConsumerState<RegistrationPage> {
       final messenger = ScaffoldMessenger.of(context);
       Navigator.of(context).pushNamedAndRemoveUntil(destination, (_) => false);
       messenger.showSnackBar(
-        const SnackBar(
-          content: Text('حُفظ حسابك كمشارك محلياً على هذا الجهاز.'),
+        SnackBar(
+          content: Text(
+            CloudFeatureFlags.syncEnabled
+                ? 'حُفظ حسابك كمشارك؛ ستُستخدم السحابة عند توفر الاتصال وحساب مصادق عليه.'
+                : 'حُفظ حسابك كمشارك محلياً على هذا الجهاز.',
+          ),
         ),
       );
     } catch (e) {
@@ -201,7 +119,9 @@ class _RegistrationPageState extends ConsumerState<RegistrationPage> {
         padding: const EdgeInsets.all(20),
         children: [
           const Text(
-            'أنشئ حساباً محلياً على هذا الجهاز',
+            CloudFeatureFlags.syncEnabled
+                ? 'أنشئ حساباً سحابياً أو امسك نسخة محلية للاتصال عند الانقطاع'
+                : 'أنشئ حساباً محلياً على هذا الجهاز',
             textAlign: TextAlign.center,
             style: TextStyle(color: AppColors.muted),
           ),
@@ -276,11 +196,13 @@ class _RegistrationPageState extends ConsumerState<RegistrationPage> {
                 value != password.text ? 'كلمتا المرور غير متطابقتين.' : null,
           ),
           const SizedBox(height: 18),
-          const Card(
+          Card(
             child: Padding(
-              padding: EdgeInsets.all(12),
+              padding: const EdgeInsets.all(12),
               child: Text(
-                'يُنشأ الحساب الجديد كمشارك. يعيّن مدير الجهاز دور المنظم أو المدير للحسابات من لوحة إدارة المستخدمين.',
+                CloudFeatureFlags.syncEnabled
+                    ? 'يُنشأ الحساب كمشارك في Firebase ولا يمنح نفسه دور المنظم أو المدير. تُدار الأدوار من حساب مدير موثق.'
+                    : 'يُنشأ الحساب الجديد كمشارك. يعيّن مدير الجهاز دور المنظم أو المدير للحسابات من لوحة إدارة المستخدمين.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: AppColors.muted, height: 1.4),
               ),
@@ -493,102 +415,110 @@ class _ContactsPageState extends ConsumerState<ContactsPage> {
                   .toLowerCase()
                   .contains(normalizedQuery);
             }).toList();
-            return Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                  child: TextField(
-                    onChanged: (value) => setState(() => query = value),
-                    decoration: InputDecoration(
-                      prefixIcon: const Icon(Icons.search),
-                      hintText: 'ابحث في الاسم أو الجهة أو البريد أو الهاتف',
-                      suffixIcon: query.isEmpty
-                          ? null
-                          : IconButton(
-                              tooltip: 'مسح البحث',
-                              onPressed: () => setState(() => query = ''),
-                              icon: const Icon(Icons.clear),
-                            ),
+            return CustomScrollView(
+              slivers: [
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                    child: TextField(
+                      onChanged: (value) => setState(() => query = value),
+                      decoration: InputDecoration(
+                        prefixIcon: const Icon(Icons.search),
+                        hintText: 'ابحث في الاسم أو الجهة أو البريد أو الهاتف',
+                        suffixIcon: query.isEmpty
+                            ? null
+                            : IconButton(
+                                tooltip: 'مسح البحث',
+                                onPressed: () => setState(() => query = ''),
+                                icon: const Icon(Icons.clear),
+                              ),
+                      ),
                     ),
                   ),
                 ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () => Navigator.pushNamed(
-                            context,
-                            AppRoutes.myContactCard,
-                          ),
-                          icon: const Icon(Icons.qr_code_2),
-                          label: const Text('بطاقتي الرقمية'),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: FilledButton.icon(
-                          onPressed: () async {
-                            await Navigator.pushNamed(
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () => Navigator.pushNamed(
                               context,
-                              AppRoutes.scanContactCard,
-                            );
-                            if (mounted) ref.invalidate(contactsProvider);
-                          },
-                          icon: const Icon(Icons.qr_code_scanner),
-                          label: const Text('مسح بطاقة'),
+                              AppRoutes.myContactCard,
+                            ),
+                            icon: const Icon(Icons.qr_code_2),
+                            label: const Text('بطاقتي الرقمية'),
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: FilledButton.icon(
-                      onPressed: () async {
-                        await Navigator.pushNamed(
-                          context,
-                          AppRoutes.ocrScanner,
-                        );
-                        if (mounted) ref.invalidate(contactsProvider);
-                      },
-                      icon: const Icon(Icons.document_scanner_outlined),
-                      label: const Text('إضافة من بطاقة عمل'),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: FilledButton.icon(
+                            onPressed: () async {
+                              await Navigator.pushNamed(
+                                context,
+                                AppRoutes.scanContactCard,
+                              );
+                              if (mounted) ref.invalidate(contactsProvider);
+                            },
+                            icon: const Icon(Icons.qr_code_scanner),
+                            label: const Text('مسح بطاقة'),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
-                Expanded(
-                  child: filtered.isEmpty
-                      ? EmptyStateView(
-                          title: query.isEmpty
-                              ? 'لا توجد جهات اتصال'
-                              : 'لا توجد نتائج',
-                          message: query.isEmpty
-                              ? 'التقط بطاقة عمل عبر OCR لإضافتها محلياً بعد مراجعتها.'
-                              : 'جرّب كلمة بحث مختلفة أو امسح البحث.',
-                          icon: Icons.contacts_outlined,
-                        )
-                      : ListView.builder(
-                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                          itemCount: filtered.length,
-                          itemBuilder: (context, index) {
-                            final contact = filtered[index];
-                            return _ContactCard(
-                              contact: contact,
-                              editing: editingContactId == contact.id,
-                              onEdit: editingContactId == contact.id
-                                  ? null
-                                  : () => _editContact(context, contact),
-                              onDelete: deletingContactId == contact.id
-                                  ? null
-                                  : () => _deleteContact(context, contact),
-                            );
-                          },
-                        ),
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        onPressed: () async {
+                          await Navigator.pushNamed(
+                            context,
+                            AppRoutes.ocrScanner,
+                          );
+                          if (mounted) ref.invalidate(contactsProvider);
+                        },
+                        icon: const Icon(Icons.document_scanner_outlined),
+                        label: const Text('إضافة من بطاقة عمل'),
+                      ),
+                    ),
+                  ),
                 ),
+                if (filtered.isEmpty)
+                  SliverToBoxAdapter(
+                    child: EmptyStateView(
+                      title: query.isEmpty
+                          ? 'لا توجد جهات اتصال'
+                          : 'لا توجد نتائج',
+                      message: query.isEmpty
+                          ? 'التقط بطاقة عمل عبر OCR لإضافتها محلياً بعد مراجعتها.'
+                          : 'جرّب كلمة بحث مختلفة أو امسح البحث.',
+                      icon: Icons.contacts_outlined,
+                    ),
+                  )
+                else
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                    sliver: SliverList(
+                      delegate: SliverChildBuilderDelegate((context, index) {
+                        final contact = filtered[index];
+                        return _ContactCard(
+                          contact: contact,
+                          editing: editingContactId == contact.id,
+                          onEdit: editingContactId == contact.id
+                              ? null
+                              : () => _editContact(context, contact),
+                          onDelete: deletingContactId == contact.id
+                              ? null
+                              : () => _deleteContact(context, contact),
+                        );
+                      }, childCount: filtered.length),
+                    ),
+                  ),
               ],
             );
           },
@@ -1127,64 +1057,193 @@ class SettingsPage extends ConsumerWidget {
     final signingOut = ref.watch(authControllerProvider).isLoading;
     return PageScaffold(
       title: 'الإعدادات',
+      header: false,
       child: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
-          const DesignSectionTitle('الإعدادات العامة'),
+          Text(
+            'تحكم في تذكيراتك وبياناتك المحلية.',
+            style: Theme.of(context).textTheme.bodyMedium
+                ?.copyWith(color: AppColors.muted),
+          ),
+          const SizedBox(height: 20),
+          const DesignSectionTitle('التذكيرات'),
           const SizedBox(height: 8),
           DesignCard(
             child: ref
                 .watch(notificationsEnabledProvider)
                 .when(
                   loading: () => const ListTile(
-                    title: Text('جاري تحميل إعداد التذكيرات...'),
+                    contentPadding: EdgeInsets.zero,
+                    leading: SizedBox.square(
+                      dimension: 22,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    title: Text('جارٍ تطبيق إعداد التذكيرات'),
+                    subtitle: Text(
+                      'انتظر حتى يكتمل حفظ التغيير على هذا الجهاز.',
+                    ),
                   ),
-                  error: (_, _) => const ListTile(
-                    title: Text('تعذر تحميل إعداد التذكيرات المحلية'),
+                  error: (_, _) => ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(
+                      Icons.error_outline,
+                      color: AppColors.danger,
+                    ),
+                    title: const Text('تعذر تحميل إعداد التذكيرات'),
+                    subtitle: const Text(
+                      'تعذر تطبيق الإعداد أو تأكيده. أعد قراءة القيمة المحفوظة.',
+                    ),
+                    trailing: TextButton(
+                      onPressed: () =>
+                          ref.invalidate(notificationsEnabledProvider),
+                      child: const Text('إعادة القراءة'),
+                    ),
                   ),
                   data: (enabled) => SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
                     value: enabled,
-                    onChanged: (value) => ref
+                    onChanged: (value) async => ref
                         .read(notificationsEnabledProvider.notifier)
                         .setEnabled(value),
-                    title: const Text('التنبيهات المحلية'),
-                    subtitle: const Text(
-                      'تذكيرات الفعاليات والجلسات على هذا الجهاز',
+                    title: const Text('تذكيرات الفعاليات والجلسات'),
+                    subtitle: const Text('إشعارات محلية على هذا الجهاز فقط'),
+                    secondary: const Icon(
+                      Icons.notifications_active_outlined,
+                      color: AppColors.brand,
                     ),
-                    secondary: const Icon(Icons.notifications_outlined),
+                  ),
+                ),
+          ),
+          const SizedBox(height: 20),
+          const DesignSectionTitle('البيانات والخصوصية'),
+          const SizedBox(height: 8),
+          DesignCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Row(
+                  children: [
+                    Icon(Icons.phonelink_lock_outlined, color: AppColors.brand),
+                    SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'بياناتك محفوظة محلياً',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    StatusPill(
+                      label: 'على هذا الجهاز',
+                      color: AppColors.success,
+                      icon: Icons.phone_android,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                const Text(
+                  CloudFeatureFlags.syncEnabled
+                      ? 'تُحفظ بيانات الفعاليات والتذاكر والحضور في SQLite على هذا الجهاز وتُزامن اختيارياً عند توفر Firebase؛ يبقى العمل متاحاً دون اتصال.'
+                      : 'تُحفظ بيانات الفعاليات والتذاكر والحضور في SQLite على هذا الجهاز ولا توجد مزامنة نشطة بين الأجهزة.',
+                  style: TextStyle(color: AppColors.muted),
+                ),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    onPressed: () =>
+                        Navigator.pushNamed(context, AppRoutes.offlineStatus),
+                    icon: const Icon(Icons.storage_outlined),
+                    label: const Text('عرض تفاصيل التخزين المحلي'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+          const DesignSectionTitle('الحساب'),
+          const SizedBox(height: 8),
+          DesignCard(
+            child: ref
+                .watch(currentUserProvider)
+                .when(
+                  loading: () => const ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: SizedBox.square(
+                      dimension: 22,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    title: Text('جارٍ تحميل الحساب المحلي'),
+                  ),
+                  error: (_, _) => ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(
+                      Icons.error_outline,
+                      color: AppColors.danger,
+                    ),
+                    title: const Text('تعذر تحميل بيانات الحساب'),
+                    trailing: TextButton(
+                      onPressed: () => ref.invalidate(currentUserProvider),
+                      child: const Text('إعادة المحاولة'),
+                    ),
+                  ),
+                  data: (user) => ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const CircleAvatar(
+                      child: Icon(Icons.person_outline),
+                    ),
+                    title: Text(user?.name ?? 'لا يوجد حساب نشط'),
+                    subtitle: Text(
+                      user == null
+                          ? 'جلسة محلية'
+                          : '${user.email} • ${_roleLabel(user.role)} • ${_cloudAccountStatus()}',
+                    ),
                   ),
                 ),
           ),
           const SizedBox(height: 12),
-          const DesignCard(
-            child: ListTile(
-              leading: Icon(Icons.storage_outlined, color: AppColors.brand),
-              title: Text('مصدر البيانات: SQLite محلية'),
-              subtitle: Text(
-                'الفعاليات والحجوزات والتذاكر والحضور محفوظة على هذا الجهاز، ولا توجد مزامنة بين الأجهزة.',
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
           OutlinedButton.icon(
-            onPressed: () =>
-                Navigator.pushNamed(context, AppRoutes.offlineStatus),
-            icon: const Icon(Icons.storage_outlined),
-            label: const Text('تفاصيل التخزين المحلي'),
-          ),
-          const SizedBox(height: 14),
-          FilledButton.tonalIcon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.danger,
+              side: BorderSide(color: AppColors.danger.withValues(alpha: .55)),
+              minimumSize: const Size.fromHeight(50),
+            ),
             onPressed: signingOut ? null : () => _signOut(context, ref),
-            icon: const Icon(Icons.logout),
+            icon: signingOut
+                ? const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.logout),
             label: Text(
               signingOut
                   ? 'جارٍ إنهاء الجلسة...'
                   : 'تسجيل الخروج من هذا الجهاز',
             ),
           ),
+          const SizedBox(height: 8),
+          const Text(
+            'سيبقى التخزين المحلي على الجهاز بعد تسجيل الخروج.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: AppColors.muted, fontSize: 12),
+          ),
         ],
       ),
     );
+  }
+
+  static String _roleLabel(String role) => switch (role) {
+    'participant' => 'مشارك',
+    'organizer' => 'منظم',
+    'admin' => 'مدير',
+    _ => 'مستخدم',
+  };
+
+  static String _cloudAccountStatus() {
+    if (!CloudFeatureFlags.enabled || Firebase.apps.isEmpty) {
+      return 'محلي فقط';
+    }
+    final cloudUser = firebase_auth.FirebaseAuth.instance.currentUser;
+    return cloudUser == null ? 'غير مسجل سحابياً' : 'متصل سحابياً';
   }
 
   Future<void> _signOut(BuildContext context, WidgetRef ref) async {
@@ -1227,6 +1286,44 @@ class SettingsPage extends ConsumerWidget {
 class OfflineStatusPage extends ConsumerWidget {
   const OfflineStatusPage({super.key});
 
+  bool get _cloudAccountConnected {
+    if (!CloudFeatureFlags.enabled || Firebase.apps.isEmpty) return false;
+    return firebase_auth.FirebaseAuth.instance.currentUser != null;
+  }
+
+  Future<void> _syncNow(BuildContext context, WidgetRef ref) async {
+    final user = await ref.read(currentUserProvider.future);
+    if (user == null) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('سجّل حساباً سحابياً قبل المزامنة.')),
+        );
+      }
+      return;
+    }
+    try {
+      final data = await ref.read(localAppDataProvider.future);
+      await CloudSyncService(data.database).syncAll(user: user);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('اكتملت محاولة المزامنة.')),
+        );
+      }
+    } on FirebaseException catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              error.message?.isNotEmpty == true
+                  ? 'تعذر المزامنة: ${error.message}'
+                  : 'تعذر المزامنة؛ تحقق من الاتصال والحساب.',
+            ),
+          ),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(currentUserProvider).valueOrNull;
@@ -1239,14 +1336,22 @@ class OfflineStatusPage extends ConsumerWidget {
           DesignCard(
             child: Column(
               children: [
-                const StatusPill(
-                  label: 'محلي بالكامل على هذا الجهاز',
-                  color: AppColors.success,
-                  icon: Icons.phone_android,
+                StatusPill(
+                  label: _cloudAccountConnected
+                      ? 'حساب سحابي متصل — SQLite متاح Offline'
+                      : 'تعمل الميزات محلياً — لا توجد جلسة سحابية',
+                  color: _cloudAccountConnected
+                      ? AppColors.success
+                      : AppColors.warning,
+                  icon: _cloudAccountConnected
+                      ? Icons.cloud_done_outlined
+                      : Icons.phone_android,
                 ),
                 const SizedBox(height: 14),
                 const Text(
-                  'SQLite هي مصدر البيانات الوحيد للفعاليات والحسابات والتسجيلات والتذاكر والحضور. لا يستخدم التطبيق Firebase أو خدمات سحابية، ولا توجد مزامنة أو مشاركة تلقائية بين الأجهزة.',
+                  CloudFeatureFlags.syncEnabled
+                      ? 'SQLite هي مصدر التشغيل المحلي، وتُستخدم Firebase للمصادقة والمزامنة الاختيارية عند الاتصال. يبقى التطبيق وظيفياً Offline-First.'
+                      : 'SQLite هي مصدر البيانات المحلي؛ المزامنة السحابية متوقفة افتراضياً ولا توجد مشاركة تلقائية بين الأجهزة.',
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 14),
@@ -1271,9 +1376,18 @@ class OfflineStatusPage extends ConsumerWidget {
                   contentPadding: EdgeInsets.zero,
                   title: Text('نقل البيانات إلى جهاز آخر'),
                   subtitle: Text(
-                    'غير متاح تلقائياً. يلزم تصدير/نسخ احتياطي محلي قبل تغيير الجهاز.',
+                    'المزامنة متاحة لحساب Firebase مؤكد فقط؛ تتزامن الفعاليات العامة والجلسات ومجال الحساب. لا تنقل رموز حضور خادمية موثوقة بعد.',
                   ),
                 ),
+                if (CloudFeatureFlags.syncEnabled)
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: FilledButton.icon(
+                      onPressed: () => _syncNow(context, ref),
+                      icon: const Icon(Icons.sync),
+                      label: const Text('مزامنة الآن'),
+                    ),
+                  ),
               ],
             ),
           ),

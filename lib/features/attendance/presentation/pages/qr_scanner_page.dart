@@ -7,6 +7,8 @@ import '../../../../app/app_theme.dart';
 import '../../../../app/local_data_scope.dart';
 import '../../../../app/router/app_routes.dart';
 import '../../../../shared/widgets/design_system.dart';
+import '../../../../core/cloud/cloud_callable_service.dart';
+import '../../../../core/cloud/cloud_feature_flags.dart';
 import '../../data/services/qr_attendance_service.dart';
 import '../../../auth/domain/entities/user.dart';
 
@@ -88,21 +90,25 @@ class _QrScannerPageState extends ConsumerState<QrScannerPage> {
           'انتهت جلسة الحساب؛ سجّل الدخول مجدداً.',
         );
       }
+      final cloudCallable = const CloudCallableService();
+      final useCloudCheckIn =
+          CloudFeatureFlags.syncEnabled && cloudCallable.available;
       final service =
           widget.previewHandler == null || widget.checkInHandler == null
           ? QrAttendanceService(LocalDataScope.of(context).database)
           : null;
-      final preview =
-          await (widget.previewHandler?.call(
-                rawValue: rawValue,
-                sessionId: widget.sessionId!,
-                actor: actor,
-              ) ??
-              service!.preview(
-                rawValue: rawValue,
-                sessionId: widget.sessionId!,
-                actor: actor,
-              ));
+      final preview = useCloudCheckIn
+          ? await _cloudPreview(cloudCallable, rawValue)
+          : await (widget.previewHandler?.call(
+                  rawValue: rawValue,
+                  sessionId: widget.sessionId!,
+                  actor: actor,
+                ) ??
+                service!.preview(
+                  rawValue: rawValue,
+                  sessionId: widget.sessionId!,
+                  actor: actor,
+                ));
       if (!mounted) return;
 
       final confirmed = await _showCheckInConfirmation(context, preview);
@@ -113,17 +119,18 @@ class _QrScannerPageState extends ConsumerState<QrScannerPage> {
       }
 
       // يعيد الفحص داخل معاملة الكتابة حتى لا نعتمد على معاينة قديمة.
-      final checkIn =
-          await (widget.checkInHandler?.call(
-                rawValue: rawValue,
-                sessionId: widget.sessionId!,
-                actor: actor,
-              ) ??
-              service!.checkIn(
-                rawValue: rawValue,
-                sessionId: widget.sessionId!,
-                actor: actor,
-              ));
+      final checkIn = useCloudCheckIn
+          ? await _cloudCheckIn(cloudCallable, rawValue)
+          : await (widget.checkInHandler?.call(
+                  rawValue: rawValue,
+                  sessionId: widget.sessionId!,
+                  actor: actor,
+                ) ??
+                service!.checkIn(
+                  rawValue: rawValue,
+                  sessionId: widget.sessionId!,
+                  actor: actor,
+                ));
       if (!mounted) return;
       setState(() => result = checkIn);
       ref.invalidate(organizerAttendeesProvider(null));
@@ -141,6 +148,55 @@ class _QrScannerPageState extends ConsumerState<QrScannerPage> {
       }
     } finally {
       if (mounted) setState(() => processing = false);
+    }
+  }
+
+  Future<QrCheckInPreview> _cloudPreview(
+    CloudCallableService callable,
+    String rawValue,
+  ) async {
+    try {
+      final data = await callable.previewCheckIn(
+        qrValue: rawValue,
+        sessionId: widget.sessionId!,
+      );
+      return QrCheckInPreview(
+        userName: data['userName'] as String? ?? 'مشارك',
+        eventId: data['eventId'] as String? ?? '',
+        eventTitle: data['eventTitle'] as String? ?? '',
+        sessionTitle: data['sessionTitle'] as String? ?? '',
+        ticketId: data['ticketId'] as String? ?? '',
+      );
+    } on CloudCallableFailure catch (error) {
+      throw QrAttendanceFailure(error.message);
+    }
+  }
+
+  Future<QrCheckInResult> _cloudCheckIn(
+    CloudCallableService callable,
+    String rawValue,
+  ) async {
+    try {
+      final data = await callable.verifyCheckIn(
+        qrValue: rawValue,
+        sessionId: widget.sessionId!,
+      );
+      final checkedInAtMillis = (data['checkedInAt'] as num?)?.toInt();
+      return QrCheckInResult(
+        userName: 'مشارك',
+        eventId: data['eventId'] as String? ?? '',
+        eventTitle: '',
+        sessionTitle: '',
+        ticketId: data['ticketId'] as String? ?? '',
+        checkedInAt: checkedInAtMillis == null
+            ? DateTime.now().toUtc()
+            : DateTime.fromMillisecondsSinceEpoch(
+                checkedInAtMillis,
+                isUtc: true,
+              ),
+      );
+    } on CloudCallableFailure catch (error) {
+      throw QrAttendanceFailure(error.message);
     }
   }
 

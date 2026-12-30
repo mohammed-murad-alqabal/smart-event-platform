@@ -30,15 +30,17 @@ void main() {
         home: const SplashPage(),
       ),
     );
-    // SplashPage has an indeterminate progress animation; do not pumpAndSettle.
-    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(milliseconds: 3650));
+    await tester.pumpAndSettle();
 
     expect(find.byType(SplashPage), findsOneWidget);
     expect(find.byType(Image), findsOneWidget);
     expect(find.text('نظام إدارة الفعاليات الذكي'), findsOneWidget);
-    expect(find.text('Smart Event Platform'), findsOneWidget);
-    expect(find.text('البيانات المحلية متاحة دون اتصال'), findsOneWidget);
-    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(
+      find.text('بياناتك جاهزة محلياً – دون انتظار الشبكة'),
+      findsOneWidget,
+    );
+    expect(find.byType(LinearProgressIndicator), findsNothing);
 
     await expectLater(
       find.byType(SplashPage),

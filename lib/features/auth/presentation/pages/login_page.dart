@@ -5,6 +5,8 @@ import '../../../../app/app_providers.dart';
 import '../../../../app/app_theme.dart';
 import '../../../../app/router/app_routes.dart';
 import '../../../../core/utils/input_validators.dart';
+import '../../../../core/cloud/cloud_feature_flags.dart';
+import '../../../../core/cloud/cloud_callable_service.dart';
 
 class LoginPage extends ConsumerStatefulWidget {
   const LoginPage({super.key});
@@ -60,21 +62,83 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   }
 
   Future<void> _resetPassword() async {
-    await showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('استعادة كلمة المرور المحلية'),
-        content: const Text(
-          'لا يرسل التطبيق بريداً ولا يوفر إعادة تعيين تلقائية. إذا كان الحساب مستورداً من نسخة قديمة بلا كلمة مرور محلية، فلن يربطه التطبيق بالبريد وحده؛ يجب على مالك الجهاز التحقق من نسخة موثوقة قبل أي إجراء يدوي. كلمة المرور المحلية المنسية لا يمكن استعادتها عبر البريد، ولا تُحذف بيانات الحساب عند فشل الدخول.',
+    final email = emailController.text.trim();
+    if (email.isEmpty) {
+      setState(() {
+        errorMessage = 'أدخل البريد الإلكتروني أولاً لإرسال رابط الاستعادة.';
+      });
+      return;
+    }
+    try {
+      await ref.read(authControllerProvider.notifier).sendPasswordReset(email);
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('تم إرسال رابط الاستعادة'),
+          content: Text('تحقق من بريد $email واتبع تعليمات Firebase.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('حسناً'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('حسناً'),
-          ),
-        ],
-      ),
-    );
+      );
+    } catch (error) {
+      if (mounted) {
+        setState(() => errorMessage = _message(error));
+      }
+    }
+  }
+
+  Future<void> _bootstrapFirstAdmin() async {
+    final bootstrapSecret = CloudFeatureFlags.useFirebaseEmulators
+        ? ''
+        : await showDialog<String>(
+            context: context,
+            builder: (context) => const _AdminBootstrapDialog(),
+          );
+    if (bootstrapSecret == null || !mounted) return;
+    if (!_formKey.currentState!.validate()) return;
+    setState(() {
+      loading = true;
+      errorMessage = null;
+    });
+    try {
+      await ref
+          .read(authControllerProvider.notifier)
+          .signIn(
+            email: emailController.text,
+            password: passwordController.text,
+          );
+      if (!mounted) return;
+      await const CloudCallableService().bootstrapFirstAdmin(
+        bootstrapSecret: bootstrapSecret,
+      );
+      await ref
+          .read(authControllerProvider.notifier)
+          .signIn(
+            email: emailController.text,
+            password: passwordController.text,
+          );
+      ref.invalidate(currentUserProvider);
+      await Future<void>.delayed(Duration.zero);
+      final refreshed = await ref.read(currentUserProvider.future);
+      if (!mounted) return;
+      Navigator.of(context).pushNamedAndRemoveUntil(
+        refreshed?.role == 'admin' ? AppRoutes.admin : AppRoutes.home,
+        (_) => false,
+      );
+    } on CloudCallableFailure catch (error) {
+      if (mounted) setState(() => errorMessage = error.message);
+    } catch (error) {
+      if (mounted) {
+        setState(() => errorMessage = _message(error));
+      }
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
   }
 
   Future<void> _continueAsGuest() async {
@@ -127,6 +191,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                       onResetPassword: _resetPassword,
                       onSubmit: _continue,
                       onGuest: _continueAsGuest,
+                      onBootstrapAdmin: CloudFeatureFlags.enabled
+                          ? _bootstrapFirstAdmin
+                          : null,
                       onRegister: () =>
                           Navigator.pushNamed(context, AppRoutes.register),
                     ),
@@ -139,6 +206,53 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       ),
     );
   }
+}
+
+class _AdminBootstrapDialog extends StatefulWidget {
+  const _AdminBootstrapDialog();
+
+  @override
+  State<_AdminBootstrapDialog> createState() => _AdminBootstrapDialogState();
+}
+
+class _AdminBootstrapDialogState extends State<_AdminBootstrapDialog> {
+  final _secretController = TextEditingController();
+
+  @override
+  void dispose() {
+    _secretController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('إعداد المدير الأول'),
+    content: TextField(
+      controller: _secretController,
+      obscureText: true,
+      autofocus: true,
+      decoration: const InputDecoration(
+        labelText: 'رمز التهيئة السري',
+        helperText: 'يُطلب من مسؤول Firebase الذي أعدّ المشروع.',
+      ),
+      onSubmitted: (value) {
+        if (value.trim().isNotEmpty) Navigator.pop(context, value.trim());
+      },
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('إلغاء'),
+      ),
+      ElevatedButton(
+        onPressed: () {
+          final secret = _secretController.text.trim();
+          if (secret.isNotEmpty) Navigator.pop(context, secret);
+        },
+        child: const Text('متابعة'),
+      ),
+    ],
+  );
 }
 
 class _BrandHeader extends StatelessWidget {
@@ -234,6 +348,7 @@ class _LoginCard extends StatelessWidget {
     required this.onResetPassword,
     required this.onSubmit,
     required this.onGuest,
+    required this.onBootstrapAdmin,
     required this.onRegister,
   });
 
@@ -247,6 +362,7 @@ class _LoginCard extends StatelessWidget {
   final VoidCallback onResetPassword;
   final VoidCallback onSubmit;
   final VoidCallback onGuest;
+  final VoidCallback? onBootstrapAdmin;
   final VoidCallback onRegister;
 
   @override
@@ -377,6 +493,20 @@ class _LoginCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 10),
+              if (onBootstrapAdmin != null) ...[
+                TextButton(
+                  onPressed: loading ? null : onBootstrapAdmin,
+                  child: const Text(
+                    'إعداد المدير الأول',
+                    style: TextStyle(
+                      color: AppColors.danger,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 4),
+              ],
               TextButton(
                 onPressed: loading ? null : onRegister,
                 child: const Text(
@@ -389,8 +519,10 @@ class _LoginCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 4),
-              const Text(
-                'الحسابات والفعاليات محفوظة محلياً على هذا الجهاز فقط.',
+              Text(
+                CloudFeatureFlags.syncEnabled
+                    ? 'الحسابات والفعاليات تعمل أولاً على هذا الجهاز وتُزامن مع Firebase عند وجود اتصال وحساب سحابي.'
+                    : 'الحسابات والفعاليات محفوظة محلياً على هذا الجهاز فقط.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: AppColors.muted, fontSize: 11),
               ),

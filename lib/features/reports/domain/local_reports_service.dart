@@ -22,7 +22,7 @@ final class LocalReportsService {
     required String eventId,
     ReportFilter filter = const ReportFilter(),
   }) async {
-    _requireReportsRole(actor);
+    await _requireReportsRole(actor);
     final event = await _findScopedEvent(actor, eventId);
     if (event == null) {
       throw const LocalReportsFailure(
@@ -142,7 +142,7 @@ final class LocalReportsService {
   }
 
   Future<List<Event>> accessibleEvents({required User actor}) async {
-    _requireReportsRole(actor);
+    await _requireReportsRole(actor);
     final rows = await database.query(
       DatabaseConstants.events,
       where: actor.role == 'organizer' ? 'organizer_id = ?' : null,
@@ -233,9 +233,25 @@ final class LocalReportsService {
     return EventModel.fromMap(row);
   }
 
-  void _requireReportsRole(User actor) {
+  Future<void> _requireReportsRole(User actor) async {
     if (actor.role != 'admin' && actor.role != 'organizer') {
       throw const LocalReportsFailure('التقارير متاحة للمدير والمنظم فقط.');
     }
+    await database.transaction((tx) async {
+      final persisted = await tx.query(
+        DatabaseConstants.users,
+        columns: const ['id', 'role'],
+        where: 'id = ?',
+        whereArgs: [actor.id],
+        limit: 1,
+      );
+      if (persisted.isEmpty ||
+          persisted.first['role'] != actor.role ||
+          !const {'admin', 'organizer'}.contains(persisted.first['role'])) {
+        throw const LocalReportsFailure(
+          'حسابك غير موجود أو لم تعد صلاحية عرض التقارير صالحة.',
+        );
+      }
+    });
   }
 }

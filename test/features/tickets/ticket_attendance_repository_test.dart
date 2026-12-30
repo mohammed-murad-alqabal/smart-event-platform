@@ -82,6 +82,85 @@ void main() {
     expect(history.single.sessionTitle, 'جلسة');
   });
 
+  test(
+    'يرفض مستودع التسجيل مستخدماً غير موجود أو تكراراً أو سعة ممتلئة',
+    () async {
+      final database = await openTestDatabase();
+      await database.insert(DatabaseConstants.users, userValues(id: 'user-1'));
+      await database.insert(DatabaseConstants.users, userValues(id: 'user-2'));
+      await database.insert(DatabaseConstants.events, {
+        ...eventValues(),
+        'capacity': 1,
+      });
+      final repository = RegistrationRepositoryImpl(database);
+
+      await repository.save(
+        RegistrationModel(
+          id: 'registration-1',
+          eventId: 'event-1',
+          userId: 'user-1',
+          createdAt: DateTime.utc(2026, 4, 1),
+        ),
+      );
+
+      await expectLater(
+        repository.save(
+          RegistrationModel(
+            id: 'registration-duplicate',
+            eventId: 'event-1',
+            userId: 'user-1',
+            createdAt: DateTime.utc(2026, 4, 2),
+          ),
+        ),
+        throwsA(isA<RegistrationRepositoryFailure>()),
+      );
+      await expectLater(
+        repository.save(
+          RegistrationModel(
+            id: 'registration-missing',
+            eventId: 'event-1',
+            userId: 'missing-user',
+            createdAt: DateTime.utc(2026, 4, 2),
+          ),
+        ),
+        throwsA(isA<RegistrationRepositoryFailure>()),
+      );
+
+      final ticketRepository = TicketRepositoryImpl(database);
+      await ticketRepository.save(
+        TicketModel(
+          id: 'ticket-1',
+          registrationId: 'registration-1',
+          qrNonce: 'nonce-1',
+          issuedAt: DateTime.utc(2026, 4, 1),
+          status: 'issued',
+        ),
+      );
+      await ticketRepository.markCancelled('ticket-1');
+
+      await repository.save(
+        RegistrationModel(
+          id: 'registration-2',
+          eventId: 'event-1',
+          userId: 'user-2',
+          createdAt: DateTime.utc(2026, 4, 2),
+        ),
+      );
+
+      await expectLater(
+        repository.save(
+          RegistrationModel(
+            id: 'registration-duplicate-capacity',
+            eventId: 'event-1',
+            userId: 'missing-user',
+            createdAt: DateTime.utc(2026, 4, 2),
+          ),
+        ),
+        throwsA(isA<RegistrationRepositoryFailure>()),
+      );
+    },
+  );
+
   test('يفرض السعة ويدعم إلغاء التسجيل وإعادة إصدار التذكرة', () async {
     final database = await openTestDatabase();
     await database.insert(DatabaseConstants.users, userValues(id: 'user-1'));
@@ -172,6 +251,45 @@ void main() {
     await expectLater(
       data.cancelRegistration(eventId: 'event-1', userId: 'user-1'),
       throwsA(isA<StateError>()),
+    );
+  });
+
+  test('لا يسمح مستودع التذكرة بانتقال حالة عكسي أو nonce فارغ', () async {
+    final database = await openTestDatabase();
+    await database.insert(DatabaseConstants.users, userValues(id: 'user-1'));
+    await database.insert(DatabaseConstants.events, eventValues());
+    await database.insert(
+      DatabaseConstants.registrations,
+      registrationValues(eventId: 'event-1', userId: 'user-1'),
+    );
+    final repository = TicketRepositoryImpl(database);
+
+    expect(
+      () => repository.save(
+        TicketModel(
+          id: 'ticket-empty',
+          registrationId: 'registration-1',
+          qrNonce: '',
+          issuedAt: DateTime.utc(2026, 4, 1),
+          status: 'issued',
+        ),
+      ),
+      throwsA(isA<TicketRepositoryFailure>()),
+    );
+
+    await repository.save(
+      TicketModel(
+        id: 'ticket-1',
+        registrationId: 'registration-1',
+        qrNonce: 'nonce-1',
+        issuedAt: DateTime.utc(2026, 4, 1),
+        status: 'issued',
+      ),
+    );
+    await repository.markUsed('ticket-1');
+    expect(
+      () => repository.markCancelled('ticket-1'),
+      throwsA(isA<TicketRepositoryFailure>()),
     );
   });
 }

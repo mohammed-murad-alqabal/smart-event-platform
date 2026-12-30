@@ -265,6 +265,88 @@ void main() {
     expect(await database.query(DatabaseConstants.attendance), isEmpty);
   });
 
+  test('يرفض معاينة وحضور الجلسة قبل بدايتها أو بعد انتهائها', () async {
+    final database = await openTestDatabase();
+    await database.insert(
+      DatabaseConstants.users,
+      userValues(id: organizer.id, role: organizer.role),
+    );
+    await database.insert(
+      DatabaseConstants.users,
+      userValues(id: participant.id),
+    );
+    await database.insert(
+      DatabaseConstants.events,
+      eventValues(id: 'event-window', organizerId: organizer.id),
+    );
+    await database.insert(DatabaseConstants.sessions, {
+      'id': 'session-window',
+      'event_id': 'event-window',
+      'title': 'جلسة بوقت محدد',
+      'description': '',
+      'starts_at': '2026-05-01T10:00:00.000Z',
+      'ends_at': '2026-05-01T11:00:00.000Z',
+    });
+    await database.insert(DatabaseConstants.registrations, {
+      'id': 'registration-window',
+      'event_id': 'event-window',
+      'user_id': participant.id,
+      'created_at': '2026-04-01T09:00:00.000Z',
+    });
+    await database.insert(DatabaseConstants.tickets, {
+      'id': 'ticket-window',
+      'registration_id': 'registration-window',
+      'qr_nonce': 'nonce-window',
+      'issued_at': '2026-04-01T09:00:00.000Z',
+      'status': 'issued',
+    });
+
+    final before = QrAttendanceService(
+      database,
+      now: () => DateTime.utc(2026, 5, 1, 9, 30),
+    );
+    final preview = await before.preview(
+      rawValue: 'nonce-window',
+      sessionId: 'session-window',
+      actor: organizer,
+    );
+    expect(preview.ticketId, 'ticket-window');
+    await expectLater(
+      before.checkIn(
+        rawValue: 'nonce-window',
+        sessionId: 'session-window',
+        actor: organizer,
+      ),
+      throwsA(
+        isA<QrAttendanceFailure>().having(
+          (failure) => failure.message,
+          'message',
+          'لا يمكن تسجيل الحضور قبل بدء الجلسة.',
+        ),
+      ),
+    );
+
+    final after = QrAttendanceService(
+      database,
+      now: () => DateTime.utc(2026, 5, 1, 11, 1),
+    );
+    await expectLater(
+      after.checkIn(
+        rawValue: 'nonce-window',
+        sessionId: 'session-window',
+        actor: organizer,
+      ),
+      throwsA(
+        isA<QrAttendanceFailure>().having(
+          (failure) => failure.message,
+          'message',
+          'انتهت صلاحية تسجيل الحضور لهذه الجلسة.',
+        ),
+      ),
+    );
+    expect(await database.query(DatabaseConstants.attendance), isEmpty);
+  });
+
   test('يسمح للمدير بتسجيل الحضور في فعالية يملكها منظم', () async {
     final database = await openTestDatabase();
     final admin = User(

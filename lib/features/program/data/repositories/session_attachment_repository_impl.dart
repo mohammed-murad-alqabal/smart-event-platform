@@ -3,10 +3,13 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart' as crypto;
+import 'package:firebase_auth/firebase_auth.dart' as firebase_auth;
+import 'package:firebase_core/firebase_core.dart';
 import 'package:path/path.dart' as p;
 
 import '../../../../core/database/database_constants.dart';
 import '../../../../core/database/local_database.dart';
+import '../../../../core/cloud/cloud_outbox_service.dart';
 import '../../domain/entities/session_attachment.dart';
 import '../../domain/repositories/session_attachment_repository.dart';
 import '../models/session_attachment_model.dart';
@@ -138,6 +141,24 @@ final class SessionAttachmentRepositoryImpl
         ...model.toMap(),
         'relative_path': stored.relativePath,
       });
+      final cloudUser = Firebase.apps.isEmpty
+          ? null
+          : firebase_auth.FirebaseAuth.instance.currentUser;
+      if (cloudUser != null) {
+        await CloudOutboxService(database).enqueue(
+          entityType: 'session_attachment',
+          entityId: id,
+          operation: 'create',
+          payload: {
+            'uid': cloudUser.uid,
+            'sessionId': sessionId,
+            'relativePath': stored.relativePath,
+            'fileName': fileName,
+            'mimeType': _mimeType(extension),
+            'sha256': stored.sha256,
+          },
+        );
+      }
       return model;
     } catch (error) {
       if (stored != null) {
@@ -194,6 +215,21 @@ final class SessionAttachmentRepositoryImpl
       where: 'id = ? AND status = ?',
       whereArgs: [attachmentId, _active],
     );
+    final cloudUser = Firebase.apps.isEmpty
+        ? null
+        : firebase_auth.FirebaseAuth.instance.currentUser;
+    if (cloudUser != null) {
+      await CloudOutboxService(database).enqueue(
+        entityType: 'session_attachment',
+        entityId: attachmentId,
+        operation: 'delete',
+        payload: {
+          'uid': cloudUser.uid,
+          'sessionId': row['session_id']! as String,
+          'fileName': row['file_name']! as String,
+        },
+      );
+    }
     await _finishPendingDelete(row);
   }
 

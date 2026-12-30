@@ -1,7 +1,15 @@
+import 'dart:async';
 import 'dart:math';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/cloud/cloud_auth_service.dart';
+import '../core/cloud/cloud_callable_service.dart';
+import '../core/cloud/cloud_feature_flags.dart';
+import '../core/cloud/cloud_sync_service.dart';
+import '../core/database/database_constants.dart';
 import '../core/notifications/local_notification_service.dart';
 import '../core/notifications/notification_plan.dart';
 import '../core/notifications/notification_preferences.dart';
@@ -123,12 +131,29 @@ final passwordHasherProvider = Provider<PasswordHasher>(
   (ref) => const PasswordHasher(),
 );
 
+final cloudAuthServiceProvider = Provider<CloudAuthService>(
+  (ref) => const CloudAuthService(),
+);
+
 final currentUserProvider = FutureProvider<User?>((ref) async {
   final userId = await ref.watch(secureSessionProvider).readUserId();
   if (userId == null) return null;
   final data = await ref.watch(localAppDataProvider.future);
-  return data.findUserById(userId);
+  final user = await data.findUserById(userId);
+  if (user != null && CloudFeatureFlags.syncEnabled) {
+    unawaited(_syncUserInBackground(data, user));
+  }
+  return user;
 });
+
+Future<void> _syncUserInBackground(LocalAppData data, User user) async {
+  try {
+    await CloudSyncService(data.database).syncAll(user: user);
+  } on FirebaseException catch (error, stackTrace) {
+    debugPrint('Cloud sync deferred until connectivity is available: $error');
+    debugPrintStack(stackTrace: stackTrace);
+  }
+}
 
 class AuthController extends AsyncNotifier<User?> {
   @override
@@ -138,6 +163,42 @@ class AuthController extends AsyncNotifier<User?> {
     state = const AsyncLoading();
     state = await AsyncValue.guard(() async {
       final data = await ref.read(localAppDataProvider.future);
+      if (CloudFeatureFlags.enabled) {
+        try {
+          final cloudUser = await ref
+              .read(cloudAuthServiceProvider)
+              .signIn(email: email, password: password);
+          await _saveCloudUser(data, cloudUser, password);
+          await CloudSyncService(data.database).syncAll(user: cloudUser);
+          await ref.read(secureSessionProvider).saveUserId(cloudUser.id);
+          ref.invalidate(localAppDataProvider);
+          ref.invalidate(currentUserProvider);
+          return cloudUser;
+        } on CloudAuthFailure catch (cloudError) {
+          if (!cloudError.allowLocalFallback) {
+            throw StateError(cloudError.message);
+          }
+          final networkMessage = cloudError.message;
+          final localUser = await data.auth.findByEmail(email);
+          if (localUser == null) throw StateError(networkMessage);
+          final credential = await data.auth.findCredentialByUserId(
+            localUser.id,
+          );
+          if (credential == null) throw StateError(networkMessage);
+          final valid = await ref
+              .read(passwordHasherProvider)
+              .verify(
+                salt: credential.salt,
+                password: password,
+                expectedHash: credential.passwordHash,
+              );
+          if (!valid) throw StateError(networkMessage);
+          await ref.read(secureSessionProvider).saveUserId(localUser.id);
+          ref.invalidate(localAppDataProvider);
+          ref.invalidate(currentUserProvider);
+          return localUser;
+        }
+      }
       final user = await data.auth.findByEmail(email);
       if (user == null)
         throw StateError('البريد الإلكتروني أو كلمة المرور غير صحيحة.');
@@ -165,6 +226,38 @@ class AuthController extends AsyncNotifier<User?> {
     final user = state.requireValue;
     if (user == null) throw StateError('تعذر إنشاء جلسة الحساب المحلية.');
     return user;
+  }
+
+  Future<void> _saveCloudUser(
+    LocalAppData data,
+    User cloudUser,
+    String password,
+  ) async {
+    final localUser = await data.auth.findByEmail(cloudUser.email);
+    if (localUser == null || localUser.id == cloudUser.id) {
+      await data.auth.saveUser(cloudUser);
+      return;
+    }
+
+    final credential = await data.auth.findCredentialByUserId(localUser.id);
+    if (credential != null) {
+      final passwordMatches = await ref
+          .read(passwordHasherProvider)
+          .verify(
+            salt: credential.salt,
+            password: password,
+            expectedHash: credential.passwordHash,
+          );
+      if (!passwordMatches) {
+        throw StateError(
+          'يوجد حساب محلي بهذا البريد وكلمة مروره مختلفة؛ لم تُدمج بياناته.',
+        );
+      }
+    }
+    await data.auth.migrateLocalIdentityToCloud(
+      localUserId: localUser.id,
+      cloudUser: cloudUser,
+    );
   }
 
   Future<User> createFirstAdmin({
@@ -222,6 +315,29 @@ class AuthController extends AsyncNotifier<User?> {
       }
       final data = await ref.read(localAppDataProvider.future);
       final normalizedEmail = email.trim().toLowerCase();
+      if (CloudFeatureFlags.enabled) {
+        try {
+          final cloudUser = await ref
+              .read(cloudAuthServiceProvider)
+              .register(name: name, email: normalizedEmail, password: password);
+          final user = User(
+            id: cloudUser.id,
+            name: name.trim(),
+            email: normalizedEmail,
+            role: 'participant',
+            phone: phone.trim(),
+            createdAt: cloudUser.createdAt,
+          );
+          await data.auth.saveUser(user);
+          await CloudSyncService(data.database).syncAll(user: user);
+          await ref.read(secureSessionProvider).saveUserId(user.id);
+          ref.invalidate(localAppDataProvider);
+          ref.invalidate(currentUserProvider);
+          return user;
+        } on CloudAuthFailure {
+          // Preserve local registration if Firebase is unavailable.
+        }
+      }
       final existing = await data.auth.findByEmail(normalizedEmail);
       if (existing != null) {
         final credential = await data.auth.findCredentialByUserId(existing.id);
@@ -283,7 +399,19 @@ class AuthController extends AsyncNotifier<User?> {
     return user;
   }
 
+  Future<void> sendPasswordReset(String email) async {
+    if (!CloudFeatureFlags.enabled) {
+      throw StateError(
+        'لا يرسل التطبيق بريداً ولا يوفر إعادة تعيين تلقائية للحساب المحلي.',
+      );
+    }
+    await ref.read(cloudAuthServiceProvider).sendPasswordReset(email);
+  }
+
   Future<void> signOut() async {
+    if (CloudFeatureFlags.enabled) {
+      await ref.read(cloudAuthServiceProvider).signOut();
+    }
     await ref.read(secureSessionProvider).clear();
     ref.invalidate(localAppDataProvider);
     ref.invalidate(currentUserProvider);
@@ -487,6 +615,14 @@ class OrganizerEventController extends AsyncNotifier<void> {
           event: localEvent,
         );
       }
+      if (CloudFeatureFlags.syncEnabled) {
+        try {
+          await CloudSyncService(data.database)
+              .pushOrganizerEvent(user: user, event: localEvent);
+        } on FirebaseException {
+          // The local CRUD remains authoritative when cloud sync is unavailable.
+        }
+      }
       ref.invalidate(organizerEventsProvider);
       ref.invalidate(organizerOperationalSummaryProvider);
       ref.invalidate(organizerEventReportProvider);
@@ -501,6 +637,14 @@ class OrganizerEventController extends AsyncNotifier<void> {
       final user = await requireCurrentUser(ref);
       final data = await ref.read(localAppDataProvider.future);
       await data.organizerManagement.deleteEvent(actor: user, eventId: eventId);
+      if (CloudFeatureFlags.syncEnabled) {
+        try {
+          await CloudSyncService(data.database)
+              .deleteOrganizerEvent(user: user, eventId: eventId);
+        } on FirebaseException {
+          // Cloud deletion is retried only by an explicit future sync.
+        }
+      }
       try {
         final attachments = await ref.read(
           sessionAttachmentRepositoryProvider.future,
@@ -543,6 +687,14 @@ class OrganizerSessionController extends AsyncNotifier<void> {
           session: session,
         );
       }
+      if (CloudFeatureFlags.syncEnabled) {
+        try {
+          await CloudSyncService(data.database)
+              .pushOrganizerSession(user: user, session: session);
+        } on FirebaseException {
+          // The local CRUD remains authoritative when cloud sync is unavailable.
+        }
+      }
       ref.invalidate(organizerSessionsProvider(session.eventId));
       ref.invalidate(organizerEventReportProvider);
     });
@@ -560,6 +712,14 @@ class OrganizerSessionController extends AsyncNotifier<void> {
         actor: user,
         sessionId: sessionId,
       );
+      if (CloudFeatureFlags.syncEnabled) {
+        try {
+          await CloudSyncService(data.database)
+              .deleteOrganizerSession(user: user, sessionId: sessionId);
+        } on FirebaseException {
+          // Cloud deletion is retried only by an explicit future sync.
+        }
+      }
       try {
         final attachments = await ref.read(
           sessionAttachmentRepositoryProvider.future,
@@ -726,6 +886,28 @@ class RegistrationController extends FamilyAsyncNotifier<TicketModel?, String> {
         eventId: _eventId,
         userId: user.id,
       );
+      if (CloudFeatureFlags.syncEnabled) {
+        try {
+          final callable = const CloudCallableService();
+          if (callable.available) {
+            final cloudResult = await callable.registerForEvent(
+              eventId: _eventId,
+            );
+            final qrValue = cloudResult['qrValue'] as String?;
+            if (qrValue != null && qrValue.isNotEmpty) {
+              await data.database.update(
+                DatabaseConstants.tickets,
+                {'qr_nonce': qrValue},
+                where: 'id = ?',
+                whereArgs: [ticket.id],
+              );
+            }
+          }
+          await CloudSyncService(data.database).syncAll(user: user);
+        } on FirebaseException {
+          // Registration remains valid locally if cloud is unavailable.
+        }
+      }
       final notificationsEnabled = await ref.read(
         notificationsEnabledProvider.future,
       );
@@ -758,6 +940,17 @@ class RegistrationController extends FamilyAsyncNotifier<TicketModel?, String> {
       await ref
           .read(localNotificationServiceProvider)
           .cancelForEvent(NotificationPlan.idsForEvent(_eventId, sessions));
+      if (CloudFeatureFlags.syncEnabled) {
+        try {
+          final callable = const CloudCallableService();
+          if (callable.available) {
+            await callable.cancelEventRegistration(eventId: _eventId);
+          }
+          await CloudSyncService(data.database).syncAll(user: user);
+        } on FirebaseException {
+          // Cancellation remains valid locally if cloud is unavailable.
+        }
+      }
       ref.invalidate(eventRegistrationCountProvider(_eventId));
       ref.invalidate(currentTicketProvider);
       ref.invalidate(currentTicketsProvider);
@@ -869,6 +1062,24 @@ final adminManagementServiceProvider = Provider<AdminManagementService>((ref) {
 
 final adminUsersProvider = FutureProvider<List<User>>((ref) async {
   final actor = await requireCurrentUser(ref);
+  if (CloudFeatureFlags.enabled) {
+    final snapshot = await FirebaseFirestore.instance.collection('users').get();
+    return snapshot.docs
+        .where((doc) => doc.data()['active'] != false)
+        .map(
+          (doc) => User(
+            id: doc.id,
+            name: (doc.data()['name'] as String?)?.trim() ?? '',
+            email: (doc.data()['email'] as String?)?.trim() ?? '',
+            phone: (doc.data()['phone'] as String?)?.trim() ?? '',
+            role: (doc.data()['role'] as String?) ?? 'participant',
+            createdAt: doc.data()['createdAt'] is Timestamp
+                ? (doc.data()['createdAt'] as Timestamp).toDate().toUtc()
+                : DateTime.now().toUtc(),
+          ),
+        )
+        .toList();
+  }
   return ref.watch(adminManagementServiceProvider).listUsers(actor: actor);
 });
 
@@ -880,6 +1091,44 @@ final adminEventsProvider = FutureProvider<List<Event>>((ref) async {
 class AdminController extends AsyncNotifier<void> {
   @override
   Future<void> build() async {}
+
+  Future<void> createUser({
+    required String name,
+    required String email,
+    required String phone,
+    required String password,
+    required String role,
+  }) async {
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(() async {
+      if (name.trim().isEmpty || email.trim().isEmpty || password.length < 8) {
+        throw StateError('أدخل الاسم والبريد وكلمة مرور من 8 أحرف على الأقل.');
+      }
+      if (!{'participant', 'organizer', 'admin'}.contains(role)) {
+        throw StateError('الدور المحدد غير صالح.');
+      }
+      final actor = await requireCurrentUser(ref);
+      final digest = await ref.read(passwordHasherProvider).hash(password);
+      final user = User(
+        id: _newLocalUserId(),
+        name: name.trim(),
+        email: email.trim().toLowerCase(),
+        phone: phone.trim(),
+        role: role,
+        createdAt: DateTime.now().toUtc(),
+      );
+      await ref
+          .read(adminManagementServiceProvider)
+          .createUser(
+            actor: actor,
+            user: user,
+            salt: digest.salt,
+            passwordHash: digest.hash,
+          );
+      ref.invalidate(adminUsersProvider);
+    });
+    _throwIfFailed();
+  }
 
   Future<void> updateUser(User user) async {
     state = const AsyncLoading();

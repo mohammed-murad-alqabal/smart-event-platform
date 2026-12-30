@@ -35,6 +35,11 @@ abstract interface class LocalDatabase {
     int? offset,
   });
 
+  Future<List<Map<String, Object?>>> rawQuery(
+    String sql, [
+    List<Object?>? arguments,
+  ]);
+
   Future<Map<String, Object?>?> findById(String table, String id);
 
   Future<T> transaction<T>(Future<T> Function(Transaction tx) action);

@@ -204,6 +204,15 @@ final class _CountingLocalDatabase implements LocalDatabase {
   }
 
   @override
+  Future<List<Map<String, Object?>>> rawQuery(
+    String sql, [
+    List<Object?>? arguments,
+  ]) {
+    readQueryCount++;
+    return _delegate.rawQuery(sql, arguments);
+  }
+
+  @override
   Future<Map<String, Object?>?> findById(String table, String id) {
     findByIdCount++;
     return _delegate.findById(table, id);

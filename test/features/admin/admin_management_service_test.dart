@@ -50,6 +50,34 @@ void main() {
     );
   });
 
+  test('يرفض ممثلاً للمدير غير موجود في قاعدة البيانات', () async {
+    final forgedAdmin = _user(
+      'missing-admin',
+      'مدير مزيف',
+      'missing@example.test',
+      'admin',
+    );
+    await expectLater(
+      service.listUsers(actor: forgedAdmin),
+      throwsA(isA<AdminManagementFailure>()),
+    );
+  });
+
+  test('لا يحذف المدير فعالية مرتبطة ببيانات قائمة', () async {
+    await service.database.insert('sessions', {
+      'id': 'session-linked',
+      'event_id': 'event-1',
+      'title': 'جلسة مرتبطة',
+      'description': '',
+      'starts_at': '2026-10-18T10:00:00.000Z',
+      'ends_at': '2026-10-18T11:00:00.000Z',
+    });
+    await expectLater(
+      service.deleteEvent(actor: admin, eventId: 'event-1'),
+      throwsA(isA<AdminManagementFailure>()),
+    );
+  });
+
   test('يحدّث دور المستخدم ويعيده من SQLite', () async {
     final updated = await service.updateUser(
       actor: admin,
@@ -67,6 +95,42 @@ void main() {
     expect(
       users.singleWhere((user) => user.id == participant.id).role,
       'organizer',
+    );
+  });
+
+  test('ينشئ المدير حساباً محلياً بأي دور ويمنع البريد المكرر', () async {
+    final created = await service.createUser(
+      actor: admin,
+      user: _user(
+        'organizer-created',
+        'منظم جديد',
+        'created-organizer@example.test',
+        'organizer',
+      ),
+      salt: 'test-salt',
+      passwordHash: 'test-password-hash',
+    );
+
+    expect(created.role, 'organizer');
+    expect(
+      (await service.listUsers(actor: admin))
+          .singleWhere((user) => user.id == created.id)
+          .email,
+      'created-organizer@example.test',
+    );
+    await expectLater(
+      service.createUser(
+        actor: admin,
+        user: _user(
+          'duplicate-user',
+          'مكرر',
+          'created-organizer@example.test',
+          'participant',
+        ),
+        salt: 'test-salt',
+        passwordHash: 'test-password-hash',
+      ),
+      throwsA(isA<AdminManagementFailure>()),
     );
   });
 

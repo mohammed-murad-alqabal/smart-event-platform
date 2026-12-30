@@ -40,20 +40,20 @@ const demoEvents = <DemoEvent>[
     location: 'قاعة المؤتمرات الرئيسية',
     date: '18 أكتوبر 2026',
     attendees: '285 مشاركاً',
-    color: 0xFF004C4C,
+    color: 0xFF4C1D95,
   ),
   DemoEvent(
     title: 'يوم ريادة الأعمال',
     location: 'مركز الابتكار الجامعي',
     date: '24 أكتوبر 2026',
     attendees: '120 مشاركاً',
-    color: 0xFFE36414,
+    color: 0xFF7C3AED,
   ),
   DemoEvent(
     title: 'منتدى البيانات والذكاء الاصطناعي',
     location: 'المسرح الكبير',
     date: '2 نوفمبر 2026',
     attendees: '350 مشاركاً',
-    color: 0xFF2F6F8F,
+    color: 0xFF2F5D8C,
   ),
 ];

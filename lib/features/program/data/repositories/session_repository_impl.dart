@@ -57,11 +57,43 @@ final class SessionRepositoryImpl implements ProgramRepository {
 
   @override
   Future<void> delete(String id) async {
-    await database.delete(
-      DatabaseConstants.sessions,
-      where: 'id = ?',
-      whereArgs: [id],
-    );
+    await database.transaction((tx) async {
+      final session = await tx.query(
+        DatabaseConstants.sessions,
+        columns: const ['id'],
+        where: 'id = ?',
+        whereArgs: [id],
+        limit: 1,
+      );
+      if (session.isEmpty) {
+        throw const SessionRepositoryFailure('الجلسة غير موجودة محلياً.');
+      }
+      for (final table in const [
+        DatabaseConstants.attendance,
+        DatabaseConstants.sessionRatings,
+      ]) {
+        final records = await tx.query(
+          table,
+          columns: const ['id'],
+          where: 'session_id = ?',
+          whereArgs: [id],
+          limit: 1,
+        );
+        if (records.isNotEmpty) {
+          throw const SessionRepositoryFailure(
+            'لا يمكن حذف جلسة لها سجلات حضور أو تقييمات محفوظة.',
+          );
+        }
+      }
+      final changed = await tx.delete(
+        DatabaseConstants.sessions,
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      if (changed == 0) {
+        throw const SessionRepositoryFailure('الجلسة غير موجودة محلياً.');
+      }
+    });
   }
 
   Future<void> _validate(Session session) async {
@@ -87,6 +119,19 @@ final class SessionRepositoryImpl implements ProgramRepository {
         'الفعالية المرتبطة بالجلسة غير موجودة.',
       );
     }
+    final eventStart = DateTime.tryParse(event['starts_at'] as String? ?? '');
+    final eventEnd = DateTime.tryParse(event['ends_at'] as String? ?? '');
+    if (eventStart == null || eventEnd == null) {
+      throw const SessionRepositoryFailure(
+        'تواريخ الفعالية المرتبطة غير صحيحة.',
+      );
+    }
+    if (session.startsAt.isBefore(eventStart) ||
+        session.endsAt.isAfter(eventEnd)) {
+      throw const SessionRepositoryFailure(
+        'يجب أن تقع الجلسة داخل فترة الفعالية.',
+      );
+    }
     if (session.roomId != null) {
       final room = await database.findById(
         DatabaseConstants.rooms,
@@ -96,6 +141,33 @@ final class SessionRepositoryImpl implements ProgramRepository {
         throw const SessionRepositoryFailure(
           'القاعة لا تنتمي إلى الفعالية المحددة.',
         );
+      }
+      final roomCapacity = (room['capacity'] as num?)?.toInt();
+      if (roomCapacity != null &&
+          session.maxAttendees != null &&
+          session.maxAttendees! > roomCapacity) {
+        throw const SessionRepositoryFailure(
+          'سعة الجلسة تتجاوز سعة القاعة المحددة.',
+        );
+      }
+      final overlappingRows = await database.query(
+        DatabaseConstants.sessions,
+        where: 'room_id = ? AND id != ?',
+        whereArgs: [session.roomId, session.id],
+      );
+      for (final row in overlappingRows) {
+        final existingStart = DateTime.tryParse(
+          row['starts_at'] as String? ?? '',
+        );
+        final existingEnd = DateTime.tryParse(row['ends_at'] as String? ?? '');
+        if (existingStart != null &&
+            existingEnd != null &&
+            session.startsAt.isBefore(existingEnd) &&
+            session.endsAt.isAfter(existingStart)) {
+          throw const SessionRepositoryFailure(
+            'القاعة محجوزة لجلسة أخرى في هذا التوقيت.',
+          );
+        }
       }
     }
     if (session.speakerId != null) {

@@ -124,7 +124,7 @@ class _LocalDataBanner extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     width: double.infinity,
     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-    color: const Color(0xFFFFF4E8),
+    color: const Color(0xFFF3EFFF),
     child: Row(
       children: [
         Icon(icon, color: AppColors.accent, size: 18),

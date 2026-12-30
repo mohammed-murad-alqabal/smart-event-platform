@@ -26,13 +26,15 @@ Map<String, Object?> userValues({
 Map<String, Object?> eventValues({
   String id = 'event-1',
   String organizerId = 'user-1',
+  DateTime? startsAt,
+  DateTime? endsAt,
 }) => {
   'id': id,
   'organizer_id': organizerId,
   'title': 'فعالية اختبارية',
   'description': 'وصف',
-  'starts_at': '2026-05-01T09:00:00.000Z',
-  'ends_at': '2026-05-01T17:00:00.000Z',
+  'starts_at': (startsAt ?? DateTime.utc(2026, 5, 1, 9)).toIso8601String(),
+  'ends_at': (endsAt ?? DateTime.utc(2026, 5, 1, 17)).toIso8601String(),
   'registration_closes_at': '2026-04-30T23:59:00.000Z',
   'location': 'قاعة الاختبار',
   'latitude': null,
@@ -48,4 +50,15 @@ Map<String, Object?> eventValues({
   'status': 'active',
   'is_published': 1,
   'created_at': '2026-01-01T09:00:00.000Z',
+};
+
+Map<String, Object?> registrationValues({
+  String id = 'registration-1',
+  required String eventId,
+  required String userId,
+}) => {
+  'id': id,
+  'event_id': eventId,
+  'user_id': userId,
+  'created_at': '2026-04-01T09:00:00.000Z',
 };

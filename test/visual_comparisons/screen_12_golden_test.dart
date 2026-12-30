@@ -66,13 +66,49 @@ void main() {
       find.byType(ContactsPage),
       matchesGoldenFile('../../test/goldens/visual_screen_12.png'),
     );
-    await tester.scrollUntilVisible(
-      find.text('يوسف صالح'),
-      300,
-      scrollable: find.byType(Scrollable).last,
-    );
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -600));
     await tester.pumpAndSettle();
     expect(find.text('يوسف صالح'), findsOneWidget);
+  });
+
+  testWidgets('contacts page does not overflow on a compact screen', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(360, 640);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [contactsProvider.overrideWith((ref) async => [])],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          locale: const Locale('ar'),
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: Scaffold(
+              body: SafeArea(
+                child: Column(
+                  children: [
+                    const SizedBox(height: 52),
+                    const Expanded(child: ContactsPage()),
+                  ],
+                ),
+              ),
+              bottomNavigationBar: const SizedBox(height: 64),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('لا توجد جهات اتصال'), findsOneWidget);
+    await tester.ensureVisible(find.text('لا توجد جهات اتصال'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
   });
 }
 

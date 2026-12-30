@@ -152,8 +152,7 @@ final class QrAttendanceService {
         limit: 1,
       );
       if (events.isEmpty ||
-          (actor.role != 'admin' &&
-              events.first['organizer_id'] != actor.id)) {
+          (actor.role != 'admin' && events.first['organizer_id'] != actor.id)) {
         throw const QrAttendanceFailure(
           'لا تملك صلاحية تسجيل الحضور لهذه الفعالية.',
         );
@@ -167,6 +166,7 @@ final class QrAttendanceService {
         );
       }
       _ensureEventNotExpired(events.first);
+      _ensureSessionTimeWindow(session);
       final qrEnabled =
           ((events.first['qr_enabled'] as num?)?.toInt() ?? 1) != 0;
       if (!qrEnabled) {
@@ -287,8 +287,7 @@ final class QrAttendanceService {
         limit: 1,
       );
       if (events.isEmpty ||
-          (actor.role != 'admin' &&
-              events.first['organizer_id'] != actor.id)) {
+          (actor.role != 'admin' && events.first['organizer_id'] != actor.id)) {
         throw const QrAttendanceFailure(
           'لا تملك صلاحية تسجيل الحضور لهذه الفعالية.',
         );
@@ -348,6 +347,23 @@ final class QrAttendanceService {
     }
     if (!endsAt.isAfter(_now().toUtc())) {
       throw const QrAttendanceFailure('انتهت صلاحية التذكرة لهذه الفعالية.');
+    }
+  }
+
+  void _ensureSessionTimeWindow(Map<String, Object?> session) {
+    final rawStart = session['starts_at'];
+    final rawEnd = session['ends_at'];
+    final startsAt = rawStart is String ? DateTime.tryParse(rawStart) : null;
+    final endsAt = rawEnd is String ? DateTime.tryParse(rawEnd) : null;
+    if (startsAt == null || endsAt == null) {
+      throw const QrAttendanceFailure('تعذر التحقق من وقت الجلسة.');
+    }
+    final now = _now().toUtc();
+    if (now.isBefore(startsAt)) {
+      throw const QrAttendanceFailure('لا يمكن تسجيل الحضور قبل بدء الجلسة.');
+    }
+    if (now.isAfter(endsAt)) {
+      throw const QrAttendanceFailure('انتهت صلاحية تسجيل الحضور لهذه الجلسة.');
     }
   }
 }

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -65,20 +66,27 @@ class _OrganizerAttendeesPageState
 
     return Directionality(
       textDirection: TextDirection.rtl,
-      child: Scaffold(
-        body: SafeArea(
-          child: Column(
-            children: [
-              const DesignHeader(title: 'المشاركون', organizer: true),
-              const OfflineBanner(),
-              Expanded(child: content),
-            ],
-          ),
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle(
+          statusBarColor: AppColors.brand,
+          statusBarIconBrightness: Brightness.light,
+          statusBarBrightness: Brightness.dark,
         ),
-        bottomNavigationBar: DesignBottomNav(
-          selectedIndex: 2,
-          organizer: true,
-          onTap: _navigateFromBottomNav,
+        child: Scaffold(
+          body: SafeArea(
+            child: Column(
+              children: [
+                const DesignHeader(title: 'المشاركون', organizer: true),
+                const OfflineBanner(),
+                Expanded(child: content),
+              ],
+            ),
+          ),
+          bottomNavigationBar: DesignBottomNav(
+            selectedIndex: 2,
+            organizer: true,
+            onTap: _navigateFromBottomNav,
+          ),
         ),
       ),
     );
@@ -122,6 +130,7 @@ class _OrganizerAttendeesPageState
                     Expanded(
                       child: DropdownButtonFormField<String?>(
                         initialValue: validSelection,
+                        isExpanded: true,
                         decoration: const InputDecoration(
                           labelText: 'الفعالية',
                           prefixIcon: Icon(Icons.event_outlined),
@@ -202,62 +211,30 @@ class _OrganizerAttendeesPageState
                         : events.firstWhere(
                             (event) => event.id == validSelection,
                           );
+                    if (filtered.isEmpty) {
+                      return SingleChildScrollView(
+                        padding: const EdgeInsets.only(bottom: 24),
+                        child: Column(
+                          children: [
+                            _AttendeeSummary(attendees: filtered),
+                            _attendeeActions(filtered, selectedEvent),
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 24),
+                              child: EmptyStateView(
+                                title: 'لا توجد نتائج',
+                                message:
+                                    'لا توجد تسجيلات مطابقة للفلاتر الحالية.',
+                                icon: Icons.people_outline,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }
                     return Column(
                       children: [
                         _AttendeeSummary(attendees: filtered),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
-                                children: [
-                                  if (selectedEvent != null)
-                                    OutlinedButton.icon(
-                                      onPressed: _exportingBadges
-                                          ? null
-                                          : () => _exportBadges(selectedEvent),
-                                      icon: _exportingBadges
-                                          ? const SizedBox.square(
-                                              dimension: 18,
-                                              child: CircularProgressIndicator(
-                                                strokeWidth: 2,
-                                              ),
-                                            )
-                                          : const Icon(
-                                              Icons.qr_code_2_outlined,
-                                            ),
-                                      label: Text(
-                                        _exportingBadges
-                                            ? 'جارٍ إنشاء PDF…'
-                                            : 'PDF بطاقات التذاكر',
-                                      ),
-                                    ),
-                                  OutlinedButton.icon(
-                                    onPressed: filtered.isEmpty
-                                        ? null
-                                        : () => _exportCsv(filtered),
-                                    icon: const Icon(Icons.download_outlined),
-                                    label: const Text('تصدير CSV المحلي'),
-                                  ),
-                                ],
-                              ),
-                              if (selectedEvent != null)
-                                const Padding(
-                                  padding: EdgeInsets.only(top: 6),
-                                  child: Text(
-                                    'يعرض هذا التقرير التسجيلات والتذاكر الموجودة في قاعدة SQLite المشتركة على هذا الجهاز فقط.',
-                                    style: TextStyle(
-                                      color: AppColors.muted,
-                                      fontSize: 11,
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
+                        _attendeeActions(filtered, selectedEvent),
                         Expanded(child: _AttendeeList(attendees: filtered)),
                       ],
                     );
@@ -268,6 +245,52 @@ class _OrganizerAttendeesPageState
           );
         },
       );
+
+  Widget _attendeeActions(
+    List<OrganizerAttendee> filtered,
+    Event? selectedEvent,
+  ) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            if (selectedEvent != null)
+              OutlinedButton.icon(
+                onPressed: _exportingBadges
+                    ? null
+                    : () => _exportBadges(selectedEvent),
+                icon: _exportingBadges
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.qr_code_2_outlined),
+                label: Text(
+                  _exportingBadges ? 'جارٍ إنشاء PDF…' : 'PDF بطاقات التذاكر',
+                ),
+              ),
+            OutlinedButton.icon(
+              onPressed: filtered.isEmpty ? null : () => _exportCsv(filtered),
+              icon: const Icon(Icons.download_outlined),
+              label: const Text('تصدير CSV المحلي'),
+            ),
+          ],
+        ),
+        if (selectedEvent != null)
+          const Padding(
+            padding: EdgeInsets.only(top: 6),
+            child: Text(
+              'يعرض هذا التقرير التسجيلات والتذاكر الموجودة في قاعدة SQLite المشتركة على هذا الجهاز فقط.',
+              style: TextStyle(color: AppColors.muted, fontSize: 11),
+            ),
+          ),
+      ],
+    ),
+  );
 
   List<OrganizerAttendee> _filtered(List<OrganizerAttendee> attendees) {
     final query = searchController.text.trim().toLowerCase();

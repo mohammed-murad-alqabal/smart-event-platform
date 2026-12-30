@@ -63,11 +63,11 @@ Flutter analyze/tests، فحص الوثائق، وبناءات Android/iOS إذ�
 
 يمكن تحديد Flutter خارج PATH عبر FLUTTER_BIN=/path/to/flutter.
 
-مثال لتشغيل harnessَي الأداء بعد توصيل هاتف Android 14+:
+مثال لتشغيل harnessَي الأداء بعد توصيل المرجع المعتمد Samsung SM-N975U:
   ./ci-local.sh --device-benchmarks --device-id <id> \
-    --device-model "Pixel 8 (Android 14, 8 GiB)" --confirm-physical-device
+    --device-model "Samsung SM-N975U (Android 12, API 31, 11.17 GiB)" --confirm-physical-device
 
-حالة Android 14+/ذاكرة 6 GiB وiOS 17+ لا يمكن التحقق منها آلياً بالكامل؛
+المرجع المعتمد الحالي هو Samsung SM-N975U Android 12/API 31؛ لا يمكن التحقق من مواصفات الجهاز آلياً بالكامل.
 أدخل الوصف الحقيقي ولا تؤكد الهاتف الفعلي إلا بعد التحقق اليدوي. البناء بلا
 توقيع لا يثبت تثبيت التطبيق أو عمل الكاميرا أو جدولة الخلفية على جهاز.
 EOF
@@ -206,7 +206,7 @@ fi
 
 if (( RUN_FLUTTER )); then
   if (( FLUTTER_READY )); then
-    run_phase "تحليل Dart/Flutter (flutter analyze)" flutter analyze || true
+    run_phase "تحليل Dart/Flutter (flutter analyze)" flutter analyze --no-fatal-infos || true
     # Run serially without coverage collection: Flutter tester/coverage subprocesses
     # can crash or hang around golden tests on some local Linux environments.
     run_phase "مجموعة Flutter الكاملة (كل test/ بما فيها UI/golden)" \

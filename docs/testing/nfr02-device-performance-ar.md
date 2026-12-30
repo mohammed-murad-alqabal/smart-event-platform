@@ -8,14 +8,14 @@
 
 ## متطلبات التشغيل
 
-استخدم هاتفاً فعلياً لا محاكي وفق معيار المشروع: Android 14 أو أحدث وذاكرة 6 GiB على الأقل، أو iOS 17 أو أحدث. دوّن الموديل والإصدار والذاكرة يدوياً؛ harness لا يكتشف المحاكي أو الذاكرة تلقائياً. أغلق تطبيقات القياس الثقيلة وحافظ قدر الإمكان على استقرار الحرارة والشحن.
+اعتمد هذا المشروع جهاز Samsung SM-N975U (Android 12، API 31، ذاكرة إجمالية مسجلة 11.17 GiB) كجهاز مرجعي تشغيلي وAndroid 12 كحد أدنى للاختبار الميداني المعتمد في بيئة المنتج الحالية. استخدم هاتفاً فعلياً لا محاكي، ودوّن الموديل والإصدار والذاكرة يدوياً؛ لا يفرض harness معايير الجهاز برمجياً ويجب تمرير `benchmark_physical_device_confirmed=true` بعد التحقق الفعلي.
 
 ```bash
 flutter pub get
 flutter drive \
   --profile \
   --dart-define=use_arabic=true \
-  --dart-define=benchmark_device_model="Pixel 8 (Android 14, 8 GiB)" \
+  --dart-define=benchmark_device_model="Samsung SM-N975U (Android 12, API 31, 11.17 GiB)" \
   --dart-define=benchmark_physical_device_confirmed=true \
   --dart-define=benchmark_git_sha="$(git rev-parse HEAD)" \
   --dart-define=benchmark_git_tree_state="$(if [ -z "$(git status --porcelain)" ]; then echo clean; else echo dirty; fi)" \
@@ -28,4 +28,8 @@ flutter drive \
 
 ## حدود الحكم
 
-يسجل التقرير `p95_ms` لكل مسار ويقارن معاينة QR مع 3,000 ms وخط التوصيات الكامل مع 5,000 ms؛ الاختبار يفشل إذا تجاوزت هذه الحدود على الجهاز المعلن. توجد أيضاً نتيجة منفصلة لتحليل payload، لكنها ليست بديلاً عن زمن الكاميرا. تتضمن البيانات SHA وحالة worktree التي يمررها المشغل؛ يُنصح بتشغيله من commit نظيف. تُحفظ النتائج في `build/integration_response_data.json` عند بلوغ مرحلة التقرير ويطبع JSON بعلامة `NFR02_BENCHMARK_JSON:`. إذا فشل الاختبار قبل إعداد التقرير فقد لا يحتوي الملف على benchmark. لم يُشغل هذا التكامل بعد؛ بيئة التطوير الحالية توفر Linux فقط، ولا توجد نتيجة Android/iOS أو قبول ميداني بعد.
+يسجل التقرير `p95_ms` لكل مسار ويقارن معاينة QR مع 3,000 ms وخط التوصيات الكامل مع 5,000 ms؛ الاختبار يفشل إذا تجاوزت هذه الحدود على الجهاز المعلن. توجد أيضاً نتيجة منفصلة لتحليل payload، لكنها ليست بديلاً عن زمن الكاميرا. تتضمن البيانات SHA وحالة worktree التي يمررها المشغل؛ يُنصح بتشغيله من commit نظيف. تُحفظ النتائج في `build/integration_response_data.json` عند بلوغ مرحلة التقرير ويطبع JSON بعلامة `NFR02_BENCHMARK_JSON:`. إذا فشل الاختبار قبل إعداد التقرير فقد لا يحتوي الملف على benchmark.
+
+## نتيجة تشغيل المرجع المعتمد
+
+في 28 ديسمبر 2026 شُغّل الاختبار على Samsung SM-N975U (Android 12/API 31). اختفى VMService قبل وصل إعداد التقرير، لذلك لم ينتج JSON أو p50/p95 ولا يعتبر NFR-02 مقبولاً. يجب إعادة التشغيل والحفاظ على نسخة النتيجة قبل اعتماد الحد الميداني.

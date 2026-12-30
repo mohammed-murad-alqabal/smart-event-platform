@@ -1,11 +1,17 @@
 import 'package:flutter/material.dart';
 
 abstract final class AppColors {
-  static const brand = Color(0xFF004C4C);
-  static const accent = Color(0xFFE36414);
-  static const surface = Color(0xFFF7F9F9);
-  static const success = Color(0xFF1B8A5A);
-  static const danger = Color(0xFFB42318);
+  static const brand = Color(0xFF4C1D95);
+  static const accent = Color(0xFF7C3AED);
+  static const highlight = Color(0xFFA78BFA);
+  static const secondary = Color(0xFFD97706);
+  static const surface = Color(0xFFF8F7FC);
+  static const surfaceVariant = Color(0xFFF0ECF8);
+  static const border = Color(0xFFE4DDEC);
+  static const info = Color(0xFF2F5D8C);
+  static const success = Color(0xFF16825D);
+  static const danger = Color(0xFFC2414B);
+  static const warning = Color(0xFFB7791F);
   static const muted = Color(0xFF667085);
 }
 
@@ -14,7 +20,8 @@ abstract final class AppTheme {
     final scheme = ColorScheme.fromSeed(
       seedColor: AppColors.brand,
       primary: AppColors.brand,
-      secondary: AppColors.accent,
+      secondary: AppColors.secondary,
+      tertiary: AppColors.info,
       surface: AppColors.surface,
       brightness: Brightness.light,
     );
@@ -40,7 +47,7 @@ abstract final class AppTheme {
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Color(0xFFE4E7EC)),
+          borderSide: const BorderSide(color: AppColors.border),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),

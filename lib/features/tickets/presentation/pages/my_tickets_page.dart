@@ -872,7 +872,7 @@ class _AttendanceError extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Card(
-    color: const Color(0xFFFFF4F2),
+    color: const Color(0xFFF3EFFF),
     child: Padding(
       padding: const EdgeInsets.all(14),
       child: Row(

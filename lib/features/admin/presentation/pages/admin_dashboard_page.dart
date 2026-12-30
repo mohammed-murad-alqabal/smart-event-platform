@@ -2,9 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/app_providers.dart';
+import '../../../../app/app_theme.dart';
 import '../../../../app/router/app_routes.dart';
 import '../../../../features/auth/domain/entities/user.dart';
 import '../../../../features/events/domain/entities/event.dart';
+import '../../../../core/utils/input_validators.dart';
+import '../../../../core/cloud/cloud_feature_flags.dart';
+import '../../../../core/cloud/cloud_callable_service.dart';
 import '../../../../shared/widgets/state_views.dart';
 import '../../../../shared/widgets/ui_components.dart';
 
@@ -35,6 +39,8 @@ class AdminDashboardPage extends ConsumerWidget {
             child: Scaffold(
               appBar: AppBar(
                 title: const Text('إدارة النظام'),
+                backgroundColor: AppColors.brand,
+                foregroundColor: Colors.white,
                 actions: [
                   IconButton(
                     tooltip: 'التقارير المحلية',
@@ -50,9 +56,25 @@ class AdminDashboardPage extends ConsumerWidget {
                   ),
                 ],
                 bottom: const TabBar(
+                  isScrollable: false,
+                  labelColor: Colors.white,
+                  unselectedLabelColor: Colors.white70,
+                  indicatorColor: Colors.white,
+                  indicatorSize: TabBarIndicatorSize.tab,
+                  indicatorWeight: 3,
+                  dividerColor: Colors.transparent,
+                  labelPadding: EdgeInsets.symmetric(horizontal: 8),
                   tabs: [
-                    Tab(icon: Icon(Icons.people_outline), text: 'المستخدمون'),
-                    Tab(icon: Icon(Icons.event_outlined), text: 'الفعاليات'),
+                    Tab(
+                      height: 68,
+                      icon: Icon(Icons.people_outline),
+                      text: 'المستخدمون',
+                    ),
+                    Tab(
+                      height: 68,
+                      icon: Icon(Icons.event_outlined),
+                      text: 'الفعاليات',
+                    ),
                   ],
                 ),
               ),
@@ -82,9 +104,16 @@ class AdminUsersView extends ConsumerWidget {
             children: [
               Expanded(
                 child: Text(
-                  'المستخدمون المحليون',
+                  CloudFeatureFlags.enabled
+                      ? 'المستخدمون السحابيون'
+                      : 'المستخدمون المحليون',
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
+              ),
+              IconButton(
+                tooltip: 'إضافة مستخدم',
+                onPressed: () => _showCreateUser(context, ref),
+                icon: const Icon(Icons.person_add_alt_1),
               ),
               IconButton(
                 tooltip: 'تحديث',
@@ -115,6 +144,168 @@ class AdminUsersView extends ConsumerWidget {
       ],
     );
   }
+
+  Future<void> _showCreateUser(BuildContext context, WidgetRef ref) async {
+    final values = await showDialog<_CreateUserValues>(
+      context: context,
+      builder: (dialogContext) => const _CreateUserDialog(),
+    );
+    if (values == null || !context.mounted) return;
+    if (CloudFeatureFlags.enabled) {
+      try {
+        await const CloudCallableService().createManagedUser(
+          name: values.name,
+          email: values.email,
+          phone: values.phone,
+          password: values.password,
+          role: values.role,
+        );
+        if (context.mounted) {
+          ref.invalidate(adminUsersProvider);
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('تم إنشاء الحساب السحابي وتعيين دوره الموثوق.'),
+            ),
+          );
+        }
+      } on CloudCallableFailure catch (error) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(error.message)));
+        }
+      }
+      return;
+    }
+    await _run(
+      context,
+      ref,
+      () => ref
+          .read(adminControllerProvider.notifier)
+          .createUser(
+            name: values.name,
+            email: values.email,
+            phone: values.phone,
+            password: values.password,
+            role: values.role,
+          ),
+    );
+  }
+}
+
+final class _CreateUserValues {
+  const _CreateUserValues({
+    required this.name,
+    required this.email,
+    required this.phone,
+    required this.password,
+    required this.role,
+  });
+
+  final String name;
+  final String email;
+  final String phone;
+  final String password;
+  final String role;
+}
+
+class _CreateUserDialog extends StatefulWidget {
+  const _CreateUserDialog();
+
+  @override
+  State<_CreateUserDialog> createState() => _CreateUserDialogState();
+}
+
+class _CreateUserDialogState extends State<_CreateUserDialog> {
+  final formKey = GlobalKey<FormState>();
+  final nameController = TextEditingController();
+  final emailController = TextEditingController();
+  final phoneController = TextEditingController();
+  final passwordController = TextEditingController();
+  String role = 'participant';
+
+  @override
+  void dispose() {
+    nameController.dispose();
+    emailController.dispose();
+    phoneController.dispose();
+    passwordController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('إضافة مستخدم'),
+    content: Form(
+      key: formKey,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextFormField(
+              controller: nameController,
+              decoration: const InputDecoration(labelText: 'الاسم الكامل'),
+              validator: (value) => value == null || value.trim().isEmpty
+                  ? 'أدخل الاسم الكامل.'
+                  : null,
+            ),
+            const SizedBox(height: 10),
+            TextFormField(
+              controller: emailController,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(labelText: 'البريد الإلكتروني'),
+              validator: InputValidators.email,
+            ),
+            const SizedBox(height: 10),
+            TextFormField(
+              controller: phoneController,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(labelText: 'رقم الهاتف'),
+            ),
+            const SizedBox(height: 10),
+            TextFormField(
+              controller: passwordController,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'كلمة المرور'),
+              validator: InputValidators.password,
+            ),
+            const SizedBox(height: 10),
+            DropdownButtonFormField<String>(
+              initialValue: role,
+              decoration: const InputDecoration(labelText: 'الدور'),
+              items: const [
+                DropdownMenuItem(value: 'participant', child: Text('مشارك')),
+                DropdownMenuItem(value: 'organizer', child: Text('منظم')),
+                DropdownMenuItem(value: 'admin', child: Text('مدير')),
+              ],
+              onChanged: (value) => setState(() => role = value ?? role),
+            ),
+          ],
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('إلغاء'),
+      ),
+      ElevatedButton(
+        onPressed: () {
+          if (!(formKey.currentState?.validate() ?? false)) return;
+          Navigator.pop(
+            context,
+            _CreateUserValues(
+              name: nameController.text,
+              email: emailController.text,
+              phone: phoneController.text,
+              password: passwordController.text,
+              role: role,
+            ),
+          );
+        },
+        child: const Text('إنشاء'),
+      ),
+    ],
+  );
 }
 
 class _UserTile extends ConsumerWidget {
@@ -208,6 +399,26 @@ class _UserTile extends ConsumerWidget {
     name.dispose();
     email.dispose();
     if (result == null || !context.mounted) return;
+    if (CloudFeatureFlags.enabled) {
+      try {
+        await const CloudCallableService().setUserRole(
+          uid: result.id,
+          role: result.role,
+        );
+        if (context.mounted) {
+          ref.invalidate(adminUsersProvider);
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('تم تحديث الدور السحابي الموثوق.')),
+          );
+        }
+      } on CloudCallableFailure catch (error) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(error.message)));
+        }
+      }
+      return;
+    }
     await _run(
       context,
       ref,
@@ -238,6 +449,23 @@ class _UserTile extends ConsumerWidget {
       ),
     );
     if (confirmed != true || !context.mounted) return;
+    if (CloudFeatureFlags.enabled) {
+      try {
+        await const CloudCallableService().deleteManagedUser(uid: user.id);
+        if (context.mounted) {
+          ref.invalidate(adminUsersProvider);
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('تم عزل حساب المستخدم من السحابة.')),
+          );
+        }
+      } on CloudCallableFailure catch (error) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(error.message)));
+        }
+      }
+      return;
+    }
     await _run(
       context,
       ref,

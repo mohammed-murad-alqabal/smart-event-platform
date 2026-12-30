@@ -77,6 +77,136 @@ final class SqfliteLocalDatabase implements LocalDatabase {
     return database;
   }
 
+  Future<String> createBackup(Directory backupDirectory) async {
+    if (_database == null) {
+      throw StateError('قاعدة البيانات غير مفتوحة. استدعِ open() أولاً.');
+    }
+    await backupDirectory.create(recursive: true);
+    final timestamp = DateTime.now()
+        .toUtc()
+        .toIso8601String()
+        .replaceAll(':', '')
+        .replaceAll('-', '')
+        .replaceAll('.', '-');
+    final backupPath = path.join(
+      backupDirectory.path,
+      'smart_event_platform_$timestamp.sqlite',
+    );
+    final destination = File(backupPath);
+    if (await destination.exists()) {
+      throw StateError('مسار النسخة الاحتياطية موجود بالفعل.');
+    }
+
+    await _db.rawQuery('PRAGMA wal_checkpoint(FULL)');
+    final escapedPath = backupPath.replaceAll("'", "''");
+    await _db.execute("VACUUM INTO '$escapedPath'");
+    await _validateBackup(destination);
+    return destination.path;
+  }
+
+  Future<void> restoreBackup(File backupFile) async {
+    if (!await backupFile.exists()) {
+      throw ArgumentError.value(
+        backupFile.path,
+        'backupFile',
+        'ملف النسخة الاحتياطية غير موجود.',
+      );
+    }
+    await _validateBackup(backupFile);
+
+    final targetPath =
+        _databasePath ?? path.join(await getDatabasesPath(), databaseName);
+    final target = File(targetPath);
+    await target.parent.create(recursive: true);
+    final timestamp = DateTime.now().microsecondsSinceEpoch;
+    final staged = File('$targetPath.restore-$timestamp');
+    final previous = File('$targetPath.pre-restore-$timestamp');
+    await staged.writeAsBytes(await backupFile.readAsBytes(), flush: true);
+    await _validateBackup(staged);
+
+    final database = _database;
+    _database = null;
+    await database?.close();
+
+    var targetMoved = false;
+    try {
+      if (await target.exists()) {
+        await target.rename(previous.path);
+        targetMoved = true;
+      }
+      await staged.rename(targetPath);
+      await open();
+      if (await previous.exists()) {
+        await previous.delete();
+      }
+    } catch (error) {
+      await staged.delete().catchError((_) => staged);
+      if (targetMoved && await previous.exists()) {
+        await target.delete().catchError((_) => target);
+        await previous.rename(targetPath);
+      }
+      await open();
+      rethrow;
+    } finally {
+      if (await staged.exists()) await staged.delete();
+    }
+  }
+
+  Future<void> _validateBackup(File backupFile) async {
+    if (await backupFile.length() == 0) {
+      throw StateError('ملف النسخة الاحتياطية فارغ.');
+    }
+    Database? backup;
+    try {
+      backup = await openDatabase(
+        backupFile.path,
+        readOnly: true,
+        singleInstance: false,
+      );
+      final result = await backup.rawQuery('PRAGMA integrity_check');
+      if (result.isEmpty ||
+          result.first.values.firstWhere(
+                (value) => value is String,
+                orElse: () => '',
+              ) !=
+              'ok') {
+        throw StateError('فشل فحص سلامة النسخة الاحتياطية.');
+      }
+      final requiredTables = const {
+        DatabaseConstants.users,
+        DatabaseConstants.events,
+        DatabaseConstants.registrations,
+        DatabaseConstants.tickets,
+        DatabaseConstants.attendance,
+        DatabaseConstants.sessions,
+      };
+      final tableRows = await backup.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type = 'table'",
+      );
+      final tableNames = tableRows
+          .map((row) => row['name'] as String?)
+          .whereType<String>()
+          .toSet();
+      if (!tableNames.containsAll(requiredTables)) {
+        throw StateError(
+          'ملف النسخة لا يحتوي مخطط قاعدة بيانات المنصة المطلوب.',
+        );
+      }
+      final versions = await backup.rawQuery('PRAGMA user_version');
+      final backupVersion = versions.isEmpty
+          ? 0
+          : (versions.first['user_version'] as num?)?.toInt() ?? 0;
+      if (backupVersion < 1 ||
+          backupVersion > DatabaseConstants.databaseVersion) {
+        throw StateError(
+          'إصدار مخطط النسخة الاحتياطية غير مدعوم على هذا الجهاز.',
+        );
+      }
+    } finally {
+      await backup?.close();
+    }
+  }
+
   @override
   Future<void> open() async {
     if (_database != null) return;
@@ -96,7 +226,10 @@ final class SqfliteLocalDatabase implements LocalDatabase {
         await db.rawQuery('PRAGMA busy_timeout = 5000');
         await db.execute('PRAGMA foreign_keys = ON');
       },
-      onCreate: (db, version) => DatabaseSchema.create(db),
+      onCreate: (db, version) async {
+        await DatabaseSchema.create(db);
+        await SyncSchema.create(db);
+      },
       onUpgrade: (db, oldVersion, newVersion) async {
         await DatabaseMigrations.run(db, oldVersion, newVersion);
       },
@@ -329,6 +462,12 @@ final class SqfliteLocalDatabase implements LocalDatabase {
   @override
   Future<T> transaction<T>(Future<T> Function(Transaction tx) action) =>
       _db.transaction(action);
+
+  @override
+  Future<List<Map<String, Object?>>> rawQuery(
+    String sql, [
+    List<Object?>? arguments,
+  ]) => _db.rawQuery(sql, arguments);
 }
 
 abstract final class DatabaseMigrations {

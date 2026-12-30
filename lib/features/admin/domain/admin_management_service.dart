@@ -147,7 +147,7 @@ final class AdminManagementService {
   }
 
   Future<List<User>> listUsers({required User actor, String? search}) async {
-    _requireAdmin(actor);
+    await _requireAdmin(actor);
     final query = search?.trim();
     final rows = await database.query(
       DatabaseConstants.users,
@@ -163,7 +163,7 @@ final class AdminManagementService {
   }
 
   Future<List<Event>> listEvents({required User actor}) async {
-    _requireAdmin(actor);
+    await _requireAdmin(actor);
     final rows = await database.query(
       DatabaseConstants.events,
       orderBy: 'starts_at ASC',
@@ -171,8 +171,63 @@ final class AdminManagementService {
     return rows.map(EventModel.fromMap).toList();
   }
 
+  Future<User> createUser({
+    required User actor,
+    required User user,
+    required String salt,
+    required String passwordHash,
+  }) async {
+    await _requireAdmin(actor);
+    final email = user.email.trim().toLowerCase();
+    final name = user.name.trim();
+    if (name.isEmpty || email.isEmpty) {
+      throw const AdminManagementFailure(
+        'اسم المستخدم والبريد الإلكتروني مطلوبان.',
+      );
+    }
+    if (!{'participant', 'organizer', 'admin'}.contains(user.role)) {
+      throw const AdminManagementFailure('الدور المحدد غير صالح.');
+    }
+    if (salt.isEmpty || passwordHash.isEmpty) {
+      throw const AdminManagementFailure('تعذر إنشاء اعتماد محلي آمن للحساب.');
+    }
+    final normalized = User(
+      id: user.id,
+      name: name,
+      email: email,
+      role: user.role,
+      phone: user.phone.trim(),
+      createdAt: user.createdAt,
+    );
+    return database.transaction((tx) async {
+      final duplicate = await tx.query(
+        DatabaseConstants.users,
+        columns: const ['id'],
+        where: 'LOWER(email) = ?',
+        whereArgs: [email],
+        limit: 1,
+      );
+      if (duplicate.isNotEmpty) {
+        throw const AdminManagementFailure(
+          'البريد الإلكتروني مستخدم في حساب محلي آخر.',
+        );
+      }
+      await tx.insert(
+        DatabaseConstants.users,
+        UserModel.fromEntity(normalized).toMap(),
+      );
+      await tx.insert(DatabaseConstants.localCredentials, {
+        'user_id': normalized.id,
+        'salt': salt,
+        'password_hash': passwordHash,
+        'created_at': normalized.createdAt.toUtc().toIso8601String(),
+      });
+      return normalized;
+    });
+  }
+
   Future<User> updateUser({required User actor, required User user}) async {
-    _requireAdmin(actor);
+    await _requireAdmin(actor);
     if (user.id == actor.id && user.role != 'admin') {
       throw const AdminManagementFailure(
         'لا يمكنك إزالة صلاحية المدير من حسابك الحالي.',
@@ -239,7 +294,7 @@ final class AdminManagementService {
   }
 
   Future<void> deleteUser({required User actor, required String userId}) async {
-    _requireAdmin(actor);
+    await _requireAdmin(actor);
     if (userId == actor.id) {
       throw const AdminManagementFailure('لا يمكنك حذف حساب المدير الحالي.');
     }
@@ -290,7 +345,7 @@ final class AdminManagementService {
     required String eventId,
     required String status,
   }) async {
-    _requireAdmin(actor);
+    await _requireAdmin(actor);
     const allowed = {'draft', 'active', 'completed', 'archived'};
     if (!allowed.contains(status)) {
       throw const AdminManagementFailure('حالة الفعالية غير صالحة.');
@@ -313,20 +368,60 @@ final class AdminManagementService {
     required User actor,
     required String eventId,
   }) async {
-    _requireAdmin(actor);
-    final deleted = await database.delete(
-      DatabaseConstants.events,
-      where: 'id = ?',
-      whereArgs: [eventId],
-    );
-    if (deleted == 0) {
-      throw const AdminManagementFailure('الفعالية غير موجودة محلياً.');
-    }
+    await _requireAdmin(actor);
+    await database.transaction((tx) async {
+      final event = await tx.query(
+        DatabaseConstants.events,
+        columns: const ['id'],
+        where: 'id = ?',
+        whereArgs: [eventId],
+        limit: 1,
+      );
+      if (event.isEmpty) {
+        throw const AdminManagementFailure('الفعالية غير موجودة محلياً.');
+      }
+      for (final table in const [
+        DatabaseConstants.sessions,
+        DatabaseConstants.registrations,
+        DatabaseConstants.rooms,
+        DatabaseConstants.speakers,
+      ]) {
+        final rows = await tx.query(
+          table,
+          columns: const ['id'],
+          where: 'event_id = ?',
+          whereArgs: [eventId],
+          limit: 1,
+        );
+        if (rows.isNotEmpty) {
+          throw const AdminManagementFailure(
+            'لا يمكن حذف فعالية مرتبطة ببيانات أو جلسات أو تسجيلات.',
+          );
+        }
+      }
+      final deleted = await tx.delete(
+        DatabaseConstants.events,
+        where: 'id = ?',
+        whereArgs: [eventId],
+      );
+      if (deleted == 0) {
+        throw const AdminManagementFailure('الفعالية غير موجودة محلياً.');
+      }
+    });
   }
 
-  void _requireAdmin(User actor) {
-    if (actor.role != 'admin') {
+  Future<void> _requireAdmin(User actor) async {
+    if (actor.id.trim().isEmpty || actor.role != 'admin') {
       throw const AdminManagementFailure('هذه العملية متاحة للمدير فقط.');
+    }
+    final persisted = await database.findById(
+      DatabaseConstants.users,
+      actor.id,
+    );
+    if (persisted == null || persisted['role'] != 'admin') {
+      throw const AdminManagementFailure(
+        'حساب المدير غير موجود أو لم تعد صلاحية المدير صالحة.',
+      );
     }
   }
 }

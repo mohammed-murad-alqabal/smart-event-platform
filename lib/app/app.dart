@@ -6,6 +6,8 @@ import 'app_navigator.dart';
 import 'app_models.dart';
 import 'app_providers.dart';
 import 'app_theme.dart';
+import '../core/cloud/cloud_feature_flags.dart';
+import 'local_app_data.dart';
 import 'local_data_scope.dart';
 import 'router/app_routes.dart';
 import '../features/attendance/presentation/pages/qr_scanner_page.dart'
@@ -19,6 +21,7 @@ import '../features/contacts/presentation/pages/business_card_ocr_page.dart'
 import '../features/contacts/presentation/pages/contact_card_qr_pages.dart'
     as contact_card_pages;
 import '../features/design/presentation/pages/live_design_pages.dart';
+import '../features/design/presentation/pages/splash_page.dart';
 import '../features/events/domain/entities/event.dart';
 import '../features/events/presentation/pages/event_details_page.dart';
 import '../features/events/presentation/pages/home_page.dart';
@@ -42,35 +45,30 @@ class SmartEventApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final data = ref.watch(localAppDataProvider);
-    return data.when(
-      loading: () => MaterialApp(
-        theme: AppTheme.light(),
-        locale: const Locale('ar'),
-        supportedLocales: const [Locale('ar'), Locale('en')],
-        localizationsDelegates: const [
-          GlobalMaterialLocalizations.delegate,
-          GlobalWidgetsLocalizations.delegate,
-          GlobalCupertinoLocalizations.delegate,
-        ],
-        home: const _BootstrapView(),
-      ),
-      error: (error, _) => MaterialApp(
-        theme: AppTheme.light(),
-        locale: const Locale('ar'),
-        supportedLocales: const [Locale('ar'), Locale('en')],
-        localizationsDelegates: const [
-          GlobalMaterialLocalizations.delegate,
-          GlobalWidgetsLocalizations.delegate,
-          GlobalCupertinoLocalizations.delegate,
-        ],
-        home: _BootstrapError(message: error.toString()),
-      ),
-      data: (localData) =>
-          LocalDataScope(data: localData, child: _materialApp()),
+    final firstAdminSetup = ref.watch(firstAdminSetupRequiredProvider);
+    final currentUser = ref.watch(currentUserProvider);
+    final startupReady =
+        !data.isLoading &&
+        (data.hasError ||
+            (!firstAdminSetup.isLoading && !currentUser.isLoading));
+
+    final home = data.when(
+      loading: () => const _BootstrapView(),
+      error: (error, _) => _BootstrapError(message: error.toString()),
+      data: (_) => const _SessionGate(),
+    );
+    return _materialApp(
+      home: home,
+      startupReady: startupReady,
+      localData: data.valueOrNull,
     );
   }
 
-  MaterialApp _materialApp() => MaterialApp(
+  MaterialApp _materialApp({
+    required Widget home,
+    required bool startupReady,
+    required LocalAppData? localData,
+  }) => MaterialApp(
     title: 'منصة إدارة الفعاليات',
     debugShowCheckedModeBanner: false,
     navigatorKey: AppNavigator.navigatorKey,
@@ -82,7 +80,16 @@ class SmartEventApp extends ConsumerWidget {
       GlobalWidgetsLocalizations.delegate,
       GlobalCupertinoLocalizations.delegate,
     ],
-    home: const _SessionGate(),
+    home: home,
+    builder: (context, child) {
+      final content = localData == null
+          ? child ?? const SizedBox.shrink()
+          : LocalDataScope(
+              data: localData,
+              child: child ?? const SizedBox.shrink(),
+            );
+      return SplashStartupTransition(ready: startupReady, child: content);
+    },
     onGenerateRoute: (settings) {
       switch (settings.name) {
         case AppRoutes.home:
@@ -256,7 +263,7 @@ class SmartEventApp extends ConsumerWidget {
 
 MaterialPageRoute<void> _guarded(Widget child, Set<AppRole> allowedRoles) =>
     MaterialPageRoute<void>(
-      builder: (_) => _RoleGuard(allowedRoles: allowedRoles, child: child),
+      builder: (_) => RoleGuard(allowedRoles: allowedRoles, child: child),
     );
 
 String? _routeId(Object? value) =>
@@ -309,32 +316,61 @@ class _SessionGate extends ConsumerWidget {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       AppNavigator.flushPendingNotification();
     });
-    return ref.watch(firstAdminSetupRequiredProvider).when(
-      loading: () => const SplashPage(),
-      error: (error, _) => _RetrySession(message: error.toString()),
-      data: (setupRequired) {
-        if (setupRequired) return const FirstAdminSetupPage();
-        return ref.watch(currentUserProvider).when(
+    if (CloudFeatureFlags.enabled) {
+      return ref
+          .watch(currentUserProvider)
+          .when(
+            loading: () => const SplashPage(),
+            error: (error, _) => _RetrySession(message: error.toString()),
+            data: (user) {
+              if (user == null) return const LoginPage();
+              return switch (user.role) {
+                'organizer' => const OrganizerDashboardPage(),
+                'admin' => const AdminDashboardPage(),
+                'participant' => const HomePage(),
+                _ => _AccessNotice(
+                  message: 'تعذر فتح الحساب بدون دور سحابي صالح؛ سجّل الخروج وأعد الدخول.',
+                  actionLabel: 'تسجيل الخروج',
+                  onPressed: () async {
+                    await ref.read(authControllerProvider.notifier).signOut();
+                  },
+                ),
+              };
+            },
+          );
+    }
+    return ref
+        .watch(firstAdminSetupRequiredProvider)
+        .when(
           loading: () => const SplashPage(),
           error: (error, _) => _RetrySession(message: error.toString()),
-          data: (user) {
-            if (user == null) return const LoginPage();
-            return switch (user.role) {
-              'organizer' => const OrganizerDashboardPage(),
-              'admin' => const AdminDashboardPage(),
-              'participant' => const HomePage(),
-              _ => _AccessNotice(
-                message: 'تعذر فتح حساب بدور غير معروف. سجّل الخروج ثم أعد تسجيل الدخول.',
-                actionLabel: 'تسجيل الخروج',
-                onPressed: () async {
-                  await ref.read(authControllerProvider.notifier).signOut();
-                },
-              ),
-            };
+          data: (setupRequired) {
+            if (setupRequired) return const FirstAdminSetupPage();
+            return ref
+                .watch(currentUserProvider)
+                .when(
+                  loading: () => const SplashPage(),
+                  error: (error, _) => _RetrySession(message: error.toString()),
+                  data: (user) {
+                    if (user == null) return const LoginPage();
+                    return switch (user.role) {
+                      'organizer' => const OrganizerDashboardPage(),
+                      'admin' => const AdminDashboardPage(),
+                      'participant' => const HomePage(),
+                      _ => _AccessNotice(
+                        message: 'تعذر فتح حساب بدور غير معروف. سجّل الخروج ثم أعد تسجيل الدخول.',
+                        actionLabel: 'تسجيل الخروج',
+                        onPressed: () async {
+                          await ref
+                              .read(authControllerProvider.notifier)
+                              .signOut();
+                        },
+                      ),
+                    };
+                  },
+                );
           },
         );
-      },
-    );
   }
 }
 
@@ -342,26 +378,40 @@ class _RegistrationGate extends ConsumerWidget {
   const _RegistrationGate();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => ref
-      .watch(firstAdminSetupRequiredProvider)
-      .when(
-        loading: () => const SplashPage(),
-        error: (error, _) => _RetrySession(message: error.toString()),
-        data: (setupRequired) {
-          if (setupRequired) return const FirstAdminSetupPage();
-          return ref.watch(currentUserProvider).when(
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (CloudFeatureFlags.enabled) {
+      return ref
+          .watch(currentUserProvider)
+          .when(
             loading: () => const SplashPage(),
             error: (error, _) => _RetrySession(message: error.toString()),
-            data: (user) => user == null
-                ? const RegistrationPage()
-                : const _SessionGate(),
+            data: (user) =>
+                user == null ? const RegistrationPage() : const _SessionGate(),
           );
-        },
-      );
+    }
+    return ref
+        .watch(firstAdminSetupRequiredProvider)
+        .when(
+          loading: () => const SplashPage(),
+          error: (error, _) => _RetrySession(message: error.toString()),
+          data: (setupRequired) {
+            if (setupRequired) return const FirstAdminSetupPage();
+            return ref
+                .watch(currentUserProvider)
+                .when(
+                  loading: () => const SplashPage(),
+                  error: (error, _) => _RetrySession(message: error.toString()),
+                  data: (user) => user == null
+                      ? const RegistrationPage()
+                      : const _SessionGate(),
+                );
+          },
+        );
+  }
 }
 
-class _RoleGuard extends ConsumerWidget {
-  const _RoleGuard({required this.allowedRoles, required this.child});
+class RoleGuard extends ConsumerWidget {
+  const RoleGuard({required this.allowedRoles, required this.child});
 
   final Set<AppRole> allowedRoles;
   final Widget child;
@@ -370,6 +420,7 @@ class _RoleGuard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) => ref
       .watch(currentUserProvider)
       .when(
+        skipLoadingOnRefresh: false,
         loading: () => const _BootstrapView(),
         error: (error, _) => _RetrySession(message: error.toString()),
         data: (user) {

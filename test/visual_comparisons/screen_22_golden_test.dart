@@ -60,9 +60,9 @@ void main() {
 
     expect(find.byType(OfflineStatusPage), findsOneWidget);
     expect(find.text('حالة البيانات المحلية'), findsOneWidget);
-    expect(find.text('محلي بالكامل على هذا الجهاز'), findsOneWidget);
+    expect(find.textContaining('تعمل الميزات محلياً'), findsOneWidget);
     expect(
-      find.textContaining('SQLite هي مصدر البيانات الوحيد'),
+      find.textContaining('SQLite هي مصدر التشغيل المحلي'),
       findsOneWidget,
     );
     expect(find.text('الفعاليات المتاحة لهذا الحساب'), findsOneWidget);

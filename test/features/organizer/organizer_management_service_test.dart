@@ -131,6 +131,30 @@ void main() {
     );
   });
 
+  test('يرفض ممثلاً للمنظم غير موجود أو دوره غير صالح في SQLite', () async {
+    final database = await openTestDatabase();
+    await database.insert(
+      'users',
+      userValues(id: 'participant-forged', role: 'participant'),
+    );
+    final service = OrganizerManagementService(database);
+    final forgedOrganizer = User(
+      id: 'participant-forged',
+      name: 'دور مزيف',
+      email: 'participant-forged@example.test',
+      role: 'organizer',
+      createdAt: DateTime.utc(2026, 1, 1),
+    );
+
+    await expectLater(
+      service.createEvent(
+        actor: forgedOrganizer,
+        event: event(organizerId: forgedOrganizer.id),
+      ),
+      throwsA(isA<OrganizerCrudFailure>()),
+    );
+  });
+
   test('يتحقق من وقوع الجلسة داخل فترة الفعالية', () async {
     final service = await openService();
     await service.createEvent(actor: organizer, event: event());
@@ -192,6 +216,95 @@ void main() {
     expect(
       await service.listSessions(actor: organizer, eventId: event().id),
       isEmpty,
+    );
+  });
+
+  test('يحافظ على الجلسة إذا كانت لها سجلات حضور أو تقييمات', () async {
+    final database = await openTestDatabase();
+    await database.insert(
+      DatabaseConstants.users,
+      userValues(id: organizer.id, role: organizer.role),
+    );
+    await database.insert(
+      DatabaseConstants.users,
+      userValues(id: participant.id),
+    );
+    final service = OrganizerManagementService(database);
+    await service.createEvent(actor: organizer, event: event());
+    final session = Session(
+      id: 'session-with-history',
+      eventId: 'event-owned',
+      title: 'جلسة ذات سجل',
+      description: '',
+      startsAt: DateTime.utc(2026, 5, 1, 10),
+      endsAt: DateTime.utc(2026, 5, 1, 11),
+    );
+    await service.createSession(actor: organizer, session: session);
+    await database.insert(
+      DatabaseConstants.registrations,
+      registrationValues(
+        id: 'registration-history',
+        eventId: event().id,
+        userId: participant.id,
+      ),
+    );
+    await database.insert(DatabaseConstants.tickets, {
+      'id': 'ticket-history',
+      'registration_id': 'registration-history',
+      'qr_nonce': 'nonce-history',
+      'issued_at': '2026-04-01T09:00:00.000Z',
+      'status': 'used',
+    });
+    await database.insert(DatabaseConstants.attendance, {
+      'id': 'attendance-history',
+      'ticket_id': 'ticket-history',
+      'session_id': session.id,
+      'checked_in_at': '2026-05-01T10:05:00.000Z',
+    });
+
+    await expectLater(
+      service.deleteSession(actor: organizer, sessionId: session.id),
+      throwsA(isA<OrganizerCrudFailure>()),
+    );
+    expect(
+      await database.findById(DatabaseConstants.sessions, session.id),
+      isNotNull,
+    );
+    expect(
+      await database.findById(
+        DatabaseConstants.attendance,
+        'attendance-history',
+      ),
+      isNotNull,
+    );
+
+    await database.delete(
+      DatabaseConstants.attendance,
+      where: 'id = ?',
+      whereArgs: const ['attendance-history'],
+    );
+    await database.insert(DatabaseConstants.sessionRatings, {
+      'id': 'rating-history',
+      'user_id': participant.id,
+      'session_id': session.id,
+      'stars': 5,
+      'rated_at': '2026-05-02T09:00:00.000Z',
+    });
+
+    await expectLater(
+      service.deleteSession(actor: organizer, sessionId: session.id),
+      throwsA(isA<OrganizerCrudFailure>()),
+    );
+    expect(
+      await database.findById(DatabaseConstants.sessions, session.id),
+      isNotNull,
+    );
+    expect(
+      await database.findById(
+        DatabaseConstants.sessionRatings,
+        'rating-history',
+      ),
+      isNotNull,
     );
   });
 
@@ -927,10 +1040,7 @@ void main() {
       actor: admin,
       event: event().copyWithTitle('تعديل المدير'),
     );
-    expect(
-      (await service.listEvents(organizer)).single.title,
-      'تعديل المدير',
-    );
+    expect((await service.listEvents(organizer)).single.title, 'تعديل المدير');
     await service.deleteEvent(actor: admin, eventId: 'event-owned');
     expect(await service.listEvents(organizer), isEmpty);
     await expectLater(

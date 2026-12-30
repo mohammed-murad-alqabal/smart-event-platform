@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/app_providers.dart';
@@ -44,6 +45,9 @@ class _OrganizerResourcesPageState extends ConsumerState<OrganizerResourcesPage>
           title: const Text('إدارة القاعات والمتحدثين'),
           backgroundColor: AppColors.brand,
           foregroundColor: Colors.white,
+          systemOverlayStyle: SystemUiOverlayStyle.light.copyWith(
+            statusBarColor: AppColors.brand,
+          ),
           actions: [
             IconButton(
               tooltip: 'إعادة التحميل',
@@ -56,9 +60,25 @@ class _OrganizerResourcesPageState extends ConsumerState<OrganizerResourcesPage>
           ],
           bottom: TabBar(
             controller: _tabs,
+            isScrollable: false,
+            labelColor: Colors.white,
+            unselectedLabelColor: Colors.white70,
+            indicatorColor: Colors.white,
+            indicatorSize: TabBarIndicatorSize.tab,
+            indicatorWeight: 3,
+            dividerColor: Colors.transparent,
+            labelPadding: const EdgeInsets.symmetric(horizontal: 8),
             tabs: const [
-              Tab(icon: Icon(Icons.meeting_room_outlined), text: 'القاعات'),
-              Tab(icon: Icon(Icons.person_outline), text: 'المتحدثون'),
+              Tab(
+                height: 68,
+                icon: Icon(Icons.meeting_room_outlined),
+                text: 'القاعات',
+              ),
+              Tab(
+                height: 68,
+                icon: Icon(Icons.person_outline),
+                text: 'المتحدثون',
+              ),
             ],
           ),
         ),

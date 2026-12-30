@@ -111,6 +111,19 @@ void main() {
     );
   });
 
+  test('يرفض ممثلاً لدور التقرير غير مطابق لدور SQLite', () async {
+    final forgedOrganizer = _user(
+      'missing-organizer',
+      'منظم مزيف',
+      'missing-organizer@example.test',
+      'organizer',
+    );
+    await expectLater(
+      service.eventReport(actor: forgedOrganizer, eventId: 'report-event'),
+      throwsA(isA<LocalReportsFailure>()),
+    );
+  });
+
   test('يطبق الفترة وحالة التذكرة في التقرير', () async {
     final report = await service.eventReport(
       actor: admin,

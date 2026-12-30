@@ -1,4 +1,4 @@
-# خطة اختبار Android 14: الكاميرا وQR
+# خطة اختبار Android المرجعي: الكاميرا وQR
 
 ## الحالة
 
@@ -6,7 +6,7 @@
 
 ## المتطلبات قبل البدء
 
-1. جهاز Android 14 فعلي، أي `SDK 34`.
+1. جهاز Samsung SM-N975U فعلي، Android 12، API 31، ذاكرة مسجلة 11.17 GiB، وهو المرجع المعتمد تشغيلياً للقبول Android.
 2. تفعيل Developer options وUSB debugging.
 3. تثبيت Android SDK Platform-Tools وFlutter 3.47.0.
 4. إنشاء ملفات منصة Android للمشروع قبل أول تشغيل:
@@ -23,8 +23,9 @@ flutter pub get
 تحقق سريع:
 
 ```bash
-./tool/check_android14_device.sh
-adb shell getprop ro.build.version.sdk  # يجب أن تكون 34
+./tool/check_reference_device.sh
+adb shell getprop ro.product.model       # يجب أن يكون SM-N975U
+adb shell getprop ro.build.version.sdk   # يجب أن يكون 31
 flutter devices
 ```
 
@@ -80,4 +81,4 @@ flutter test test/core test/features test/integration
 
 ## معيار القبول
 
-تُعد الميزة مقبولة على Android 14 إذا نجحت السيناريوهات A14-QR-01 إلى A14-QR-08، ولم يحدث فقد أو تكرار في SQLite، وكان زمن التحقق أقل من ثلاث ثوانٍ في حالتي الاتصال وغير الاتصال.
+تُعد الميزة مقبولة على Samsung SM-N975U (Android 12/API 31) إذا نجحت السيناريوهات A14-QR-01 إلى A14-QR-08، ولم يحدث فقد أو تكرار في SQLite، وكان زمن التحقق أقل من ثلاث ثوانٍ في حالتي الاتصال وغير الاتصال.
